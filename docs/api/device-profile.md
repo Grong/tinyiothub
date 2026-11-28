@@ -1,10 +1,14 @@
-# 设备Profile接口文档
+# 设备Profile接口文档（历史文档）
+
+> **已过时（2026-08 更名）**：`/api/v1/devices/{id}/profile` 已移除。
+> 当前使用 `GET /api/v1/things/{id}/profile`（管理面画像）或 `/api/v1/things/admin/{id}/...`（数据面）。
+> 本文档仅作历史对照；当前接口见 [REST API](/api/)。
 
 ## 概述
 
 设备Profile接口提供了获取指定设备完整信息的功能，包括设备基本信息、属性列表、指令列表、最近事件和统计信息。这是一个综合性的接口，适用于设备详情页面的数据展示。
 
-> 本接口为运行时数据面端点（保留 device 命名）。管理面的物配置文件请使用 `GET /api/v1/things/{id}/profile`。
+> 管理面的物配置文件请使用 `GET /api/v1/things/{id}/profile`。
 
 ## 接口信息
 

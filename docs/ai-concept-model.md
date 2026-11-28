@@ -1,5 +1,10 @@
 # AI 概念模型（单一事实源）
 
+> **范围说明**：本页定义 AI 处置流（Run / Verdict / Proposal / Disposition）的概念与代码映射。
+> 统一 Session Loop 之后，Assistant 的主语义是 Session / Turn / Task / Effect；当前 harness 模型见
+> [Harness 模型](/guide/harness) 与 [Harness API](/api/harness)。本页的 Run 映射仍服务于旧自治路径，
+> 不要把它当作 Session 的定义。
+
 > 本文档是 AI 子系统概念模型的单一事实源，是 Phase 2/3 内核归一任务的评审校准尺。
 > 词汇表与 `docs/superpowers/specs/2026-10-12-ai-consolidation-design.md` §1 逐字一致；
 > 词汇表右列（收编的异名）是 E3 概念模型 lint 脚本的异名清单来源。

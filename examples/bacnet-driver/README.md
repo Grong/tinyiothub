@@ -1,4 +1,7 @@
-# BACnet 驱动
+# BACnet 驱动（历史示例）
+
+> **注意**：本示例基于旧的 `sdks/driver-sdk` 与 ABI v1，已不随 workspace 构建，也不是当前动态驱动模板。
+> 当前 ABI v2 参考实现见 `drivers/demo-declarative/`，文档见 [驱动开发](https://docs.tinyiothub.com/drivers/)。
 
 BACnet/IP 协议驱动，用于楼宇自动化设备通信。
 

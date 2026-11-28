@@ -1,10 +1,14 @@
-# 设备Trace接口文档
+# 设备Trace接口文档（历史文档）
+
+> **已过时（2026-08 更名）**：`/api/v1/devices/{id}/traces` 已移除。
+> 当前使用 `/api/v1/things/admin/{id}/traces` 与 `/api/v1/things/admin/{id}/performance`。
+> 本文档仅作历史对照；当前接口见 [REST API](/api/)。
 
 ## 概述
 
 设备Trace接口提供了设备操作轨迹记录、调试信息、性能监控等功能。通过这些接口可以追踪设备的所有操作历史，进行故障诊断和性能分析。
 
-> 本接口为运行时数据面端点（保留 device 命名）。
+> 运行时数据面端点现为 `/api/v1/things/admin/{id}/traces`。
 
 ## 接口列表
 

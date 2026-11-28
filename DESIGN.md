@@ -1,6 +1,6 @@
 ---
 name: TinyIoTHub
-description: AI 时代的万物互联底座 — 自治机舱风格的深空 IoT 操作界面
+description: IoT agent harness — 自治机舱风格的深空运维界面
 colors:
   signal-blue: "#0098FF"
   signal-blue-hover: "#33B0FF"

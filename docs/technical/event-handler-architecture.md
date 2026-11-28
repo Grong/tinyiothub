@@ -5,7 +5,7 @@
 事件处理器按照 DDD（领域驱动设计）原则分为两层：
 
 ### 1. 基础设施层 Handler（技术关注点）
-**位置**: `cloud/src/shared/event/handlers/`
+**位置**: `apps/cloud/src/domains/event/subscribers/`
 
 这些 Handler 处理技术实现细节，不包含业务逻辑：
 
@@ -27,12 +27,12 @@
   - 特性：实时性最高，优先级最高
 
 ### 2. 领域层 Handler（业务逻辑）
-**位置**: `cloud/src/modules/`（按业务模块组织）
+**位置**: `apps/cloud/src/domains/`（按业务域组织）
 
 这些 Handler 包含业务规则和领域逻辑：
 
 - **AlarmEventHandler** (优先级 50)
-  - 位置：`cloud/src/modules/alarm/service.rs`（从 `cloud::modules::alarm` 导出）
+  - 位置：`apps/cloud/src/domains/alarm/service.rs`
   - 职责：
     - 根据业务规则判断是否触发报警
     - 创建报警记录
@@ -76,19 +76,19 @@ EventBus.publish(event)
 在对应的业务模块下创建 handler：
 
 ```rust
-// cloud/src/modules/your_domain/your_handler.rs
+// apps/cloud/src/domains/your_domain/your_handler.rs
 use tinyiothub_core::models::event::Event;
 use tinyiothub_core::event::EventHandler;
 use std::sync::Arc;
 
 pub struct YourBusinessHandler {
     // 注入需要的服务
-    database: Arc<tinyiothub_storage::sqlite::Database>,
+    db: Arc<tinyiothub_storage::Db>,
 }
 
 impl YourBusinessHandler {
-    pub fn new(database: Arc<tinyiothub_storage::sqlite::Database>) -> Self {
-        Self { database }
+    pub fn new(db: Arc<tinyiothub_storage::Db>) -> Self {
+        Self { db }
     }
 }
 
@@ -118,14 +118,14 @@ impl EventHandler for YourBusinessHandler {
 ### 步骤 2: 导出 Handler
 
 ```rust
-// cloud/src/modules/your_domain/mod.rs
+// apps/cloud/src/domains/your_domain/mod.rs
 mod your_handler;
 pub use your_handler::YourBusinessHandler;
 ```
 
 ### 步骤 3: 注册到 EventBus
 
-在 `cloud/src/shared/service_manager.rs` 中注册：
+在 `apps/cloud/src/shared/service_manager.rs` 中注册：
 
 ```rust
 // 在 AppState::new() 方法中

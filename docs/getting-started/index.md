@@ -1,34 +1,66 @@
 # 快速开始
 
-本指南将帮助你快速部署和运行 TinyIoTHub 系统。
+本指南帮助你在本地跑起 TinyIoTHub：一个后端进程、一个 Lit 前端、一个内置 SQLite 数据库。
 
 ## 环境要求
 
-### 后端要求
-- **Rust**: 1.85+ (2024 Edition)
-- **操作系统**: Linux, Windows, HarmonyOS
-- **数据库**: SQLite (内置)
-- **网络**: MQTT Broker (可选)
+### 后端
 
-### 前端要求
-- **Node.js**: 18+
-- **pnpm**: 8+ (推荐)
-- **浏览器**: Chrome, Firefox, Safari, Edge
+- **Rust**：1.95（仓库 `rust-toolchain.toml` 固定；MSRV 1.85，Edition 2024）
+- **操作系统**：Linux、Windows；HarmonyOS 实验性
+- **数据库**：SQLite（内置，自动迁移）
+- **MQTT Broker**：可选；不接设备时不需要
 
-## 安装部署
+### 前端
 
-### 方式一：开发模式（分离部署）
+- **Node.js**：24+
+- **pnpm**：10+
+- **浏览器**：Chrome、Firefox、Safari、Edge
 
-#### 启动后端
+## 1. 准备配置
 
 ```bash
-cd cloud
-cargo run
+git clone https://github.com/Grong/tinyiothub.git
+cd tinyiothub
+
+cp app_settings.example.toml app_settings.toml
 ```
 
-后端服务将在 http://localhost:3002 启动
+编辑 `app_settings.toml`，至少设置：
 
-#### 启动前端
+```toml
+[security.jwt]
+secret = "replace-with-a-random-secret-at-least-32-characters"
+
+[minimax]
+auth_token = "your-model-provider-token"
+model = "MiniMax-M2.7-highspeed"
+```
+
+> JWT secret 少于 32 个字符或仍是示例值时，服务会拒绝启动。`[minimax]` 节必须存在，否则启动失败；`auth_token` 为空时服务可启动，但 AI 调用不可用。
+
+开发时可选：
+
+```toml
+[seed]
+demo_data = true
+```
+
+## 2. 开发模式（前后端分离）
+
+### 启动后端
+
+从**仓库根目录**运行，这样才会读到根目录的 `app_settings.toml`：
+
+```bash
+cargo run -p tinyiothub-cloud
+```
+
+后端监听 http://localhost:3002 。
+
+### 启动前端
+
+另开终端：
 
 ```bash
 cd web
@@ -36,52 +68,72 @@ pnpm install
 pnpm dev
 ```
 
-前端应用将在 http://localhost:5173 启动（Vite 开发服务器，API 请求自动代理到后端）
+前端访问 http://localhost:5173 。Vite 把 `/api`、`/v1`、`/uploads` 代理到 `http://localhost:3002`。
 
-### 方式二：生产模式（单进程部署）
-
-#### 构建后端
+## 3. 生产模式（单进程）
 
 ```bash
-# 前端静态资源 + 后端发布构建（仓库根目录）
-cd web && pnpm build && cd ..
+# 1) 构建前端，产物在 dist/ui
+cd web && pnpm install --frozen-lockfile && pnpm build && cd ..
+
+# 2) 后端从 wwwroot/ 托管前端
+rm -rf wwwroot && mkdir -p wwwroot
+cp -R dist/ui/. wwwroot/
+
+# 3) 构建并运行后端
 cargo build --release -p tinyiothub-cloud
-```
-
-或使用 Just 快捷命令：`just build`（后端 release）；容器化一体构建见根目录 `Dockerfile`（`docker build -t tinyiothub .`）。
-
-> 注：`scripts/build-static.sh` 与 `scripts/build-single-binary.ps1` 基于旧的 api/ 目录布局，已废弃，勿使用。
-
-#### 运行
-
-```bash
 ./target/release/tinyiothub-cloud
 ```
 
-生产模式下后端直接托管前端页面（SPA），无需单独启动前端。
+Windows：
+
+```powershell
+xcopy /E /I /Y dist\ui wwwroot
+target\release\tinyiothub-cloud.exe
+```
+
+生产模式下后端直接托管前端页面（SPA），无需单独启动前端。数据库迁移已编译进二进制，启动时自动执行。
+
+## 4. Docker
+
+```bash
+docker build -t tinyiothub:local .
+
+docker run -d --name tinyiothub \
+  -p 3002:3002 \
+  -e TINYIOTHUB__SECURITY__JWT__SECRET='replace-with-a-random-secret-at-least-32-chars' \
+  -e TINYIOTHUB__MINIMAX__AUTH_TOKEN='your-model-provider-token' \
+  -v "$PWD/data:/app/data" \
+  -v "$PWD/logs:/app/logs" \
+  tinyiothub:local
+```
+
+完整栈见 [Docker 部署](/deployment/docker)。
 
 ## 访问服务
 
-启动后访问以下地址：
-
 | 服务 | 地址 |
-|------|------|
-| Web 管理界面（开发模式） | http://localhost:5173/ |
-| Web 管理界面（生产模式） | http://localhost:3002/ |
+|---|---|
+| Web 界面（开发） | http://localhost:5173/ |
+| Web 界面（生产） | http://localhost:3002/ |
 | 后端 API | http://localhost:3002/api/v1/ |
-| 健康检查 | http://localhost:3002/api/health |
+| 健康检查 | http://localhost:3002/api/health（纯文本 `OK`） |
+| MCP Server | http://localhost:3002/api/v1/mcp（需 `X-API-Key`） |
 
 ## 默认账号
 
-首次启动后，使用以下默认账号登录：
+首次启动后使用：
 
-- **用户名**: admin
-- **密码**: admin123
+- **用户名**：`admin`
+- **密码**：`admin123`
 
-> ⚠️ 建议首次登录后立即修改默认密码！
+> 建议首次登录后立即修改密码。
 
 ## 下一步
 
-- [安装部署详解 →](/getting-started/installation)
-- [配置说明 →](/getting-started/configuration)
-- [物管理 →](/guide/devices)
+- [Harness 模型](/guide/harness) — 理解 Assistant、Session、Skill、安全边界
+- [AI 助手](/guide/assistant) — 打开 HUD、配置调度、回答审批
+- [编写 Skill](/guide/skills) — 把你的巡检场景写成技能
+- [物管理](/guide/devices) — 建物、层级、属性/事件/操作
+- [安装部署](/getting-started/installation) — Docker、手动、生产构建
+- [配置说明](/getting-started/configuration) — 配置项、环境变量

@@ -111,7 +111,7 @@ tinyiothub/
         ├── event                      # 网关→平台：告警事件 (QoS 1)
         ├── command                    # 平台→网关：指令下发 (QoS 1)
         ├── config                     # 平台→网关：配置下发 (QoS 1)
-        └── device/
+        └── thing/
             ├── discover               # 网关→平台：子设备发现 (QoS 1)
             └── {sub_id}/
                 ├── telemetry          # 子设备→平台（经网关转发）(QoS 0)
@@ -129,8 +129,8 @@ tinyiothub/
 | `tinyiothub/+/gateway/+/status` | 接收所有网关状态 |
 | `tinyiothub/+/gateway/+/telemetry` | 接收所有网关遥测 |
 | `tinyiothub/+/gateway/+/event` | 接收所有网关事件 |
-| `tinyiothub/+/gateway/+/device/discover` | 接收所有子设备发现 |
-| `tinyiothub/+/gateway/+/device/+/telemetry` | 接收所有子设备遥测 |
+| `tinyiothub/+/gateway/+/thing/discover` | 接收所有子设备发现 |
+| `tinyiothub/+/gateway/+/thing/+/telemetry` | 接收所有子设备遥测 |
 
 配对成功后，平台为每个已注册网关动态订阅其专属主题。
 
@@ -177,7 +177,7 @@ tinyiothub/
 {
   "type": "pairing_ack",
   "success": true,
-  "device_id": "dev_xyz",
+  "thing_id": "dev_xyz",
   "workspace_id": "ws_abc",
   "credentials": {
     "client_id": "dev_xyz",
@@ -190,8 +190,8 @@ tinyiothub/
     "event": "tinyiothub/ws_abc/gateway/dev_xyz/event",
     "command": "tinyiothub/ws_abc/gateway/dev_xyz/command",
     "config": "tinyiothub/ws_abc/gateway/dev_xyz/config",
-    "device_discover": "tinyiothub/ws_abc/gateway/dev_xyz/device/discover",
-    "device_telemetry": "tinyiothub/ws_abc/gateway/dev_xyz/device/+/telemetry"
+    "thing_discover": "tinyiothub/ws_abc/gateway/dev_xyz/thing/discover",
+    "thing_telemetry": "tinyiothub/ws_abc/gateway/dev_xyz/thing/+/telemetry"
   },
   "keepalive": 60
 }
@@ -220,7 +220,7 @@ tinyiothub/
 ```json
 {
   "code": "482916",
-  "workspaceId": "ws_abc"
+  "workspace_id": "ws_abc"
 }
 ```
 
@@ -230,8 +230,8 @@ tinyiothub/
   "code": 0,
   "msg": "",
   "result": {
-    "deviceId": "dev_xyz",
-    "deviceName": "factory-gw-01",
+    "thingId": "dev_xyz",
+    "thingName": "factory-gw-01",
     "hostname": "factory-gw-01",
     "ip": "192.168.1.100"
   }
@@ -276,13 +276,13 @@ tinyiothub/
 
 ### 子设备遥测（网关转发 → 平台）
 
-- **Topic:** `tinyiothub/{ws_id}/gateway/{gw_id}/device/{sub_id}/telemetry`
+- **Topic:** `tinyiothub/{ws_id}/gateway/{gw_id}/thing/{sub_id}/telemetry`
 - **QoS:** 0
 
 ```json
 {
-  "type": "device_telemetry",
-  "device_id": "dev_sub_001",
+  "type": "thing_telemetry",
+  "thing_id": "dev_sub_001",
   "data": {
     "temperature": 25.3,
     "humidity": 68.5
@@ -293,12 +293,12 @@ tinyiothub/
 
 ### 子设备发现（网关 → 平台）
 
-- **Topic:** `tinyiothub/{ws_id}/gateway/{gw_id}/device/discover`
+- **Topic:** `tinyiothub/{ws_id}/gateway/{gw_id}/thing/discover`
 - **QoS:** 1
 
 ```json
 {
-  "type": "device_discover",
+  "type": "thing_discover",
   "devices": [
     {
       "name": "温度传感器-1",
@@ -316,17 +316,17 @@ tinyiothub/
 
 ### 指令下发（平台 → 网关 → 子设备）
 
-- **Topic:** `tinyiothub/{ws_id}/gateway/{gw_id}/device/{sub_id}/command`
+- **Topic:** `tinyiothub/{ws_id}/gateway/{gw_id}/thing/{sub_id}/command`
 - **QoS:** 1
 
 **API 请求（前端 → 平台）：**
 ```
-POST /api/v1/gateway/command
+POST /api/v1/things/{thing_id}/actions/{action_name}/invoke
 ```
 
 ```json
 {
-  "deviceId": "dev_sub_001",
+  "thing_id": "dev_sub_001",
   "action": "set_value",
   "params": {
     "register": 40002,
@@ -340,7 +340,7 @@ POST /api/v1/gateway/command
 {
   "type": "command",
   "command_id": "cmd_001",
-  "device_id": "dev_sub_001",
+  "thing_id": "dev_sub_001",
   "action": "set_value",
   "params": {
     "register": 40002,
@@ -377,8 +377,8 @@ POST /api/v1/gateway/command
 | `{ws_id}/gateway/{gw_id}/event` | 1 | 网关→平台 | 告警不能丢 |
 | `{ws_id}/gateway/{gw_id}/command` | 1 | 平台→网关 | 指令必须送达 |
 | `{ws_id}/gateway/{gw_id}/config` | 1 | 平台→网关 | 配置必须送达 |
-| `{ws_id}/gateway/{gw_id}/device/discover` | 1 | 网关→平台 | 子设备发现不能丢 |
-| `{ws_id}/gateway/{gw_id}/device/+/telemetry` | 0 | 网关→平台 | 子设备高频遥测 |
+| `{ws_id}/gateway/{gw_id}/thing/discover` | 1 | 网关→平台 | 子设备发现不能丢 |
+| `{ws_id}/gateway/{gw_id}/thing/+/telemetry` | 0 | 网关→平台 | 子设备高频遥测 |
 
 ## 客户端示例
 
