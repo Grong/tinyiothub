@@ -1,4 +1,8 @@
-# 配置文件重构和迁移指南
+# 配置文件重构和迁移指南（历史）
+
+> **历史文档**：记录 2026 年配置文件重命名与迁移，不作为当前配置参考。
+> 当前配置见 [配置说明](/getting-started/configuration) 与 [配置系统](/technical/configuration/configuration-system)。
+
 
 ## 概述
 
@@ -83,7 +87,7 @@ expiration_secs = 10800
 ## 向后兼容性
 
 ### 旧格式已停止加载
-- 配置加载器（`cloud/src/shared/config/mod.rs`）只读取 `app_settings.toml` 和环境变量
+- 配置加载器（`apps/cloud/src/shared/config/mod.rs`）只读取 `app_settings.toml` 和环境变量
 - 旧的 `appSetting.toml` / `appSetting-harmonyos.toml` **不再被加载**，必须迁移到新格式
 - 旧的 `config_util` 兼容 API 已移除
 

@@ -1,4 +1,8 @@
-# TinyIoTHub IoT Catalog for A2UI
+# TinyIoTHub IoT Catalog for A2UI（历史契约）
+
+> **历史文档**：本页描述的是早期 A2UI 组件契约，组件命名仍使用 `Device*`。
+> 当前前端组件以 `web/src/ui/chat/a2ui/catalog/` 为准（`ThingCard` / `ThingTable` / `AlarmCard` / `DataChart` / `Scene3D` 等）。
+> 新接入请读源码与 [Harness 模型](/guide/harness)，不要把本文当作当前 schema。
 
 > Version: 1.0.0
 > Extends: A2UI Basic Catalog v0.10

@@ -2,8 +2,8 @@
 
 ## Prerequisites
 
-- **Rust** 1.85+ stable (2024 Edition, via [rustup](https://rustup.rs/))
-- **Node.js** 20+ and **pnpm** 9+
+- **Rust** 1.95 (仓库 `rust-toolchain.toml` 固定；Edition 2024，MSRV 1.85)
+- **Node.js** 24+ and **pnpm** 10+
 - **SQLite** (for local development)
 
 ## Quick Start
@@ -58,9 +58,9 @@ Before submitting a PR:
 
 ```bash
 # Rust
-cargo fmt --check
-cargo clippy --workspace -- -D warnings
-cargo test --workspace
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --lib --bins --tests
 
 # Frontend (if applicable)
 cd web
@@ -76,6 +76,25 @@ pnpm build
 - **Integration tests**: Add to `apps/cloud/src/tests/`
 - **Handler tests**: Use `tower::ServiceExt::oneshot()` with `setup_test_app()`
 
+## Documentation
+
+文档源码在 `docs/`，使用 VitePress。改动文档时：
+
+```bash
+cd docs
+pnpm install --frozen-lockfile
+pnpm docs:build      # 必须通过，产出在 docs/.vitepress/dist
+pnpm docs:dev        # 本地预览 http://localhost:5173
+```
+
+约定：
+
+- 用户文档放 `docs/getting-started/`、`docs/guide/`、`docs/api/`、`docs/deployment/`。
+- 架构与实现文档放 `docs/technical/`；历史记录放 `docs/designs/` 与 `docs/superpowers/`。
+- 新增页面后同步更新 `docs/.vitepress/config.ts` 的 nav/sidebar，避免死链。
+- 命令、路径、端点必须以当前代码为准；规划中的能力显式标注“规划中/未交付”。
+- 不要提交真实 token、密码、设备地址或个人身份信息。
+
 ## Security
 
 - Never commit secrets (`.env`, API keys, passwords)
@@ -85,4 +104,4 @@ pnpm build
 
 ## Questions?
 
-Open an issue or check the `docs/` directory for detailed documentation.
+Open an issue or start from [docs/index.md](docs/index.md).

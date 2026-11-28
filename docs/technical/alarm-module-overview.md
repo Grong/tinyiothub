@@ -37,27 +37,31 @@
 ## 模块结构
 
 ```
-cloud/src/modules/alarm/
-├── types.rs           # 实体与值对象（Alarm, AlarmRule, AlarmLevel, RuleType, AlarmCondition）
-├── service.rs         # 领域服务（AlarmService, RuleEngine, AlarmEventHandler）
-├── repo.rs            # 仓储实现
+apps/cloud/src/domains/alarm/
+├── dto.rs             # API 形状（AlarmDto 等）
+├── service.rs         # AlarmService、RuleEngine、AlarmEventHandler
 ├── event_matcher.rs   # 事件规则匹配（rule_type = 'event'）
+├── event_hook.rs      # 事件总线 → 告警规则
 ├── notification.rs    # 告警通知分发
-├── handler.rs         # HTTP API 路由
-└── alarm.rs           # 模块装配
+├── handler/mod.rs     # HTTP API 路由
+├── alarm.rs           # 域装配
+└── mod.rs             # 模块导出
+
+行类型、AlarmCondition、查询函数在 crates/db/src/alarm_rule.rs 与 alarm.rs；
+SQL 不在 apps/cloud。
 ```
 
-事件总线与 `EventHandler` trait 位于 `crates/core`（`tinyiothub_core::event`），
-事件实体位于 `tinyiothub_core::models::event`。
+`EventHandler` trait 位于 `crates/core`（`tinyiothub_core::event`），事件实体位于
+`tinyiothub_core::models::event`，事件总线位于 `crates/runtime/src/event_bus.rs`。
 
 ## API 端点
 
 ### 报警管理
 - `GET /api/v1/alarms` - 查询报警列表
-- `GET /api/v1/alarms/:id` - 获取报警详情
+- `GET /api/v1/alarms/{id}` - 获取报警详情
 - `GET /api/v1/alarms/recent` - 最近报警
-- `PUT /api/v1/alarms/:id/acknowledge` - 确认报警
-- `PUT /api/v1/alarms/:id/resolve` - 解决报警
+- `PUT /api/v1/alarms/{id}/acknowledge` - 确认报警
+- `PUT /api/v1/alarms/{id}/resolve` - 解决报警
 - `POST /api/v1/alarms/batch/acknowledge` - 批量确认
 - `POST /api/v1/alarms/batch/resolve` - 批量解决
 - `GET /api/v1/alarms/statistics` - 报警统计
@@ -65,10 +69,10 @@ cloud/src/modules/alarm/
 ### 规则管理
 - `GET /api/v1/alarm-rules` - 查询规则列表
 - `POST /api/v1/alarm-rules` - 创建规则
-- `GET /api/v1/alarm-rules/:id` - 获取规则详情
-- `PUT /api/v1/alarm-rules/:id` - 更新规则
-- `DELETE /api/v1/alarm-rules/:id` - 删除规则
-- `POST /api/v1/alarm-rules/:id/toggle` - 启用/禁用规则
+- `GET /api/v1/alarm-rules/{id}` - 获取规则详情
+- `PUT /api/v1/alarm-rules/{id}` - 更新规则
+- `DELETE /api/v1/alarm-rules/{id}` - 删除规则
+- `POST /api/v1/alarm-rules/{id}/toggle` - 启用/禁用规则
 
 ## 数据库表
 

@@ -62,8 +62,8 @@ web
 - 统一 Session Loop：`SessionRunner` 是 Assistant Turn 的唯一执行入口，对话、定时巡检、事件处置共用一条循环。
 - 触发与执行分离：`TriggerRouter` 只产生 wake，不执行 Turn。
 - 主流 harness 五个 primitive：`SKILL.md` 渐进披露、`todo_write`、`ask_user`（1–4 问、可多选、阻塞 turn）、`spawn_subagent`（同步、一层、上下文隔离）；（Plan mode 尚未实现）
-- 技能集（`apps/cloud/templates/skills/`，2026-11-14 核对）：**已交付 10 个**——巡检、故障诊断、心跳监控、告警管理、设备管理、驱动管理、作业管理、可视化、workspace、平台概览，`SKILL.md` 形态，无自定义任务 DSL。
-- 路线图技能（**规划中，未交付**）：应急预案、节能策略、视频分析。规划中的能力可以对外讲，但必须标注状态，不得用现有能力口吻表述。
+- 技能集（`apps/cloud/templates/skills/`，2026-11-28 核对）：**已交付 10 个**——巡检、故障诊断、告警管理、设备管理、驱动管理、作业管理、节能分析、视频巡检、可视化、工作台大屏，`SKILL.md` 形态，无自定义任务 DSL。
+- 路线图技能（**规划中，未交付**）：应急预案。规划中的能力可以对外讲，但必须标注状态，不得用现有能力口吻表述。
 - 安全层：policy / trust / approval、Effect/Decision 单赢家、unknown fence 对账、恢复语义。
 - 可见性：`session_events` 作为唯一 UI 时间线（session/turn/skill/todo/question/subagent/tool/approval 事件全量），全局 HUD 展示状态、设备、告警、待答、待批、调度。
 - 权限三档：`read_only` / `ask`（默认）/ `full_access`；`full_access` 只免除逐次批准，不绕过联锁与 e-stop。
@@ -71,11 +71,12 @@ web
 
 **设备与本体（已可用）**
 - 物本体模型：设备、空间、产线、楼宇统一为层级化「物」，属性/事件/操作 + 知识文档。
-- MQTT 驱动；物模板（DTDL/WoT 导入、DTDL 导出）；L0–L3 分级自愈引擎；规则引擎（五种条件类型）；Cron 定时任务；多租户/Workspace/RBAC。
+- MQTT 网关配对与遥测链路；内置 `simulator` / `modbus_rtu` / `snmp` 驱动（Modbus 与 SNMP 当前返回模拟数据）；物模板（DTDL/WoT 导入、DTDL 导出）；规则引擎（五种条件类型）；Cron 定时任务；多租户/Workspace/RBAC。
 - MCP Server 内嵌，Claude Desktop、Cursor 可直接连接。
 
 **仍在开发**
-- Modbus RTU/TCP、ONVIF、SNMP 驱动（驱动框架与 plugin-sdk 已就绪）。
+- 真实 Modbus RTU/TCP 与 SNMP 协议读写（驱动框架、ABI v2 与 plugin-sdk 已就绪）。
+- ONVIF / RTSP 摄像头真实驱动；视频巡检技能已交付，但依赖抓图动作可用。
 - 从 Workflow-first 架构迁移到统一 Session Loop 的收尾清理（`thing_agent/`、`workflows/`、`host/` 旧路径尚未删净）。
 - 旧 `Workflow` 声明式执行已退役，不再作为产品路径；Effect/Decision/恢复内核保留。
 

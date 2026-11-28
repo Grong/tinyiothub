@@ -1,45 +1,97 @@
-# 鸿蒙系统部署
+# 鸿蒙部署（实验性）
 
-TinyIoTHub 针对鸿蒙系统进行了深度优化，可直接部署在鸿蒙设备上。
+TinyIoTHub 支持在 OpenHarmony / HarmonyOS 设备上运行，属于实验性能力，接口与部署方式可能变化。
 
-## 支持的鸿蒙版本
+## 支持环境
 
 - HarmonyOS 3.0+
 - OpenHarmony 3.2+
+- 目标架构：`aarch64`（推荐）、`armv7`、`x86_64`、`loongarch64`
+- 设备需要能运行 Docker，或具备对应的 Rust 交叉编译工具链
 
-## 构建
+## 方式一：Docker 镜像部署（推荐）
 
-### Linux/macOS
+仓库提供 `scripts/deploy-to-ohos.ps1`（Windows + hdc），流程：
 
-```bash
-./build-harmonyos.sh
-```
-
-### Windows
+1. 构建 ARM64 镜像；
+2. `docker save` 导出；
+3. 通过 `hdc file send` 传到设备；
+4. 在设备上 `docker load` 并启动容器。
 
 ```powershell
-.\build-harmonyos.bat
+# 构建并推送到设备
+.\scripts\deploy-to-ohos.ps1 -DeviceId <device-id> -BuildImage -StopOld
 ```
 
-## 部署
+脚本会在设备上创建 `/data/tinyiothub/data` 与 `/data/tinyiothub/logs`，并以 3002 端口启动容器。
 
-### 1. 复制二进制
-
-将构建好的二进制文件复制到鸿蒙设备：
+### 手动 Docker 方式
 
 ```bash
-scp target/release/tinyiothub root@<device_ip>:/usr/local/bin/
+# 开发机
+docker buildx build --platform linux/arm64 -t tinyiothub:arm64 -f Dockerfile . --load
+docker save tinyiothub:arm64 -o tinyiothub-arm64.tar
+
+# 传到设备
+hdc file send tinyiothub-arm64.tar /data/tinyiothub/
+
+# 设备上
+docker load -i /data/tinyiothub/tinyiothub-arm64.tar
+docker run -d --name tinyiothub \
+  --restart unless-stopped \
+  -p 3002:3002 \
+  -v /data/tinyiothub/data:/app/data \
+  -v /data/tinyiothub/logs:/app/logs \
+  -e RUST_LOG=info \
+  -e TZ=Asia/Shanghai \
+  -e TINYIOTHUB__SECURITY__JWT__SECRET='replace-with-a-random-secret-at-least-32-chars' \
+  tinyiothub:arm64
 ```
 
-### 2. 创建数据目录
+## 方式二：交叉编译
+
+交叉编译配置在 `apps/cloud/.cargo/config-harmonyos.toml`，需要把 SDK 路径替换为实际路径：
+
+```toml
+[build]
+target = "aarch64-unknown-linux-ohos"
+
+[target.aarch64-unknown-linux-ohos]
+ar = "/path/to/ohos-sdk/linux/native/llvm/bin/llvm-ar"
+linker = "/path/to/aarch64-unknown-linux-ohos-clang.sh"
+```
+
+安装目标：
 
 ```bash
-ssh root@<device_ip> mkdir -p /data/tinyiothub
+rustup target add aarch64-unknown-linux-ohos
 ```
 
-### 3. 配置
+构建（使用 `harmonyos` feature）：
 
-编辑配置文件 `app_settings.toml`：
+```bash
+cargo build --release -p tinyiothub-cloud --features harmonyos \
+  --target aarch64-unknown-linux-ohos \
+  --config apps/cloud/.cargo/config-harmonyos.toml
+```
+
+> 交叉编译依赖 OpenHarmony SDK 与 NDK；不同 SDK 版本的链接器路径不同，以本机环境为准。
+
+## 部署产物
+
+无论哪种方式，运行目录至少需要：
+
+```
+/app/tinyiothub-cloud
+/app/wwwroot/
+/app/app_settings.toml
+/app/data/
+/app/logs/
+```
+
+Docker 镜像已包含 `wwwroot/` 与模板；手动部署时需要自行复制。
+
+## 配置
 
 ```toml
 [server]
@@ -48,42 +100,53 @@ port = 3002
 
 [database]
 url = "/data/tinyiothub/tinyiothub.db"
+auto_migrate = true
 
-# 硬件抽象层（串口/LED/显示屏）按需配置，见 [hardware] 各子项
+[security.jwt]
+secret = "replace-with-a-random-secret-at-least-32-chars"
+
+[minimax]
+auth_token = "your-token"
+
+[harmonyos]
+enabled = true
 ```
 
-## 硬件抽象层
+`harmonyos.enabled = true` 会启用单线程运行时与相关适配。串口驱动需要构建时启用 `serial` feature。
 
-TinyIoTHub 提供鸿蒙硬件抽象层，支持：
+## 验证
 
-- GPIO 控制
-- 串口通信
-- 网络接口
-- 传感器数据采集
-
-## 性能优化
-
-针对鸿蒙设备进行了以下优化：
-
-- 内存池优化
-- 减少系统调用
-- 低功耗模式支持
+```bash
+curl http://localhost:3002/api/health
+# OK
+```
 
 ## 故障排查
 
-### 查看日志
+### 容器启动失败
 
 ```bash
-journalctl -u tinyiothub -f
+docker logs tinyiothub
 ```
 
-### 性能监控
+常见原因：JWT secret 不合规、数据库目录权限、实例锁冲突。
 
-```bash
-curl http://localhost:3002/api/v1/monitoring/metrics/system
-```
+### 交叉编译链接失败
 
-## 了解更多
+检查 `.cargo/config-harmonyos.toml` 中的 `ar` 与 `linker` 路径是否与 SDK 一致。
 
-- 鸿蒙交叉编译配置：`cloud/.cargo/config-harmonyos.toml`
-- 鸿蒙硬件抽象层实现：`cloud/src/shared/hardware/harmonyos/`
+### 串口不可用
+
+构建时需要 `--features serial`，并确保容器/设备有串口访问权限（`--device` 或对应权限）。
+
+## 限制
+
+- 实验性支持，不承诺与 x86_64 完全一致的行为。
+- 性能未做基准承诺；以现场实测为准。
+- 部分依赖（如 sysinfo、串口）在 OHOS 上可能需要额外适配。
+
+## 延伸阅读
+
+- [安装部署](/getting-started/installation)
+- [Docker 部署](/deployment/docker)
+- [配置说明](/getting-started/configuration)

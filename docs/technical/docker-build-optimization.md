@@ -1,115 +1,115 @@
-# Docker 构建优化指南
+# Docker 构建优化
 
-## 构建时间问题
+根目录 `Dockerfile` 是一个多阶段构建，目标是**依赖层可缓存、运行时镜像尽量小、支持多架构**。
 
-Rust 项目的 Docker 构建通常很慢，主要原因：
-- 依赖编译时间长（首次构建 8-10 分钟）
-- 每次代码修改都重新编译所有依赖
+## 阶段
 
-## 优化策略
+| 阶段 | 基础镜像 | 作用 |
+|---|---|---|
+| planner | `rustlang/rust:nightly-bookworm` | `cargo chef prepare` 生成依赖配方 |
+| frontend-builder | `node:20-alpine` | `pnpm install` + `pnpm build`，产物 `/dist/ui` |
+| backend-builder | `rustlang/rust:nightly-bookworm` | `cargo chef cook` 缓存依赖，再编译 `tinyiothub-cloud` |
+| runtime | `debian:bookworm-slim` | 只复制二进制、`wwwroot/`、`templates/` |
 
-### 1. 多阶段构建缓存
+Rust 工具链由 `rust-toolchain.toml` 固定，基础镜像只提供编译器环境；不要在 Dockerfile 里再写死一个旧的 Rust 版本。
 
-Dockerfile 采用 cargo-chef 实现依赖层缓存：
+## 缓存原理
 
-**第一步：生成依赖清单（planner）**
 ```dockerfile
-FROM rust:1.83-alpine AS planner
-RUN cargo install cargo-chef
+# planner：只依赖 Cargo.toml / Cargo.lock
+FROM rustlang/rust:nightly-bookworm AS planner
+RUN cargo install cargo-chef --locked
 COPY . .
 RUN cargo chef prepare --recipe-path recipe.json
-```
 
-**第二步：构建依赖（可缓存）+ 构建项目代码**
-```dockerfile
-FROM rust:1.83-alpine AS backend-builder
+# backend-builder：先编译依赖，再编译业务代码
+FROM rustlang/rust:nightly-bookworm AS backend-builder
 COPY --from=planner /build/recipe.json recipe.json
-# 构建依赖（这一层会被 Docker 缓存）
 RUN cargo chef cook --release --recipe-path recipe.json
-# 复制实际源码，只重新编译项目代码
 COPY . .
 RUN cargo build --release --bin tinyiothub-cloud
 ```
 
-### 2. 构建时间对比
+效果：
 
-| 构建类型 | 首次构建 | 依赖不变 | 完全重建 |
-|---------|---------|---------|---------|
-| 未优化 | 8-10分钟 | 8-10分钟 | 8-10分钟 |
-| 已优化 | 8-10分钟 | 1-2分钟 | 8-10分钟 |
+| 变更 | 重建范围 |
+|---|---|
+| 只改 `.rs` | 只重编业务 crate |
+| 改 `Cargo.toml` / `Cargo.lock` | 依赖层失效，重新编译依赖 |
+| 只改前端 | 后端缓存命中，只重建前端 |
 
-### 3. 使用优化构建
+## 前端产物
+
+Vite 的输出目录是 `dist/ui`。运行时阶段需要把它复制到 `/app/wwwroot`：
+
+```dockerfile
+COPY --from=frontend-builder /dist/ui /app/wwwroot
+```
+
+如果本地手动部署，执行：
 
 ```bash
-# 使用缓存构建（推荐）
-.\scripts\docker-build-fast.ps1
-
-# ARM64 构建
-.\scripts\docker-build-fast.ps1 -Platform linux/arm64 -Tag arm64
-
-# 强制重新构建（清除缓存）
-.\scripts\docker-build-fast.ps1 -NoCache
+cd web && pnpm build && cd ..
+rm -rf wwwroot && mkdir -p wwwroot
+cp -R dist/ui/. wwwroot/
 ```
 
-## 最佳实践
+## 构建命令
 
-### 开发阶段
-1. 首次构建后，Docker 会缓存依赖层
-2. 修改源码后重新构建，只需 1-2 分钟
-3. 只有修改 `Cargo.toml` 时才需要重新构建依赖
+```bash
+# 单架构
+docker build -t tinyiothub:local .
 
-### 生产部署
-1. 使用 CI/CD 缓存构建层
-2. 定期清理旧镜像释放空间
-3. 考虑使用预构建的基础镜像
+# 多架构
+docker buildx build \
+  --platform linux/amd64,linux/arm64 \
+  -t your-registry/tinyiothub:tag \
+  --push .
 
-## 进一步优化
-
-### 使用 sccache（可选）
-
-如果需要更快的构建速度，可以使用 sccache：
-
-```dockerfile
-# 安装 sccache
-RUN cargo install sccache
-
-# 配置环境变量
-ENV RUSTC_WRAPPER=sccache
-ENV SCCACHE_DIR=/build/.sccache
-
-# 构建时会使用编译缓存
-RUN cargo build --release
+# 构建并导出（本地测试）
+docker buildx build --platform linux/arm64 -t tinyiothub:arm64 --load .
 ```
 
-### 使用 cargo-chef
+仓库脚本：
 
-项目根 Dockerfile 已采用 cargo-chef（见上文）。其核心原理：
+- `scripts/docker-build-fast.ps1` — 本地快速构建
+- `scripts/docker-build-multiarch.ps1` — 多架构
+- `scripts/docker-build.ps1` — 常规构建
+- `scripts/build-and-export-docker.sh` — 构建并导出镜像
 
-```dockerfile
-FROM rust:1.83-alpine AS planner
-RUN cargo install cargo-chef
-COPY . .
-RUN cargo chef prepare --recipe-path recipe.json
+## 运行时镜像
 
-FROM rust:1.83-alpine AS builder
-RUN cargo install cargo-chef
-COPY --from=planner /build/recipe.json recipe.json
-RUN cargo chef cook --release --recipe-path recipe.json
-COPY . .
-RUN cargo build --release
+- 只安装 `ca-certificates`、`tzdata`、`wget`。
+- 非 root 用户运行（UID 1001）。
+- 暴露 3002；健康检查 `wget --spider /api/health`。
+- 数据、日志通过 volume 挂载。
+
+## 常见问题
+
+### 依赖层没有命中
+
+- 检查 `.dockerignore` 是否把 `Cargo.toml` / `Cargo.lock` 排除；
+- 确认构建上下文包含 `Cargo.lock`；
+- 修改依赖后必须重新 cook，缓存失效属预期。
+
+### 构建内存不足
+
+release 编译较吃内存，建议 Docker 至少 4GB；本地内存不足时用 `Dockerfile.dev`（dev profile）。
+
+### 链接很慢
+
+backend-builder 安装 `mold` 并设置 `RUSTFLAGS="-C link-arg=-fuse-ld=mold"`；确认基础镜像里 mold 可用。
+
+### 缓存清理
+
+```bash
+docker builder prune
+docker image prune -a
+docker system df
 ```
 
-## 故障排查
+## 安全
 
-### 缓存未生效
-- 检查 `.dockerignore` 是否正确配置
-- 确保 `Cargo.toml` 没有修改
-- 使用 `docker system df` 检查缓存空间
-
-### 构建失败
-- 清除所有缓存：`docker builder prune -a`
-- 重新构建：`.\scripts\docker-build-fast.ps1 -NoCache`
-
-### 空间不足
-- 清理未使用的镜像：`docker image prune -a`
-- 清理构建缓存：`docker builder prune`
+- 不把 token、JWT secret 写进镜像层；用运行时环境变量或 secret。
+- 基础镜像固定 tag，不使用浮动 `latest` 作为生产依赖。
+- 定期更新基础镜像与依赖，跑 `cargo audit` / `cargo deny`。
