@@ -31,6 +31,8 @@
 | provider 完全不报 usage（脚本 mock） | `turn/end.usage` 缺失，不写成 0 | Task 4 |
 | 首轮无历史（seed 为空） | `context.tokens.messages = 0`，不 panic | Task 4 |
 
+**P0 已知限制（实施时发现）**：`port_response_to_rig` 会把 provider 的 `usage: None` 补成 rig 的零值，因此"provider 完全不报 usage"经过 rig 桥后 `turn/end.usage` 仍是 0 而不是缺失。runner 自身在没有任何 `Usage` 事件时输出 `null`（已有测试覆盖）；要区分"未上报"与"计费为 0"必须让 Option 穿过 rig 桥，列入 P2。
+
 ---
 
 ### Task 1: 请求 usage 与解析
