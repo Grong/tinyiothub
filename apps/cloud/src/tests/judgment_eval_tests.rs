@@ -67,6 +67,7 @@ async fn judgment_eval_verdict_accuracy() {
         base_url: std::env::var("MINIMAX_BASE_URL").unwrap_or_else(|_| "https://api.minimaxi.com/v1".to_string()),
         auth_token: api_key,
         model: std::env::var("MINIMAX_MODEL").unwrap_or_else(|_| "MiniMax-M2.5".to_string()),
+        context_window: None,
     });
     let provider: Box<dyn ModelProvider> =
         tinyiothub_agent::provider::minimax_provider_factory()().expect("provider build");

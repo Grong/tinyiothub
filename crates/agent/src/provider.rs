@@ -21,6 +21,9 @@ pub struct MinimaxSettings {
     pub base_url: String,
     pub auth_token: String,
     pub model: String,
+    /// Model context window from `[minimax] context_window`; `None` keeps the
+    /// environment fallback.
+    pub context_window: Option<u64>,
 }
 
 static MINIMAX_SETTINGS: parking_lot::RwLock<Option<MinimaxSettings>> = parking_lot::RwLock::new(None);
@@ -47,10 +50,10 @@ pub fn create_minimax_provider() -> anyhow::Result<Box<dyn ModelProvider>> {
 /// Create a MiniMax model provider from explicit settings (cloud composition
 /// layer passes its `[minimax]` config slice here).
 pub fn create_minimax_provider_with(cfg: &MinimaxSettings) -> anyhow::Result<Box<dyn ModelProvider>> {
-    Ok(Box::new(crate::adapters::rig::provider::StreamingOpenAiPort::new(
-        cfg.base_url.clone(),
-        cfg.auth_token.clone(),
-    )))
+    Ok(Box::new(
+        crate::adapters::rig::provider::StreamingOpenAiPort::new(cfg.base_url.clone(), cfg.auth_token.clone())
+            .with_window(cfg.context_window),
+    ))
 }
 
 /// Production provider factory — `[minimax]` settings registered by the

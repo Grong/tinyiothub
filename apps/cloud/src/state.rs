@@ -366,6 +366,7 @@ impl AppState {
             base_url: minimax_config.base_url.clone(),
             auth_token: minimax_config.auth_token.clone(),
             model: minimax_config.model.clone(),
+            context_window: minimax_config.context_window,
         });
         let agent_settings = settings.agent.clone();
         tracing::info!(

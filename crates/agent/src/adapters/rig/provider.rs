@@ -1107,6 +1107,20 @@ impl StreamingOpenAiPort {
         }
     }
 
+    /// Override the context window from composition config. `None` keeps the
+    /// environment fallback resolved by [`Self::new`].
+    pub fn with_window(mut self, window: Option<u64>) -> Self {
+        if window.is_some() {
+            self.context_window = window;
+        }
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn context_window(&self) -> Option<u64> {
+        self.context_window
+    }
+
     pub fn with_context_budget(mut self, context_window: u64, tokenize_url: String, counting_method: String) -> Self {
         self.context_window = Some(context_window);
         self.tokenize_url = Some(tokenize_url);

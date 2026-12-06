@@ -2715,6 +2715,7 @@ async fn production_provider_preserves_retryable_http_errors() {
         base_url: format!("http://{addr}/v1"),
         auth_token: "test-key".into(),
         model: "test-model".into(),
+        context_window: None,
     })
     .expect("production provider");
     let messages = vec![ChatMessage::user("go")];
@@ -2756,4 +2757,17 @@ fn usage_parses_nested_cached_tokens() {
     assert_eq!(usage.input_tokens, Some(100));
     assert_eq!(usage.output_tokens, Some(10));
     assert_eq!(usage.cached_input_tokens, Some(60));
+}
+
+#[test]
+fn with_window_overrides_the_env_fallback() {
+    let port =
+        super::provider::StreamingOpenAiPort::new("http://unused.invalid".into(), "k".into()).with_window(Some(4096));
+    assert_eq!(port.context_window(), Some(4096));
+    let kept = port.with_window(None);
+    assert_eq!(
+        kept.context_window(),
+        Some(4096),
+        "None must not clear a configured window"
+    );
 }

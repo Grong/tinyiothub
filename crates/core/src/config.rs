@@ -142,6 +142,23 @@ pub struct MinimaxConfig {
     pub auth_token: String,
     #[serde(default = "default_minimax_model")]
     pub model: String,
+    /// Model context window in tokens. Optional while context derivation is
+    /// not enabled; required once it is.
+    #[serde(default)]
+    pub context_window: Option<u64>,
+}
+
+impl MinimaxConfig {
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if let Some(window) = self.context_window
+            && window == 0
+        {
+            return Err(ConfigError::ValidationError(
+                "minimax.context_window must be greater than 0".to_string(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 fn default_minimax_model() -> String {
@@ -1013,6 +1030,10 @@ impl ApplicationSettings {
             return Err(ConfigError::ValidationError("Database URL cannot be empty".to_string()));
         }
 
+        if let Some(minimax) = &self.minimax {
+            minimax.validate()?;
+        }
+
         Ok(())
     }
 
@@ -1054,5 +1075,32 @@ mod seed_config_tests {
     #[test]
     fn demo_data_defaults_to_false() {
         assert!(!super::SeedConfig::default().demo_data);
+    }
+}
+
+#[cfg(test)]
+mod minimax_config_tests {
+    fn minimax(context_window: Option<u64>) -> super::MinimaxConfig {
+        super::MinimaxConfig {
+            base_url: "https://example.invalid/v1".into(),
+            auth_token: "x".into(),
+            model: "m".into(),
+            context_window,
+        }
+    }
+
+    #[test]
+    fn zero_context_window_is_rejected() {
+        assert!(minimax(Some(0)).validate().is_err());
+    }
+
+    #[test]
+    fn absent_context_window_is_allowed() {
+        assert!(minimax(None).validate().is_ok());
+    }
+
+    #[test]
+    fn positive_context_window_is_allowed() {
+        assert!(minimax(Some(200_000)).validate().is_ok());
     }
 }

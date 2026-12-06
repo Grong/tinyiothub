@@ -49,5 +49,6 @@ pub fn create_minimax_provider(
         base_url: cfg.base_url.clone(),
         auth_token: cfg.auth_token.clone(),
         model: cfg.model.clone(),
+        context_window: cfg.context_window,
     })
 }

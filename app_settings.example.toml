@@ -199,3 +199,5 @@ enable_compaction = true
 base_url = "https://api.minimax.chat/v1"
 auth_token = ""
 model = "MiniMax-M2.7-highspeed"
+# 模型上下文窗口（token）。上下文派生层启用后为必填；0 会被拒绝。
+# context_window = 200000
