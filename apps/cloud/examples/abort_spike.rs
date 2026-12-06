@@ -127,6 +127,8 @@ fn build_agent() -> AgentLoopHandle {
         conversation_memory: false,
         available_capabilities: vec![],
         tool_call_ids: None,
+        checkpoint_before_tool: false,
+        max_tool_calls: 512,
         require_context_budget: false,
         provider_factory: Arc::new(move || Ok(Box::new(scripted.clone()))),
     };

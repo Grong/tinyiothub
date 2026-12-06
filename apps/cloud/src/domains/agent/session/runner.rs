@@ -296,6 +296,7 @@ impl SessionRunner {
         if !self.emit_turn_event(context, attempt, "turn/start", started).await {
             health.failed += 1;
         }
+        let envelope = agent.envelope_report();
         let agenda = load_turn_agenda(&context.workspace_id).await.unwrap_or_default();
         if let Some(sequencer) = &self.skills {
             sequencer.begin(
@@ -820,6 +821,7 @@ impl SessionRunner {
                             "incomplete": !pending.is_empty() || !agenda.iter().all(|item| matches!(item.status, AgendaStatus::Completed | AgendaStatus::Skipped | AgendaStatus::Blocked)),
                             "pendingTodos": pending.iter().map(|todo| &todo.content).collect::<Vec<_>>(),
                             "pendingAgenda": agenda.iter().filter(|item| !matches!(item.status, AgendaStatus::Completed | AgendaStatus::Skipped | AgendaStatus::Blocked)).map(|item| &item.key).collect::<Vec<_>>(),
+                            "context": envelope.map(context_payload),
                         }),
                     )
                     .await;
@@ -864,6 +866,7 @@ impl SessionRunner {
                         payload["source"] = json!("system");
                     }
                 }
+                payload["context"] = envelope.map(context_payload).unwrap_or(serde_json::Value::Null);
                 health.terminal_written = self.emit_turn_event(context, attempt, "turn/end", payload).await;
                 if !health.terminal_written {
                     health.failed += 1;
@@ -962,6 +965,19 @@ fn agenda_key(args: &serde_json::Value) -> Option<&str> {
     ["skill_name", "skillName", "name"]
         .iter()
         .find_map(|key| args.get(*key).and_then(|value| value.as_str()))
+}
+
+/// Envelope sizes recorded on `turn/end`. `None` means the loop reported no
+/// envelope; the payload carries `null` rather than a zero that looks measured.
+fn context_payload(envelope: tinyiothub_agent::context::EnvelopeReport) -> serde_json::Value {
+    json!({
+        "tokens": {
+            "system": envelope.system_tokens,
+            "tools": envelope.tools_tokens,
+            "messages": envelope.seeded_tokens,
+        },
+        "estimated": true,
+    })
 }
 
 fn truncate(value: &str, max_chars: usize) -> String {
@@ -1478,5 +1494,51 @@ mod tests {
         assert_eq!(payload["outcome"], "failed");
         assert!(payload["error"].as_str().is_some_and(|error| error.contains("boom")));
         assert_eq!(payload["source"], "system");
+    }
+
+    struct EnvelopeLoop;
+
+    #[async_trait::async_trait]
+    impl AgentLoop for EnvelopeLoop {
+        async fn turn_streamed(
+            &self,
+            _message: &str,
+            tx: tokio::sync::mpsc::Sender<TurnEvent>,
+            _cancel: Option<CancellationToken>,
+        ) -> anyhow::Result<String> {
+            tx.send(TurnEvent::Chunk { delta: "hi".into() }).await.unwrap();
+            Ok("done".into())
+        }
+
+        async fn run_single(&self, _message: &str) -> anyhow::Result<String> {
+            unimplemented!()
+        }
+
+        async fn clear_history(&self) {}
+
+        async fn seed_history(&self, _messages: &[ChatMessage]) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn envelope_report(&self) -> Option<tinyiothub_agent::context::EnvelopeReport> {
+            Some(tinyiothub_agent::context::EnvelopeReport {
+                system_tokens: 1200,
+                tools_tokens: 340,
+                seeded_tokens: 0,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn turn_end_carries_envelope_context() {
+        let (runner, sink) = runner_and_sink();
+        let outcome = runner.run_turn(&EnvelopeLoop, &ctx(), "go", None, None).await;
+        assert!(matches!(outcome, TurnOutcome::Completed { .. }));
+        let events = sink.events.lock().await;
+        let payload = completed_payload(&events);
+        assert_eq!(payload["context"]["tokens"]["system"], 1200);
+        assert_eq!(payload["context"]["tokens"]["tools"], 340);
+        assert_eq!(payload["context"]["tokens"]["messages"], 0);
+        assert_eq!(payload["context"]["estimated"], true);
     }
 }
