@@ -606,6 +606,7 @@ impl AgentLoop for RigAgentLoop {
 
     async fn clear_history(&self) {
         self.seeded.lock().await.clear();
+        self.seeded_tokens.store(0, std::sync::atomic::Ordering::Relaxed);
         if let Some(memory) = &self.memory {
             // port Memory 无会话级删除原语（Global Constraints #6），no-op。
             let _ = rig_core::memory::ConversationMemory::clear(memory.as_ref(), CONVERSATION_ID).await;
@@ -625,6 +626,13 @@ impl AgentLoop for RigAgentLoop {
             *self.seeded.lock().await = rig_messages;
         }
         Ok(())
+    }
+
+    fn envelope_report(&self) -> Option<crate::context::EnvelopeReport> {
+        Some(crate::context::EnvelopeReport {
+            seeded_tokens: self.seeded_tokens.load(std::sync::atomic::Ordering::Relaxed),
+            ..self.envelope
+        })
     }
 }
 

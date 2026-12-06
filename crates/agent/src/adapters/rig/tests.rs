@@ -1904,6 +1904,27 @@ async fn rig_loop_streams_tokens_and_tool_calls_from_real_sse() {
         max_tool_calls: 512,
     };
     let loop_handle = crate::adapters::rig::loop_::rig_loop_factory(cfg).expect("loop");
+    {
+        let guard = loop_handle.lock().await;
+        guard
+            .seed_history(&[crate::port::provider::ChatMessage::user("巡检")])
+            .await
+            .expect("seed");
+        let report = guard.envelope_report().expect("factory-built loop reports an envelope");
+        assert!(report.system_tokens > 0, "system prompt must be priced");
+        assert!(report.tools_tokens > 0, "exposed tool schemas must be priced");
+        assert_eq!(report.seeded_tokens, 2, "seeded history must be priced");
+        guard.clear_history().await;
+        assert_eq!(
+            guard.envelope_report().expect("envelope").seeded_tokens,
+            0,
+            "clearing history must reset the seeded count"
+        );
+        guard
+            .seed_history(&[crate::port::provider::ChatMessage::user("巡检")])
+            .await
+            .expect("re-seed");
+    }
     let (tx, mut rx) = tokio::sync::mpsc::channel(32);
     let result = loop_handle
         .lock()
