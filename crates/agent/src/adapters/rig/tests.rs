@@ -1918,6 +1918,7 @@ async fn rig_loop_streams_tokens_and_tool_calls_from_real_sse() {
 
     {
         let bodies = request_bodies.lock().unwrap();
+        assert_eq!(bodies[0]["stream_options"]["include_usage"], true);
         let second = &bodies[1];
         let assistant = second["messages"]
             .as_array()
@@ -1938,9 +1939,15 @@ async fn rig_loop_streams_tokens_and_tool_calls_from_real_sse() {
     let mut chunks = String::new();
     let mut saw_tool = false;
     let mut saw_result = false;
+    let mut usages = Vec::new();
     while let Some(event) = rx.recv().await {
         match event {
             crate::port::events::TurnEvent::Chunk { delta } => chunks.push_str(&delta),
+            crate::port::events::TurnEvent::Usage {
+                input_tokens,
+                output_tokens,
+                ..
+            } => usages.push((input_tokens, output_tokens)),
             crate::port::events::TurnEvent::ToolCall { name, .. } => {
                 saw_tool = name == "recording_tool";
             }
@@ -1951,6 +1958,11 @@ async fn rig_loop_streams_tokens_and_tool_calls_from_real_sse() {
         }
     }
     assert_eq!(chunks, "先看设备final answer");
+    assert_eq!(
+        usages,
+        vec![(Some(10), Some(5)), (Some(20), Some(7))],
+        "usage in a choices-less final chunk must reach the loop"
+    );
     assert!(saw_tool, "tool call from SSE must reach the loop");
     assert!(saw_result, "tool result must be correlated back to the call");
 }
@@ -2139,6 +2151,10 @@ async fn remote_tokenizer_measures_the_exact_openai_request() {
         assert!(request.contains("\"max_tokens\":7"), "{request}");
         assert!(request.contains("\"temperature\":0.7"), "{request}");
         assert!(request.contains("\"tools\""), "{request}");
+        assert!(
+            !request.contains("stream_options"),
+            "the tokenizer request must not carry chat-only fields: {request}"
+        );
         let payload = "{\"inputTokens\":100,\"countingMethod\":\"fixture-v1\"}";
         let body = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -2720,4 +2736,24 @@ async fn production_provider_preserves_retryable_http_errors() {
         Some(ProviderError::Http { status: 503, .. })
     ));
     server.abort();
+}
+
+#[test]
+fn stream_body_requests_usage_in_the_final_chunk() {
+    let body = crate::adapters::rig::provider::build_stream_body("MiniMax-M3.1-Flash", vec![], vec![], None, None);
+    assert_eq!(body["stream"], true);
+    assert_eq!(body["stream_options"]["include_usage"], true);
+}
+
+#[test]
+fn usage_parses_nested_cached_tokens() {
+    let usage = crate::adapters::rig::provider::parse_usage(&serde_json::json!({
+        "prompt_tokens": 100,
+        "completion_tokens": 10,
+        "prompt_tokens_details": { "cached_tokens": 60 }
+    }))
+    .expect("usage");
+    assert_eq!(usage.input_tokens, Some(100));
+    assert_eq!(usage.output_tokens, Some(10));
+    assert_eq!(usage.cached_input_tokens, Some(60));
 }

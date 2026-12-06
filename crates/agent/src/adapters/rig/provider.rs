@@ -1163,10 +1163,23 @@ fn openai_request_body(request: ChatRequest<'_>, model: &str, temperature: Optio
             }})
         })
         .collect();
+    build_stream_body(model, messages, tools, temperature, request.max_tokens)
+}
+
+/// OpenAI-compatible streaming body. `include_usage` makes the provider send
+/// token usage in a final chunk whose `choices` array is empty.
+pub(crate) fn build_stream_body(
+    model: &str,
+    messages: Vec<serde_json::Value>,
+    tools: Vec<serde_json::Value>,
+    temperature: Option<f64>,
+    max_tokens: Option<u64>,
+) -> serde_json::Value {
     let mut body = serde_json::json!({
         "model": model,
         "messages": messages,
         "stream": true,
+        "stream_options": { "include_usage": true },
     });
     if !tools.is_empty() {
         body["tools"] = serde_json::Value::Array(tools);
@@ -1175,10 +1188,25 @@ fn openai_request_body(request: ChatRequest<'_>, model: &str, temperature: Optio
     if let Some(temperature) = temperature {
         body["temperature"] = serde_json::json!(temperature);
     }
-    if let Some(max_tokens) = request.max_tokens {
+    if let Some(max_tokens) = max_tokens {
         body["max_tokens"] = serde_json::json!(max_tokens);
     }
     body
+}
+
+/// Parse an OpenAI-compatible `usage` object. Cache hits appear either at the
+/// top level or nested under `prompt_tokens_details`, depending on provider.
+pub(crate) fn parse_usage(u: &serde_json::Value) -> Option<crate::port::provider::TokenUsage> {
+    let cached = u.get("cached_tokens").and_then(serde_json::Value::as_u64).or_else(|| {
+        u.get("prompt_tokens_details")
+            .and_then(|details| details.get("cached_tokens"))
+            .and_then(serde_json::Value::as_u64)
+    });
+    Some(crate::port::provider::TokenUsage {
+        input_tokens: u.get("prompt_tokens").and_then(serde_json::Value::as_u64),
+        output_tokens: u.get("completion_tokens").and_then(serde_json::Value::as_u64),
+        cached_input_tokens: cached,
+    })
 }
 
 #[async_trait::async_trait]
@@ -1200,7 +1228,12 @@ impl ModelProvider for StreamingOpenAiPort {
             return Ok(None);
         };
         let model_name = if model.is_empty() { self.model.as_str() } else { model };
-        let body = openai_request_body(request, model_name, temperature);
+        let mut body = openai_request_body(request, model_name, temperature);
+        // The tokenizer endpoint only needs the prompt; `stream_options` is a
+        // chat-completions field and is not sent there.
+        if let Some(object) = body.as_object_mut() {
+            object.remove("stream_options");
+        }
         let response = self
             .client
             .post(tokenize_url)
@@ -1317,12 +1350,8 @@ impl ModelProvider for StreamingOpenAiPort {
                     }
                     .into());
                 }
-                if let Some(u) = payload.get("usage") {
-                    usage = Some(crate::port::provider::TokenUsage {
-                        input_tokens: u.get("prompt_tokens").and_then(serde_json::Value::as_u64),
-                        output_tokens: u.get("completion_tokens").and_then(serde_json::Value::as_u64),
-                        cached_input_tokens: u.get("cached_tokens").and_then(serde_json::Value::as_u64),
-                    });
+                if let Some(parsed) = payload.get("usage").and_then(parse_usage) {
+                    usage = Some(parsed);
                 }
                 for choice in payload
                     .get("choices")
