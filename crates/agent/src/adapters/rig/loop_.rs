@@ -28,6 +28,33 @@ use super::tools::to_dynamic_tool;
 const CONVERSATION_ID: &str = "default";
 const MAX_SEEDED_HISTORY_MESSAGES: usize = 120;
 
+/// Turn-invariant envelope sizes: the system prompt plus every model-visible
+/// tool schema. Per-call growth (tool results produced during the turn) is not
+/// part of this report.
+pub(crate) fn envelope_of(preamble: &str, specs: &[crate::port::tool::ToolSpec]) -> crate::context::EnvelopeReport {
+    use crate::context::estimate_tokens;
+    let tools_tokens = specs
+        .iter()
+        .map(|spec| {
+            let rendered = format!("{}{}{}", spec.name, spec.description, spec.parameters);
+            estimate_tokens(&rendered)
+        })
+        .sum();
+    crate::context::EnvelopeReport {
+        system_tokens: estimate_tokens(preamble),
+        tools_tokens,
+        seeded_tokens: 0,
+    }
+}
+
+/// Seeded-history size for one turn: message text only, attachments excluded.
+pub(crate) fn estimate_seeded_tokens(messages: &[crate::port::provider::ChatMessage]) -> u64 {
+    messages
+        .iter()
+        .map(|message| crate::context::estimate_tokens(&message.content))
+        .sum()
+}
+
 fn compact_seeded_messages(
     mut messages: Vec<crate::port::provider::ChatMessage>,
 ) -> Vec<crate::port::provider::ChatMessage> {
@@ -78,6 +105,10 @@ pub struct RigAgentLoop {
     checkpoint_before_tool: bool,
     max_tool_calls: usize,
     retry_events: super::provider::RetryEvents,
+    /// Turn-invariant envelope sizes (system prompt + tool schemas).
+    envelope: crate::context::EnvelopeReport,
+    /// Seeded-history size for the current turn, written by `seed_history`.
+    seeded_tokens: std::sync::atomic::AtomicU64,
 }
 
 impl RigAgentLoop {
@@ -91,6 +122,8 @@ impl RigAgentLoop {
             checkpoint_before_tool: false,
             max_tool_calls: 512,
             retry_events: super::provider::RetryEvents::default(),
+            envelope: crate::context::EnvelopeReport::default(),
+            seeded_tokens: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
@@ -106,6 +139,11 @@ impl RigAgentLoop {
 
     pub fn with_checkpoints(mut self, enabled: bool) -> Self {
         self.checkpoint_before_tool = enabled;
+        self
+    }
+
+    pub fn with_envelope(mut self, envelope: crate::context::EnvelopeReport) -> Self {
+        self.envelope = envelope;
         self
     }
 
@@ -576,6 +614,8 @@ impl AgentLoop for RigAgentLoop {
 
     async fn seed_history(&self, messages: &[crate::port::provider::ChatMessage]) -> anyhow::Result<()> {
         let compacted = compact_seeded_messages(messages.to_vec());
+        self.seeded_tokens
+            .store(estimate_seeded_tokens(&compacted), std::sync::atomic::Ordering::Relaxed);
         let rig_messages = port_messages_to_rig(&compacted)?;
         if let Some(memory) = &self.memory {
             rig_core::memory::ConversationMemory::append(memory.as_ref(), CONVERSATION_ID, rig_messages)
@@ -630,6 +670,7 @@ pub fn rig_loop_factory(cfg: AgentLoopConfig) -> anyhow::Result<AgentLoopHandle>
         })
         .collect();
 
+    let envelope_specs = tool_specs.clone();
     let preamble = cfg.prompt_builder.build(&crate::port::prompt::PromptContext {
         workspace_dir: &cfg.workspace_dir,
         agent_workspace_dir: &cfg.workspace_dir,
@@ -637,6 +678,7 @@ pub fn rig_loop_factory(cfg: AgentLoopConfig) -> anyhow::Result<AgentLoopHandle>
         tool_specs,
         security_summary: cfg.security_summary.clone(),
     })?;
+    let envelope = envelope_of(&preamble, &envelope_specs);
 
     let memory = if cfg.conversation_memory {
         Some(Arc::new(PortMemoryAsConversation::new(Arc::clone(&cfg.memory))))
@@ -672,6 +714,7 @@ pub fn rig_loop_factory(cfg: AgentLoopConfig) -> anyhow::Result<AgentLoopHandle>
             .with_tool_call_ids(cfg.tool_call_ids)
             .with_checkpoints(cfg.checkpoint_before_tool)
             .with_tool_budget(cfg.max_tool_calls)
+            .with_envelope(envelope)
             .with_retry_events(retry_events),
     ));
     Ok(handle)
@@ -795,5 +838,28 @@ mod tests {
         assert!(!serialized.contains("abc"), "{serialized}");
         assert!(!serialized.contains("def"), "{serialized}");
         assert!(serialized.contains("[REDACTED]"), "{serialized}");
+    }
+
+    #[test]
+    fn envelope_report_sums_preamble_and_tool_schemas() {
+        let spec = crate::port::tool::ToolSpec {
+            name: "read_device".into(),
+            description: "读取设备".into(),
+            parameters: serde_json::json!({"type": "object"}),
+        };
+        let report = envelope_of("system prompt 中文", &[spec]);
+        assert!(report.system_tokens > 0);
+        assert!(report.tools_tokens > 0);
+        assert_eq!(report.seeded_tokens, 0);
+    }
+
+    #[test]
+    fn seeded_tokens_sum_message_text() {
+        let messages = vec![crate::port::provider::ChatMessage {
+            role: "user".into(),
+            content: "巡检".into(),
+            attachments: vec![],
+        }];
+        assert_eq!(estimate_seeded_tokens(&messages), 2);
     }
 }

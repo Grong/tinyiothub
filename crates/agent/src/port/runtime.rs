@@ -76,6 +76,13 @@ pub trait AgentLoop: Send + Sync {
 
     /// 用会话持久化消息水合内存历史（zeroclaw Agent::seed_history）。
     async fn seed_history(&self, messages: &[crate::port::provider::ChatMessage]) -> anyhow::Result<()>;
+
+    /// Token sizes of the request envelope fixed for this turn (system
+    /// prompt, tool schemas, seeded history). Loops without envelope
+    /// accounting report `None`; callers must not fabricate zeros.
+    fn envelope_report(&self) -> Option<crate::context::EnvelopeReport> {
+        None
+    }
 }
 
 pub type AgentLoopHandle = Arc<tokio::sync::Mutex<dyn AgentLoop>>;
