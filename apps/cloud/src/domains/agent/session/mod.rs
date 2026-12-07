@@ -17,6 +17,7 @@ pub mod chat;
 pub mod chat_types;
 pub mod config;
 pub mod context;
+pub mod derivation;
 pub mod events;
 pub mod factory;
 pub mod handler;

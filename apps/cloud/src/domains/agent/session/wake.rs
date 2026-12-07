@@ -26,6 +26,7 @@ use crate::domains::agent::pool::AgentPool;
 use crate::domains::agent::prompt::PromptMemorySource;
 use crate::domains::agent::session::chat::service::ensure_agent;
 use crate::domains::agent::session::context::TurnContext;
+use crate::domains::agent::session::derivation::carry::{carry_block, turn_digest};
 use crate::domains::agent::session::events::{SessionEventSink, session_event, session_started_payload};
 use crate::domains::agent::session::runner::{SessionRunner, TurnCancellation, TurnCounts, TurnOutcome};
 use crate::domains::agent::session::suppression::SuppressionMode;
@@ -373,16 +374,13 @@ impl WakeRunner {
     /// Recurring inspections otherwise re-report the same unresolved state.
     /// Add the last conclusion plus delta rules to the turn input; the event
     /// log remains the source and no new memory store is introduced.
-    async fn with_previous_conclusion(&self, workspace_id: &str, assistant_id: &str, turn_input: String) -> String {
-        let session_key = format!("agent:{workspace_id}:{assistant_id}/main");
-        let Ok(Some(previous)) = self.db.latest_assistant_message(workspace_id, &session_key).await else {
-            return turn_input;
-        };
-        let previous = previous.chars().take(4000).collect::<String>();
+    /// Continuation rules for a follow-up inspection turn. The previous
+    /// conclusion itself travels in the seeded carry block; replaying the full
+    /// report here duplicated it and cost ~3k tokens per turn.
+    fn with_continuation_rules(turn_input: String) -> String {
         format!(
-            "{turn_input}\n\n## 上一轮结论（同一巡检会话）\n{previous}\n\n\
-             ## 连续巡检规则\n\
-             - 先对比上一轮结论与当前证据；优先报告新增、变化、已解决和仍待处理的项。\n\
+            "{turn_input}\n\n## 连续巡检规则\n\
+             - 上一轮结论（如有）只作背景：先对比它与当前证据，优先报告新增、变化、已解决和仍待处理的项。\n\
              - 未变化的设备/告警不要逐条重复，用一行汇总即可。\n\
              - 仍未解决的项保留，并写明首次发现或持续时长（有证据时）；没有证据不要标记为已解决。\n\
              - 不要因为上一轮提过就当作当前已验证；以本轮工具读数为准。"
@@ -402,8 +400,7 @@ impl WakeRunner {
         continuation: bool,
     ) -> anyhow::Result<crate::domains::agent::prompt::assistant::PromptPackage> {
         let turn_input = if continuation {
-            self.with_previous_conclusion(workspace_id, assistant_id, turn_input)
-                .await
+            Self::with_continuation_rules(turn_input)
         } else {
             turn_input
         };
@@ -1776,53 +1773,30 @@ impl WakeRunner {
         .await
     }
 
+    /// Seed only the cross-turn carry block. The full history stays in the
+    /// session log: replaying it cost ~111k input tokens per turn for eight
+    /// near-identical reports (91% of the seeded volume).
     async fn reseed_session_history(
         &self,
         agent: &dyn tinyiothub_agent::port::runtime::AgentLoop,
         workspace_id: &str,
         session_key: &str,
     ) -> anyhow::Result<()> {
-        let filter = tinyiothub_storage::harness_event::EventFilter {
-            session_id: Some(session_key.to_string()),
-            run_id: None,
-            task_id: None,
-            execution_mode: tinyiothub_core::harness::ExecutionMode::Production,
-        };
-        let mut messages = Vec::new();
-        let mut after = 0;
-        loop {
-            let page = self.db.session_event_page(workspace_id, &filter, after, 200).await?;
-            let Some(last) = page.events.last() else {
-                break;
-            };
-            after = last.seq;
-            for event in page.events {
-                let role = match event.event_type.as_str() {
-                    "assistant/message" => "assistant",
-                    "user/message" => "user",
-                    _ => continue,
-                };
-                if role != "user" && role != "assistant" {
-                    continue;
-                }
-                let Some(text) = event.payload_json["text"].as_str() else {
-                    continue;
-                };
-                if text.is_empty() {
-                    continue;
-                }
-                messages.push(tinyiothub_agent::port::provider::ChatMessage {
-                    role: role.to_string(),
-                    content: text.to_string(),
-                    attachments: vec![],
-                });
-            }
-            if after >= page.high_watermark {
-                break;
-            }
-        }
         agent.clear_history().await;
-        agent.seed_history(&messages).await
+        let payloads = self.db.recent_turn_ends(workspace_id, session_key, 3).await?;
+        let digests: Vec<crate::domains::agent::session::derivation::carry::TurnDigest> =
+            payloads.iter().map(turn_digest).collect();
+        let omitted = self.db.count_session_messages(workspace_id, session_key).await?;
+        let Some(block) = carry_block(&digests, omitted) else {
+            return Ok(());
+        };
+        agent
+            .seed_history(&[tinyiothub_agent::port::provider::ChatMessage {
+                role: "user".into(),
+                content: block,
+                attachments: Vec::new(),
+            }])
+            .await
     }
 
     async fn run_session_with_agent(
@@ -2784,8 +2758,14 @@ mod tests {
             wake.db
                 .append_session_event(&session_event(
                     &context,
-                    "user/message",
-                    json!({ "messageId": uuid::Uuid::new_v4().to_string(), "role": "user", "text": text }),
+                    "turn/end",
+                    json!({
+                        "turnId": uuid::Uuid::new_v4().to_string(),
+                        "outcome": "completed",
+                        "text": text,
+                        "pendingTodos": [],
+                        "pendingAgenda": [],
+                    }),
                 ))
                 .await
                 .unwrap();
@@ -2800,6 +2780,8 @@ mod tests {
         assert_eq!(report.outcome, WakeOutcome::Completed);
         let state = state.lock().await;
         let seeded = state.seeds.iter().flatten().collect::<Vec<_>>();
+        assert_eq!(seeded.len(), 1, "only the carry block is seeded");
+        assert!(seeded[0].content.contains("跨轮携带"), "{}", seeded[0].content);
         assert!(
             seeded
                 .iter()
@@ -2895,7 +2877,8 @@ mod tests {
         assert_eq!(package.system_prompt.matches("short-term-wake-marker").count(), 1);
         assert_eq!(package.system_prompt.matches("wake-device-marker").count(), 1);
         assert_eq!(package.system_prompt.matches("wake-event-marker").count(), 1);
-        assert_eq!(package.turn_input, "turn");
+        assert!(package.turn_input.starts_with("turn"));
+        assert_eq!(package.turn_input.matches("连续巡检规则").count(), 1);
     }
 
     #[tokio::test]
