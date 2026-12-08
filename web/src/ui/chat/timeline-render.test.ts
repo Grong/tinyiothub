@@ -1,7 +1,13 @@
-import { render } from 'lit';
+import { nothing, render } from 'lit';
 import { describe, expect, it } from 'vitest';
-import { renderTimeline, todoProgress, toolSummary, summarizeTodos } from './timeline-render.js';
-import type { ContentPart } from './timeline-model.js';
+import {
+  renderPendingDock,
+  renderTimeline,
+  todoProgress,
+  toolSummary,
+  summarizeTodos,
+} from './timeline-render.js';
+import type { ContentPart, PendingApproval } from './timeline-model.js';
 
 describe('timeline render helpers', () => {
   it('computes todo progress', () => {
@@ -178,5 +184,28 @@ describe('timeline render helpers', () => {
     expect(retry?.textContent).toContain('HTTP 503: unavailable');
     expect(retry?.textContent).toContain('1/3');
     expect(retry?.textContent).toContain('1 秒');
+  });
+
+  it('renders a pending dock for waiting approvals and nothing when idle', () => {
+    const approvals: PendingApproval[] = [
+      { approvalId: 'a1', tool: 'call_device', summary: '重连设备' },
+    ];
+    expect(renderPendingDock([], null)).toBe(nothing);
+
+    const host = document.createElement('div');
+    render(renderPendingDock(approvals, null), host);
+    expect(host.querySelector('approval-card')).not.toBeNull();
+    expect(host.textContent).toContain('1 件等你确认');
+  });
+
+  it('keeps turn actions out of the last turn footer', () => {
+    const parts: ContentPart[] = [
+      { kind: 'turn', id: 'current', status: 'running', at: '2026-11-09T10:01:00Z' },
+    ];
+    const host = document.createElement('div');
+    render(renderTimeline(parts, { waitingForUser: true }), host);
+    expect(host.querySelector('.turn-footer')).not.toBeNull();
+    expect(host.querySelector('.turn-footer .turn-actions')).toBeNull();
+    expect(host.querySelector('.turn-actions')).toBeNull();
   });
 });

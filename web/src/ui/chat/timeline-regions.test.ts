@@ -1,4 +1,4 @@
-import { html, render } from 'lit';
+import { render } from 'lit';
 import { describe, expect, it } from 'vitest';
 import { renderTimeline } from './timeline-render.js';
 import type { ContentPart } from './timeline-model.js';
@@ -67,19 +67,17 @@ describe('turn functional regions', () => {
     expect(latest?.getAttribute('title')).toContain('c2');
   });
 
-  it('uses waiting-for-approval as the primary state and keeps actions in the current turn footer', () => {
+  it('uses waiting-for-approval as the primary state', () => {
     const host = document.createElement('div');
     render(
       renderTimeline([turn('running'), tool('c1')], {
         waitingForUser: true,
-        turnActions: html`<button>批准</button>`,
       }),
       host,
     );
     expect(host.querySelector('.turn-header')?.textContent).toContain('等待批准');
     expect(host.querySelector('.turn-footer')?.textContent).toContain('等待批准');
     expect(host.querySelector('.turn-footer')?.textContent).not.toContain('等待模型响应');
-    expect(host.querySelector('.turn-footer .turn-actions')?.textContent).toContain('批准');
   });
 
   it('keeps one collapsed process region when body segments interleave', () => {

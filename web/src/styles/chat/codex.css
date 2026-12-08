@@ -837,13 +837,176 @@ details[open] > .activity__summary::after {
   font-size: 11px;
 }
 
-.turn-actions {
-  flex-basis: 100%;
+/* 审批卡 / 提问卡宿主：卡片内部样式在 Shadow DOM 里，这里只管宿主级布局与危险态外框 */
+approval-card,
+question-card {
+  display: block;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto 14px;
 }
 
-.turn-actions approval-card,
-.turn-actions question-card {
+approval-card[data-danger='true'] {
+  outline: 1px solid var(--danger);
+  outline-offset: 2px;
+  border-radius: var(--radius-md);
+}
+
+/* 待办 dock：桌面与移动一致地吸在时间线之外，永远可见 */
+.pending-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  flex: none;
+  padding: 10px 20px 6px;
+  border-top: 1px solid var(--asst-hairline-strong);
+  background: var(--asst-canvas);
+}
+
+.pending-dock__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--warn-text);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-label);
+}
+
+.pending-dock__mark {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--warn);
+  color: var(--bg);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+}
+
+.pending-dock__title {
+  font-weight: 600;
+}
+
+.pending-dock__body {
+  max-height: min(46vh, 380px);
+  overflow-y: auto;
+}
+
+.pending-dock approval-card,
+.pending-dock question-card {
   max-width: none;
+  margin: 0 0 8px;
+}
+
+/* 跳到最新：线程右下角的胶囊 */
+.thread-jump {
+  position: sticky;
+  bottom: 12px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  padding: 7px 14px;
+  border: 1px solid var(--asst-hairline-strong);
+  border-radius: 999px;
+  background: var(--asst-surface);
+  color: var(--asst-ink);
+  cursor: pointer;
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  box-shadow: var(--shadow-md);
+}
+
+.thread-jump__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* A2UI 未知动作的内联确认卡：AI 代为执行，不是直接控制设备 */
+.a2ui-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-md);
+  background: var(--warn-subtle);
+  color: var(--text);
+  font-size: var(--text-xs);
+}
+
+.a2ui-confirm__text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.a2ui-confirm__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.a2ui-confirm__confirm,
+.a2ui-confirm__cancel {
+  min-height: 36px;
+  padding: 5px 13px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+}
+
+.a2ui-confirm__confirm {
+  border: 1px solid var(--accent);
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+}
+
+.a2ui-confirm__cancel {
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text);
+}
+
+/* 完全访问横幅：常驻在线程顶部 */
+.permission-banner {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+  background: var(--danger-subtle);
+  color: var(--danger-text);
+  font-size: var(--text-xs);
+}
+
+.permission-banner__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.permission-banner__default,
+.permission-banner__close {
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
 }
 
 .log-entry {
@@ -1770,14 +1933,6 @@ details[open] > .activity__summary::after {
 
   .turn-header {
     flex-wrap: wrap;
-  }
-
-  .turn-actions {
-    position: sticky;
-    bottom: 112px;
-    z-index: 2;
-    padding: 6px 0;
-    background: var(--bg);
   }
 
   .activity__summary {

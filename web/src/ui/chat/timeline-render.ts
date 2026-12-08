@@ -3,11 +3,13 @@ import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { md } from '../shared/markdown.js';
 import '../tool-views/skill-view.js';
 import { skillDisplay } from './skill-copy.js';
-import type { ContentPart } from './timeline-model.js';
+import type { ContentPart, PendingApproval, PendingQuestion } from './timeline-model.js';
 import type { TodoItem } from '../../api/assistant.js';
 import { presentTool } from '../tool-views/registry.js';
 import { getWorkspaceId } from '../../api/client.js';
 import '../story/evidence-image.js';
+import './approval-card.js';
+import './question-card.js';
 
 const TOOL_META: Record<string, { icon: string; verb: string }> = {
   get_thing: { icon: '◎', verb: '查看设备' },
@@ -633,7 +635,6 @@ function renderTurnFooter(
   liveText: string,
   thinking: string,
   waitingForUser: boolean,
-  turnActions?: TemplateResult,
 ): TemplateResult | typeof nothing {
   const lastTurn = [...parts].reverse().find((part) => part.kind === 'turn');
   const running = sending || (lastTurn?.kind === 'turn' && lastTurn.status === 'running');
@@ -664,8 +665,51 @@ function renderTurnFooter(
         ? html`<div class="turn-footer__error">${lastTurn.error}</div>`
         : nothing
     }
-    ${turnActions ? html`<div class="turn-actions">${turnActions}</div>` : nothing}
   </footer>`;
+}
+
+/**
+ * Pending approvals / questions live outside the scrolling timeline so they stay
+ * visible while the user reads history. Callers own the `answered` handlers.
+ */
+export function renderPendingDock(
+  pendingApprovals: PendingApproval[],
+  pendingQuestion: PendingQuestion | null,
+  opts: {
+    sessionKey?: string;
+    onApprovalAnswered?: (event: CustomEvent<string>) => void;
+    onQuestionAnswered?: () => void;
+  } = {},
+): TemplateResult | typeof nothing {
+  const count = pendingApprovals.length + (pendingQuestion ? 1 : 0);
+  if (count === 0) return nothing;
+  return html`
+    <section class="pending-dock" role="status" aria-label="${count} 件等你确认">
+      <div class="pending-dock__head">
+        <span class="pending-dock__mark" aria-hidden="true">!</span>
+        <span class="pending-dock__title">${count} 件等你确认</span>
+      </div>
+      <div class="pending-dock__body">
+        ${
+          pendingQuestion
+            ? html`<question-card
+                .sessionKey=${opts.sessionKey ?? ''}
+                .pending=${pendingQuestion}
+                @answered=${() => opts.onQuestionAnswered?.()}
+              ></question-card>`
+            : nothing
+        }
+        ${pendingApprovals.map(
+          (approval) =>
+            html`<approval-card
+              .sessionKey=${opts.sessionKey ?? ''}
+              .pending=${approval}
+              @answered=${(event: CustomEvent<string>) => opts.onApprovalAnswered?.(event)}
+            ></approval-card>`,
+        )}
+      </div>
+    </section>
+  `;
 }
 
 export function renderTimeline(
@@ -676,7 +720,6 @@ export function renderTimeline(
     sending?: boolean;
     todos?: TodoItem[];
     waitingForUser?: boolean;
-    turnActions?: TemplateResult;
   } = {},
 ): TemplateResult {
   const {
@@ -685,7 +728,6 @@ export function renderTimeline(
     sending = false,
     todos = [],
     waitingForUser = false,
-    turnActions,
   } = opts;
   let lastStreamingAssistant = -1;
   parts.forEach((part, index) => {
@@ -771,7 +813,6 @@ export function renderTimeline(
                     liveText,
                     thinking,
                     waitingForUser,
-                    turnActions,
                   )
                 : nothing
             }

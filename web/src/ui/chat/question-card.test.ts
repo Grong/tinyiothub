@@ -66,12 +66,39 @@ describe('question-card', () => {
     expect(styles).toContain('text-align: left');
   });
 
+  it('keeps the submit footer outside the scrolling body', async () => {
+    const el = await mount();
+    const footer = el.shadowRoot!.querySelector('.footer')!;
+    expect(footer).not.toBeNull();
+    expect(footer.closest('.card__body')).toBeNull();
+    expect(footer.closest('.card')).not.toBeNull();
+    const styles = QuestionCard.styles.toString();
+    expect(styles).toContain('position: sticky');
+    expect(styles).toContain('overflow-y: auto');
+  });
+
+  it('groups the options under the question text', async () => {
+    const el = await mount();
+    const group = el.shadowRoot!.querySelector('.options')!;
+    expect(group.getAttribute('role')).toBe('group');
+    const labelledBy = group.getAttribute('aria-labelledby')!;
+    expect(labelledBy).toBeTruthy();
+    expect(el.shadowRoot!.getElementById(labelledBy)?.textContent).toContain('检查哪些设备？');
+  });
+
+  it('focuses the first option after mounting', async () => {
+    const el = await mount();
+    expect(el.shadowRoot!.activeElement).toBe(el.shadowRoot!.querySelector('.question-option'));
+  });
+
   it('dismisses an already-closed question after a 404 response', async () => {
     const { ApiError } = await import('../../api/client.js');
     hoisted.answerQuestion.mockRejectedValue(new ApiError(404, '问题不存在或会话已结束'));
     const el = await mount();
     let answered = 0;
-    el.addEventListener('answered', () => { answered += 1; });
+    el.addEventListener('answered', () => {
+      answered += 1;
+    });
     (el.shadowRoot!.querySelectorAll('.question-option')[0] as HTMLButtonElement).click();
     await el.updateComplete;
     (el.shadowRoot!.querySelector('.question-submit') as HTMLButtonElement).click();
