@@ -9,6 +9,8 @@ import { success } from "../components/toast.js";
 import type { ThingProperty, ThingEvent, Tag } from "../../types/index.js";
 import type { DevicesView } from "./things.js";
 import { openDerivedEditorBind, openDerivedEditorCreate, openDerivedEditorEdit, renderDerivedEditor } from "./derived-editor.js";
+import { attachModalShell } from "../shared/modal-shell.js";
+import { formatDateTime } from "../shared/format.js";
 
 export function renderHistoryDialog(host: DevicesView) {
     if (!host.showHistoryDialog) return nothing;
@@ -22,7 +24,7 @@ export function renderHistoryDialog(host: DevicesView) {
     ];
 
     return html`
-      <div class="modal-overlay" role="dialog" aria-modal="true" aria-label="历史曲线" @click=${host.closeHistoryDialog} @keydown=${(e: KeyboardEvent) => host.handleModalKeydown(e, host.closeHistoryDialog)}>
+      <div class="modal-overlay history-modal-overlay" role="dialog" aria-modal="true" aria-label="历史曲线" @click=${host.closeHistoryDialog}>
         <div class="modal modal--wide" @click=${(e: Event) => e.stopPropagation()}>
           <div class="modal-header">
             <span>${host.historyPropertyName}${host.historyPropertyUnit ? ` (${host.historyPropertyUnit})` : ""} — 历史曲线</span>
@@ -56,18 +58,34 @@ export function renderHistoryDialog(host: DevicesView) {
               </div>
             ` : nothing}
             <!-- Chart -->
-            ${host.historyLoading
-              ? html`<div class="history-chart-placeholder">加载中...</div>`
-              : host.historyData.length === 0
-                ? html`<div class="history-chart-placeholder">暂无历史数据</div>`
-                : html`<div id="history-chart-container" class="history-chart-container">
-                    <canvas id="history-chart"></canvas>
-                  </div>`
+            ${host.historyError
+              ? html`<div class="state-error" role="alert">
+                  <span class="state-error__message">${host.historyError}</span>
+                  <button class="state-error__retry" @click=${host.loadHistoryData}>重试</button>
+                </div>`
+              : host.historyLoading
+                ? html`<div class="history-chart-placeholder">加载中...</div>`
+                : host.historyData.length === 0
+                  ? html`<div class="history-chart-placeholder">暂无历史数据</div>`
+                  : html`<div id="history-chart-container" class="history-chart-container">
+                      <canvas id="history-chart"></canvas>
+                    </div>`
             }
           </div>
         </div>
       </div>
     `;
+  }
+
+
+/** 历史曲线模态框接共享外壳（DevicesView.updated 调用；DOM 已渲染后同步聚焦） */
+export function attachHistoryModal(host: DevicesView): (() => void) | null {
+    const overlay = host.querySelector<HTMLElement>(".history-modal-overlay");
+    if (!overlay) return null;
+    return attachModalShell(overlay, {
+      label: "历史曲线",
+      onClose: () => host.closeHistoryDialog(),
+    });
   }
 
 
@@ -409,6 +427,9 @@ export function renderDetailProperties(host: DevicesView) {
       return html`${derivedToolbar}<div class="card empty-center">暂无属性数据</div>`;
     }
 
+    // displayName 全部缺失时不显示重复的「名称」列；单行缺失时该行两列合并
+    const showNameColumn = properties.some(p => !!p.displayName);
+
     return html`
       ${derivedToolbar}
       ${renderDerivedStatusCard(profile.properties ?? [])}
@@ -416,8 +437,8 @@ export function renderDetailProperties(host: DevicesView) {
         <table class="data-table--compact">
           <thead>
             <tr>
-              <th>属性</th>
-              <th>名称</th>
+              <th colspan=${showNameColumn ? 1 : 2}>属性</th>
+              ${showNameColumn ? html`<th>名称</th>` : nothing}
               <th>当前值</th>
               <th></th>
               <th>类型</th>
@@ -433,8 +454,10 @@ export function renderDetailProperties(host: DevicesView) {
               const refs = derived ? parseDerivedRefs(p.refs) : [];
               return html`
               <tr>
-                <td>${p.name}</td>
-                <td>${p.displayName || p.name}</td>
+                ${showNameColumn && p.displayName ? html`
+                  <td>${p.name}</td>
+                  <td>${p.displayName}</td>
+                ` : html`<td colspan=${showNameColumn ? 2 : 1}>${p.name}</td>`}
                 <td>
                   <span class="prop-value">${p.currentValue ?? p.value ?? "-"}</span>
                   ${p.unit ? html`<span class="prop-unit">${p.unit}</span>` : nothing}
@@ -477,7 +500,7 @@ export function renderDetailProperties(host: DevicesView) {
                     ${p.isReadOnly ? '只读' : '读写'}
                   </span>
                 </td>
-                <td class="prop-type">${p.updatedAt?.slice(0, 16) || "-"}${derived ? html`<span class="prop-derived-badge">派生</span>` : nothing}</td>
+                <td class="prop-type">${formatDateTime(p.updatedAt)}${derived ? html`<span class="prop-derived-badge">派生</span>` : nothing}</td>
               </tr>
               ${derived && p.expression ? html`
               <tr class="prop-derived-row">
@@ -574,7 +597,7 @@ export function renderDetailEvents(host: DevicesView) {
               <div class="event-item__title">${ev.title}</div>
               ${ev.message ? html`<div class="event-item__message">${ev.message}</div>` : nothing}
             </div>
-            <span class="event-item__time">${ev.createdAt?.slice(0, 16)}</span>
+            <span class="event-item__time">${formatDateTime(ev.createdAt)}</span>
           </div>
         `)}
       </div>
@@ -601,7 +624,12 @@ export function renderDetailAlarms(host: DevicesView) {
             </svg>
           </button>
         </div>
-        ${host.alarmsLoading
+        ${host.deviceAlarmsError
+          ? html`<div class="state-error" role="alert">
+              <span class="state-error__message">${host.deviceAlarmsError}</span>
+              <button class="state-error__retry" @click=${host.loadDeviceAlarms}>重试</button>
+            </div>`
+          : host.alarmsLoading
           ? html`<div class="alarm-rules-card__loading"><span class="loading-spinner"></span> 加载中...</div>`
           : host.deviceAlarms.length === 0
             ? html`<div class="alarm-rules-empty">
@@ -618,7 +646,7 @@ export function renderDetailAlarms(host: DevicesView) {
                         <span class="alarm-rule-item__name">${a.message}</span>
                       </div>
                       <div class="alarm-rule-item__meta">
-                        <span>${(a.alarmTime || a.createdAt || '').slice(0, 16)}</span>
+                        <span>${formatDateTime(a.alarmTime || a.createdAt)}</span>
                       </div>
                     </div>
                   </div>
@@ -643,7 +671,12 @@ export function renderDetailAlarms(host: DevicesView) {
           </button>
         </div>
 
-        ${host.rulesLoading
+        ${host.rulesError
+          ? html`<div class="state-error" role="alert">
+              <span class="state-error__message">${host.rulesError}</span>
+              <button class="state-error__retry" @click=${host.loadAlarmRules}>重试</button>
+            </div>`
+          : host.rulesLoading
           ? html`<div class="empty-center alarm-rules-card__loading"><span class="loading-spinner"></span> 加载中...</div>`
           : host.alarmRules.length === 0
             ? html`

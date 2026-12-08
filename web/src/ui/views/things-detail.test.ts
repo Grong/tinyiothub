@@ -16,17 +16,69 @@ import type { DevicesView } from "./things.js";
 import type { ThingProfile, ThingProperty } from "../../types/index.js";
 import { thingApi } from "../../api/things.js";
 
+const getProfileMock = vi.hoisted(() => vi.fn());
+const getAlarmsMock = vi.hoisted(() => vi.fn());
+const listThingsMock = vi.hoisted(() => vi.fn());
+const getEventsMock = vi.hoisted(() => vi.fn());
+
 vi.mock("../../api/things.js", async (importOriginal) => {
   const orig = await importOriginal<typeof import("../../api/things.js")>();
   return {
     ...orig,
-    thingApi: { ...orig.thingApi, updatePropertyDef: vi.fn() },
+    thingApi: {
+      ...orig.thingApi,
+      updatePropertyDef: vi.fn(),
+      getProfile: getProfileMock,
+      list: listThingsMock,
+    },
   };
 });
+vi.mock("../../api/alarms.js", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("../../api/alarms.js")>();
+  return { ...orig, alarmApi: { ...orig.alarmApi, getAlarms: getAlarmsMock } };
+});
+vi.mock("../../api/drivers.js", () => ({
+  driverApi: {
+    getDriverNames: vi.fn().mockResolvedValue({ result: [] }),
+    getDrivers: vi.fn().mockResolvedValue({ result: [] }),
+    getDriverConfig: vi.fn().mockResolvedValue({ result: null }),
+  },
+}));
+vi.mock("../../api/tags.js", () => ({
+  tagApi: { getTags: vi.fn().mockResolvedValue({ result: { data: [] } }) },
+}));
+vi.mock("../../api/events.js", () => ({ eventApi: { getEvents: getEventsMock } }));
+vi.mock("../../stores/thing-cache.js", () => ({
+  thingCache: {
+    $devicesMap: { get: () => new Map() },
+    getDevices: vi.fn().mockResolvedValue([]),
+    setDeviceProperties: vi.fn(),
+  },
+}));
 vi.mock("../components/toast.js", () => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }));
 
+import "./things.js";
+
 const mounted: HTMLElement[] = [];
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  listThingsMock.mockResolvedValue({ result: { items: [], total: 0 } });
+  getProfileMock.mockResolvedValue({
+    result: {
+      id: "t1",
+      name: "meter1",
+      displayName: "电表1",
+      status: "online",
+      properties: [],
+      actions: [],
+      knowledgeDocs: [],
+    },
+  });
+  getAlarmsMock.mockResolvedValue({
+    result: { data: [], pagination: { totalCount: 0 } },
+  });
+  getEventsMock.mockResolvedValue({ result: { items: [] } });
+});
 afterEach(() => {
   while (mounted.length) mounted.pop()?.remove();
 });
@@ -245,5 +297,72 @@ describe("物详情属性 Tab — 派生状态卡与行动作（Task 5）", () =
     await vi.waitFor(() =>
       expect(thingApi.updatePropertyDef).toHaveBeenCalledWith("t1", "p1", { expression: null }));
     expect(host.loadDeviceDetail).toHaveBeenCalledWith("t1");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task 3.2：活跃告警数据来源 + 历史曲线模态框可访问性
+// ---------------------------------------------------------------------------
+
+async function createThingsView(): Promise<DevicesView> {
+  const el = document.createElement("view-things") as DevicesView;
+  document.body.appendChild(el);
+  mounted.push(el);
+  await el.updateComplete;
+  await vi.waitFor(() => expect(el.initialLoading).toBe(false));
+  return el;
+}
+
+describe("物详情 — activeAlarms 数据来源（Task 3.2）", () => {
+  it("overview.activeAlarms 来自 alarmApi.getAlarms 的 active 条数（2 条 → 2）", async () => {
+    getAlarmsMock.mockResolvedValue({
+      result: {
+        data: [
+          { id: "a1", thingId: "t1", status: "active" },
+          { id: "a2", thingId: "t1", status: "active" },
+        ],
+        pagination: { totalCount: 2 },
+      },
+    });
+
+    const el = await createThingsView();
+    await el.loadDeviceDetail("t1");
+
+    expect(getAlarmsMock).toHaveBeenCalled();
+    expect(el.selectedDevice?.overview.activeAlarms).toBe(2);
+  });
+
+  it("告警接口失败不阻塞详情渲染（activeAlarms 保持 0）", async () => {
+    getAlarmsMock.mockRejectedValue(new Error("告警接口 500"));
+
+    const el = await createThingsView();
+    await el.loadDeviceDetail("t1");
+
+    expect(el.selectedDevice?.overview.activeAlarms).toBe(0);
+  });
+});
+
+describe("历史曲线模态框（Task 3.2）", () => {
+  it("关闭后焦点归还触发元素", async () => {
+    const el = await createThingsView();
+
+    const trigger = document.createElement("button");
+    trigger.textContent = "曲线";
+    document.body.appendChild(trigger);
+    mounted.push(trigger);
+    trigger.focus();
+
+    el.selectedDevice = profile([prop()]);
+    await el.updateComplete;
+    el.openPropertyHistory("power", "kW");
+    await el.updateComplete;
+
+    const overlay = el.querySelector(".history-modal-overlay") as HTMLElement;
+    expect(overlay).toBeTruthy();
+    expect(overlay.contains(document.activeElement)).toBe(true);
+
+    el.closeHistoryDialog();
+    await el.updateComplete;
+    expect(document.activeElement).toBe(trigger);
   });
 });
