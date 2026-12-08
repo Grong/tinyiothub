@@ -1,0 +1,157 @@
+/* ===== 列表状态（Task 3.0 共享：Task 3.1 / 3.2 / 3.3 / 4.4 消费） =====
+   只引用 base.css 令牌；按钮类在同时带 .btn 时让位给设计系统按钮。 */
+
+/* 读屏专用：视觉隐藏但辅助技术可读（<caption class="sr-only"> 等） */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 行内错误条：图标 + 文案 + .state-error__retry */
+.state-error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--danger-text);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+/* 没写 .state-error__icon 时用伪元素画一个圆点当图标 */
+.state-error:not(:has(.state-error__icon))::before {
+  content: '';
+  flex: 0 0 auto;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--danger-text);
+}
+
+.state-error__icon {
+  flex: 0 0 auto;
+  color: var(--danger-text);
+}
+
+.state-error__message {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.state-error__retry:not(.btn),
+.state-empty__action:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  flex: 0 0 auto;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.state-error__retry:not(.btn):hover {
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+}
+
+/* 空态：居中，标题 + 说明 + .state-empty__action 主按钮 */
+.state-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-7) var(--space-5);
+  text-align: center;
+  color: var(--muted);
+}
+
+.state-empty__title {
+  color: var(--text);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.state-empty__desc {
+  font-size: var(--text-sm);
+}
+
+.state-empty__action:not(.btn) {
+  margin-top: var(--space-2);
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+}
+
+.state-empty__action:not(.btn):hover {
+  text-decoration: underline;
+}
+
+/* 筛选无结果：说明 + 「清除筛选」（次级按钮） */
+.state-empty--filtered {
+  padding-top: var(--space-6);
+  padding-bottom: var(--space-6);
+}
+
+.state-empty--filtered .state-empty__action:not(.btn) {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.state-empty--filtered .state-empty__action:not(.btn):hover {
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+/* 刷新中：表格区顶部的细进度条，不替换内容 */
+.state-refreshing {
+  position: relative;
+  height: calc(var(--space-1) / 2);
+  overflow: hidden;
+  background: var(--border);
+}
+
+.state-refreshing::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: var(--accent-text);
+  animation: state-refreshing-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes state-refreshing-slide {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .state-refreshing::after {
+    animation: none;
+  }
+}
