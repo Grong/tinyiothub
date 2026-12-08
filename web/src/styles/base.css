@@ -24,14 +24,15 @@
   --text: #e4e4e7;
   --text-strong: #fafafa;
   --chat-text: #e4e4e7;
-  --muted: #71717a;
-  --muted-strong: #52525b;
-  --muted-foreground: #71717a;
+  --muted: #9a9aa3;
+  --muted-strong: #8b8b94;
+  --muted-foreground: var(--muted);
 
   /* Border - Subtle but defined */
   --border: #27272a;
   --border-strong: #3f3f46;
   --border-hover: #52525b;
+  --border-input: #6b6b76;
   --input: #27272a;
   --ring: #0098FF;
 
@@ -46,7 +47,10 @@
   --accent-gradient: linear-gradient(135deg, #00d4ff 0%, #0098FF 50%, #7b61ff 100%);
   --accent-gradient-soft: linear-gradient(135deg, rgba(0, 212, 255, 0.9) 0%, rgba(0, 152, 255, 0.9) 60%, rgba(123, 97, 255, 0.8) 100%);
   --primary: #0098FF;
-  --primary-foreground: #ffffff;
+  --primary-foreground: #0a0f1c;
+
+  /* Accent text (card 上 5.7:1) */
+  --accent-text: #0098FF;
 
   /* Secondary - Teal accent for variety */
   --secondary: #1e2028;
@@ -70,6 +74,12 @@
   --info: #3b82f6;
   --info-subtle: rgba(59, 130, 246, 0.12);
 
+  /* Semantic text colors (文字专用，填充 / 光晕 / 图标 / 焦点环继续用上面的基色) */
+  --ok-text: #22c55e;
+  --warn-text: #f59e0b;
+  --danger-text: #ef4444;
+  --info-text: #3b82f6;
+
   /* Semantic aliases used across views */
   --success: var(--ok);
   --warning: var(--warn);
@@ -91,6 +101,22 @@
     "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
   --font-body: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+
+  /* Type scale */
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 15px;
+  --text-xl: 18px;
+  --text-2xl: 24px;
+  --text-3xl: 32px;
+  --text-display: 48px;
+
+  /* Letter spacing */
+  --tracking-display: -0.03em;
+  --tracking-tight: -0.02em;
+  --tracking-label: 0.04em;
 
   /* Shadows - Richer with subtle color */
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
@@ -176,6 +202,12 @@
   --danger-glow-sm: 0 0 8px rgba(239, 68, 68, 0.5);
   --info-glow-sm: 0 0 8px rgba(59, 130, 246, 0.5);
 
+  /* Semantic glow colors (用于拼进 box-shadow 的颜色，不是完整阴影) */
+  --ok-glow-color: rgba(34, 197, 94, 0.5);
+  --warn-glow-color: rgba(245, 158, 11, 0.5);
+  --danger-glow-color: rgba(239, 68, 68, 0.5);
+  --accent-glow-color: rgba(0, 152, 255, 0.5);
+
   /* Semantic gradient backgrounds */
   --danger-gradient-bg: linear-gradient(135deg, rgba(239, 68, 68, 0.08) 0%, rgba(239, 68, 68, 0.04) 100%);
   --info-gradient-bg: linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(59, 130, 246, 0.04) 100%);
@@ -212,13 +244,14 @@
   --text: #3f3f46;
   --text-strong: #18181b;
   --chat-text: #3f3f46;
-  --muted: #71717a;
+  --muted: #63636b;
   --muted-strong: #52525b;
-  --muted-foreground: #71717a;
+  --muted-foreground: var(--muted);
 
   --border: #e4e4e7;
   --border-strong: #d4d4d8;
   --border-hover: #a1a1aa;
+  --border-input: #8f8f99;
   --input: #e4e4e7;
 
   --accent: #0098FF;
@@ -231,7 +264,10 @@
   --accent-gradient: linear-gradient(135deg, #00d4ff 0%, #0098FF 50%, #7b61ff 100%);
   --accent-gradient-soft: linear-gradient(135deg, rgba(0, 212, 255, 0.85) 0%, rgba(0, 152, 255, 0.85) 60%, rgba(123, 97, 255, 0.7) 100%);
   --primary: #0098FF;
-  --primary-foreground: #ffffff;
+  --primary-foreground: #0a0f1c;
+
+  /* Accent text (白上 5.56:1) */
+  --accent-text: #0066CC;
 
   --secondary: #f4f4f5;
   --secondary-foreground: #3f3f46;
@@ -252,6 +288,12 @@
   --danger-subtle: rgba(220, 38, 38, 0.1);
   --info: #2563eb;
   --info-subtle: rgba(37, 99, 235, 0.1);
+
+  /* Semantic text colors — light */
+  --ok-text: #15803d;
+  --warn-text: #b45309;
+  --danger-text: #b91c1c;
+  --info-text: #1d4ed8;
 
   /* Typography — Light theme inherits same font stack */
   --font-body: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
@@ -286,6 +328,9 @@
   --warn-glow-sm: 0 0 8px rgba(217, 119, 6, 0.4);
   --danger-glow-sm: 0 0 8px rgba(220, 38, 38, 0.4);
   --info-glow-sm: 0 0 8px rgba(37, 99, 235, 0.4);
+
+  /* Semantic glow colors — light */
+  --ok-glow-color: rgba(22, 163, 74, 0.5);
 
   /* Semantic gradient backgrounds — light */
   --danger-gradient-bg: linear-gradient(135deg, rgba(220, 38, 38, 0.08) 0%, rgba(220, 38, 38, 0.04) 100%);
@@ -359,7 +404,7 @@ html {
 body {
   height: 100%;
   margin: 0;
-  font: 400 14px/1.55 var(--font-body);
+  font: 400 var(--text-base)/1.55 var(--font-body);
   letter-spacing: -0.02em;
   background: var(--bg-deep-space);
   color: var(--text);
@@ -454,7 +499,7 @@ openclaw-app {
 }
 
 a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
 }
 
@@ -470,14 +515,18 @@ select {
   color: inherit;
 }
 
+:where(button:not(.unstyled)) {
+  border: none;
+}
+
 h1, h2, h3, .page-title {
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: var(--tracking-display);
 }
 
 .stat-value, .stat-card__value, .metric-meta-item__value, .alarm-summary__count {
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: var(--tracking-tight);
 }
 
 ::selection {
@@ -525,8 +574,14 @@ h1, h2, h3, .page-title {
 }
 
 /* Focus visible styles */
-:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
+:is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+  }
 }
 

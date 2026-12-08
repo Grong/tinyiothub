@@ -330,12 +330,12 @@
 
 .cron-status-dot.dot-ok {
   background: var(--ok);
-  box-shadow: 0 0 3px var(--ok-glow-sm);
+  box-shadow: 0 0 3px var(--ok-glow-color);
 }
 
 .cron-status-dot.dot-error {
   background: var(--danger);
-  box-shadow: 0 0 3px var(--danger-glow-sm);
+  box-shadow: 0 0 3px var(--danger-glow-color);
 }
 
 /* Modal wide variant */

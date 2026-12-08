@@ -20,7 +20,7 @@
 .update-banner__btn {
   margin-left: 8px;
   border-color: var(--danger);
-  color: var(--danger);
+  color: var(--danger-text);
   font-size: 12px;
   padding: var(--space-1) var(--space-3);
 }
@@ -118,11 +118,11 @@
 }
 
 .stat-value.ok {
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .stat-value.warn {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 
 .stat-card {
@@ -210,7 +210,7 @@
 
 .account-card-error {
   margin-top: 8px;
-  color: var(--danger);
+  color: var(--danger-text);
   font-size: 12px;
 }
 
@@ -244,7 +244,7 @@
 
 .pill.danger {
   background: var(--danger-subtle);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* ===========================================
@@ -302,19 +302,19 @@
 
 .callout.danger {
   background: var(--danger-gradient-bg);
-  color: var(--danger);
+  color: var(--danger-text);
   box-shadow: 0 2px 4px var(--danger-subtle);
 }
 
 .callout.info {
   background: var(--info-gradient-bg);
-  color: var(--info);
+  color: var(--info-text);
   box-shadow: 0 2px 4px var(--info-subtle);
 }
 
 .callout.success {
   background: var(--ok-gradient-bg);
-  color: var(--ok);
+  color: var(--ok-text);
   box-shadow: 0 2px 4px var(--ok-subtle);
 }
 
@@ -355,7 +355,7 @@
 }
 
 .compaction-indicator--active {
-  color: var(--info);
+  color: var(--info-text);
   border-color: var(--info-subtle);
 }
 
@@ -364,17 +364,17 @@
 }
 
 .compaction-indicator--complete {
-  color: var(--ok);
+  color: var(--ok-text);
   border-color: var(--ok-subtle);
 }
 
 .compaction-indicator--fallback {
-  color: var(--warn);
+  color: var(--warn-text);
   border-color: var(--warn-subtle);
 }
 
 .compaction-indicator--fallback-cleared {
-  color: var(--ok);
+  color: var(--ok-text);
   border-color: var(--ok-subtle);
 }
 
@@ -595,19 +595,19 @@
 }
 
 .cron-job-status-ok {
-  color: var(--ok);
+  color: var(--ok-text);
   border-color: var(--ok-subtle);
   background: var(--ok-subtle);
 }
 
 .cron-job-status-error {
-  color: var(--danger);
+  color: var(--danger-text);
   border-color: var(--danger-subtle);
   background: var(--danger-subtle);
 }
 
 .cron-job-status-skipped {
-  color: var(--warn);
+  color: var(--warn-text);
   border-color: var(--warn-subtle);
   background: var(--warn-subtle);
 }
@@ -688,19 +688,19 @@
 }
 
 .chip-ok {
-  color: var(--ok);
+  color: var(--ok-text);
   background: var(--ok-subtle);
   box-shadow: 0 2px 4px var(--ok-subtle);
 }
 
 .chip-warn {
-  color: var(--warn);
+  color: var(--warn-text);
   background: var(--warn-subtle);
   box-shadow: 0 2px 4px var(--warn-subtle);
 }
 
 .chip-danger {
-  color: var(--danger);
+  color: var(--danger-text);
   background: var(--danger-subtle);
   box-shadow: 0 2px 4px var(--danger-subtle);
 }
@@ -822,7 +822,7 @@
 }
 
 .user-dropdown-item--danger {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .user-dropdown-item--danger:hover {
@@ -1030,7 +1030,7 @@
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   background: var(--info-subtle);
-  color: var(--info);
+  color: var(--info-text);
   border-radius: var(--radius-md);
   font-size: 14px;
 }
@@ -1098,12 +1098,12 @@
 
 .status-success {
   background: var(--ok-subtle);
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .status-error {
   background: var(--danger-subtle);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* 分页 */
@@ -1149,7 +1149,7 @@
 .pagination__btn:hover:not(:disabled) {
   background: var(--bg-subtle);
   border-color: var(--border);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .pagination__btn:disabled {
@@ -1160,11 +1160,11 @@
 .pagination__btn--active {
   background: var(--accent-subtle);
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .pagination__btn--active:hover:not(:disabled) {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .pagination__btn--arrow {
@@ -1246,7 +1246,7 @@
   background: var(--accent-subtle);
   border-radius: var(--radius-xl);
   font-size: 12px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 500;
 }
 
@@ -1307,7 +1307,7 @@
 
 .usage-pin-btn.active {
   background: var(--accent-subtle);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .usage-controls {
@@ -1465,15 +1465,15 @@
 }
 
 .usage-summary-value.good {
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .usage-summary-value.warn {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 
 .usage-summary-value.bad {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .usage-summary-sub {

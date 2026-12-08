@@ -407,7 +407,7 @@
   padding: 2px 6px;
   border-radius: var(--radius-sm);
   background: var(--accent-subtle);
-  color: var(--accent);
+  color: var(--accent-text);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin-left: auto;
@@ -426,7 +426,7 @@
 }
 
 .nav-item.active {
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-subtle);
   box-shadow: 0 2px 4px var(--accent-subtle);
 }

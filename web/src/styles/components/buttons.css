@@ -116,12 +116,35 @@
   flex-shrink: 0;
 }
 
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 尺寸 */
+.btn--xs {
+  padding: 4px var(--space-2);
+  font-size: var(--text-2xs);
+}
+
+.btn--sm {
+  padding: 6px var(--space-2);
+  font-size: 12px;
+}
+
+.btn--lg {
+  padding: 11px var(--space-5);
+  font-size: var(--text-base);
+}
+
 .btn--icon {
   padding: var(--space-2);
   width: 36px;
   height: 36px;
 }
 
+/* 语义 */
+.btn--primary,
 .btn.primary {
   background: var(--accent-gradient);
   color: var(--primary-foreground);
@@ -129,9 +152,48 @@
   border: none;
 }
 
+.btn--primary:hover,
 .btn.primary:hover {
   background: var(--accent-gradient-soft);
   box-shadow: 0 4px 16px var(--accent-glow-strong);
+}
+
+.btn--secondary {
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+}
+
+.btn--ghost {
+  background: transparent;
+  box-shadow: none;
+}
+
+.btn--ghost:hover {
+  background: var(--bg-hover);
+}
+
+.btn--outline {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+}
+
+.btn--danger {
+  background: var(--danger-subtle);
+  color: var(--danger-text);
+}
+
+.btn--success {
+  background: var(--ok-subtle);
+  color: var(--ok-text);
+}
+
+.btn--success:hover {
+  background: var(--ok-fill-10);
+}
+
+.btn--active {
+  background: var(--accent-subtle);
+  color: var(--accent-text);
 }
 
 /* Keyboard shortcut badge (shadcn style) */
@@ -165,13 +227,13 @@
 
 .btn.active {
   background: var(--accent-subtle);
-  color: var(--accent);
+  color: var(--accent-text);
   box-shadow: 0 2px 4px var(--accent-subtle);
 }
 
 .btn.danger {
   background: var(--danger-subtle);
-  color: var(--danger);
+  color: var(--danger-text);
   box-shadow: 0 1px 3px var(--danger-subtle);
 }
 
@@ -182,7 +244,7 @@
 
 .btn-success {
   background: var(--ok-subtle);
-  color: var(--ok);
+  color: var(--ok-text);
   box-shadow: 0 1px 3px var(--ok-subtle);
 }
 
@@ -193,23 +255,13 @@
 
 .btn-warning {
   background: var(--warn-subtle);
-  color: var(--warn);
+  color: var(--warn-text);
   box-shadow: 0 1px 3px var(--warn-subtle);
 }
 
 .btn-warning:hover {
   background: var(--warn-subtle);
   box-shadow: 0 2px 8px var(--warn-subtle);
-}
-
-.btn--sm {
-  padding: 6px var(--space-2);
-  font-size: 12px;
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 /* ===========================================
@@ -269,7 +321,7 @@
 
 .toggle-switch input:checked + .toggle-slider {
   background: var(--ok);
-  box-shadow: 0 2px 8px var(--ok-glow-sm);
+  box-shadow: 0 2px 8px var(--ok-glow-color);
 }
 
 .toggle-switch input:checked + .toggle-slider:before {
@@ -286,7 +338,7 @@
 }
 
 .toggle-switch input:checked:hover + .toggle-slider {
-  box-shadow: 0 3px 10px var(--ok-glow-sm);
+  box-shadow: 0 3px 10px var(--ok-glow-color);
 }
 
 .toggle-switch input:disabled + .toggle-slider {

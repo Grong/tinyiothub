@@ -1713,23 +1713,6 @@ select:focus {
   box-shadow: 0 0 0 3px var(--accent-subtle) !important;
 }
 
-/* Buttons */
-.btn,
-button:not(.unstyled) {
-  border: none !important;
-  border-radius: var(--radius-md) !important;
-}
-
-.btn.primary,
-button.primary {
-  box-shadow: var(--shadow-sm) !important;
-}
-
-.btn:hover:not(:disabled),
-button:hover:not(:disabled):not(.unstyled) {
-  box-shadow: var(--shadow-md) !important;
-}
-
 /* ===========================================
    Channel Share Toggle (BORDERLESS DESIGN)
    =========================================== */
