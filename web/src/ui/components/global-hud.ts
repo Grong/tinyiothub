@@ -2,28 +2,60 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { fetchAssistantHud, type HudSnapshot } from '../../api/assistant.js';
 
-export const STATUS_LABEL: Record<string, string> = {
-  idle: '待命',
-  working: '运行中',
-  waiting_for_user: '等待你',
-  paused: '已暂停',
-  error: '异常',
+export type StatusLocale = 'zh-CN' | 'en';
+
+export type LocalizedStatusText = Record<StatusLocale, string>;
+
+export const STATUS_LABELS: Record<string, LocalizedStatusText> = {
+  idle: { 'zh-CN': '待命', en: 'Idle' },
+  working: { 'zh-CN': '运行中', en: 'Working' },
+  waiting_for_user: { 'zh-CN': '等待你', en: 'Waiting for you' },
+  paused: { 'zh-CN': '已暂停', en: 'Paused' },
+  error: { 'zh-CN': '异常', en: 'Error' },
 };
 
-const EVENT_LABEL: Record<string, string> = {
-  'turn/start': '开始处理',
-  'turn/end': '本轮结束',
-  'tool/call': '调用工具',
-  'tool/result': '工具返回',
-  'skill/loaded': '载入技能',
-  'skill/completed': '结算技能',
-  'todo/write': '计划更新',
-  'question/asked': '向你提问',
-  'approval/requested': '请求审批',
-  'approval/resolved': '审批完成',
-  'subagent/started': '派出子代理',
-  'subagent/completed': '子代理返回',
+export const EVENT_LABELS: Record<string, LocalizedStatusText> = {
+  'turn/start': { 'zh-CN': '开始处理', en: 'Turn started' },
+  'turn/end': { 'zh-CN': '本轮结束', en: 'Turn ended' },
+  'tool/call': { 'zh-CN': '调用工具', en: 'Tool called' },
+  'tool/result': { 'zh-CN': '工具返回', en: 'Tool returned' },
+  'skill/loaded': { 'zh-CN': '载入技能', en: 'Skill loaded' },
+  'skill/completed': { 'zh-CN': '结算技能', en: 'Skill completed' },
+  'todo/write': { 'zh-CN': '计划更新', en: 'Plan updated' },
+  'question/asked': { 'zh-CN': '向你提问', en: 'Question asked' },
+  'approval/requested': { 'zh-CN': '请求审批', en: 'Approval requested' },
+  'approval/resolved': { 'zh-CN': '审批完成', en: 'Approval resolved' },
+  'subagent/started': { 'zh-CN': '派出子代理', en: 'Subagent started' },
+  'subagent/completed': { 'zh-CN': '子代理返回', en: 'Subagent completed' },
 };
+
+export const OUTCOME_LABELS: Record<string, LocalizedStatusText> = {
+  completed: { 'zh-CN': '完成', en: 'Completed' },
+  failed: { 'zh-CN': '失败', en: 'Failed' },
+  cancelled: { 'zh-CN': '已取消', en: 'Cancelled' },
+  skipped: { 'zh-CN': '已跳过', en: 'Skipped' },
+  unknown: { 'zh-CN': '未知', en: 'Unknown' },
+};
+
+const STATUS_TEXT: Record<string, LocalizedStatusText> = {
+  ...OUTCOME_LABELS,
+  ...EVENT_LABELS,
+  ...STATUS_LABELS,
+};
+
+/**
+ * Single accessor for HUD status copy. Defaults to `zh-CN` because the console
+ * still renders Chinese; callers switching the shell locale pass it explicitly.
+ */
+export function statusLabel(key: string, locale: StatusLocale = 'zh-CN'): string {
+  const entry = STATUS_TEXT[key];
+  return entry ? entry[locale] : key;
+}
+
+/** Flat `zh-CN` view kept for existing imports (new code uses `statusLabel`). */
+export const STATUS_LABEL: Record<string, string> = Object.fromEntries(
+  Object.entries(STATUS_LABELS).map(([key, entry]) => [key, entry['zh-CN']]),
+);
 
 function formatTime(value: string | null): string {
   if (!value) return '—';
@@ -33,21 +65,13 @@ function formatTime(value: string | null): string {
     : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
-const OUTCOME_LABEL: Record<string, string> = {
-  completed: '完成',
-  failed: '失败',
-  cancelled: '已取消',
-  skipped: '已跳过',
-  unknown: '未知',
-};
-
 function outcomeLabel(value: string | null): string {
   if (!value) return '—';
-  return OUTCOME_LABEL[value] ?? value;
+  return OUTCOME_LABELS[value] ? statusLabel(value) : value;
 }
 
 function eventLabel(eventType: string): string {
-  return EVENT_LABEL[eventType] ?? eventType;
+  return EVENT_LABELS[eventType] ? statusLabel(eventType) : eventType;
 }
 
 @customElement('global-hud')
@@ -416,7 +440,7 @@ export class GlobalHud extends LitElement {
   }
 
   private statusText(status: string, pending: number): string {
-    const label = STATUS_LABEL[status] ?? status;
+    const label = STATUS_LABELS[status] ? statusLabel(status) : status;
     return status === 'waiting_for_user' && pending > 0 ? `${label} · ${pending}` : label;
   }
 

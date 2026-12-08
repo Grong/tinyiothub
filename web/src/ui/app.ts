@@ -9,6 +9,7 @@ import './components/theme-toggle.js';
 import './components/toast.js';
 import { error as toastError } from './components/toast.js';
 import { thingCache } from '../stores/thing-cache.js';
+import { i18n, t } from '../i18n/index.js';
 import {
   legacyWorkbenchRedirect,
   parseAssistantHash,
@@ -50,13 +51,14 @@ const lazyViews: Record<string, () => Promise<void>> = {
 
 interface NavItem {
   route: string;
-  label: string;
+  /** `t()` key; resolved at render time so a locale switch re-renders the nav. */
+  labelKey: string;
   icon: string;
   adminOnly?: boolean;
 }
 
 interface NavGroup {
-  label?: string;
+  labelKey?: string;
   items: NavItem[];
 }
 
@@ -87,105 +89,156 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       {
         route: 'workspace',
-        label: '工作空间',
+        labelKey: 'shell.navItems.workspace',
         icon: 'M3 3h18v18H3V3zm4 4v10h5V7H7zm7 0v6h4V7h-4z',
       },
       {
         route: 'dashboard',
-        label: '概览',
+        labelKey: 'shell.navItems.dashboard',
         icon: 'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z',
       },
     ],
   },
   {
-    label: '物管理',
+    labelKey: 'shell.navGroups.things',
     items: [
       {
         route: 'things',
-        label: '物列表',
+        labelKey: 'shell.navItems.things',
         icon: 'M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z',
       },
       {
         route: 'marketplace',
-        label: '应用市场',
+        labelKey: 'shell.navItems.marketplace',
         icon: 'M3 3h18v18H3V3zm4 4v10h4V7H7zm6 0v10h4V7h-4z',
       },
     ],
   },
   {
-    label: '监控告警',
+    labelKey: 'shell.navGroups.monitor',
     items: [
       {
         route: 'alarms',
-        label: '告警中心',
+        labelKey: 'shell.navItems.alarms',
         icon: 'M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01',
       },
       {
         route: 'tickets',
-        label: '工单',
+        labelKey: 'shell.navItems.tickets',
         icon: 'M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2',
       },
       {
         route: 'events',
-        label: '事件日志',
+        labelKey: 'shell.navItems.events',
         icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z',
       },
-      { route: 'monitoring', label: '系统监控', icon: 'M18 20V10M12 20V4M6 20v-6' },
-      { route: 'driver-health', label: '驱动健康', icon: 'M22 12h-4l-3 9L9 3l-3 9H2' },
+      {
+        route: 'monitoring',
+        labelKey: 'shell.navItems.monitoring',
+        icon: 'M18 20V10M12 20V4M6 20v-6',
+      },
+      {
+        route: 'driver-health',
+        labelKey: 'shell.navItems.driverHealth',
+        icon: 'M22 12h-4l-3 9L9 3l-3 9H2',
+      },
       {
         route: 'cron',
-        label: '定时任务',
+        labelKey: 'shell.navItems.cron',
         icon: 'M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm1-8h4v2H11V6h2z',
       },
     ],
   },
   {
-    label: '智能管理',
+    labelKey: 'shell.navGroups.intelligence',
     items: [
       {
         route: 'agents',
-        label: 'Agent 管理',
+        labelKey: 'shell.navItems.agents',
         icon: 'M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z',
       },
       {
         route: 'memory-dashboard',
-        label: '记忆面板',
+        labelKey: 'shell.navItems.memoryDashboard',
         icon: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm0 4v8h16V8H4zm3 2h4v4H7v-4zm6 0h4v2h-4v-2z',
       },
       {
         route: 'story',
-        label: 'AI 纪实',
+        labelKey: 'shell.navItems.story',
         icon: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12zm11 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
       },
       {
         route: 'story-map',
-        label: 'AI 流水',
+        labelKey: 'shell.navItems.storyMap',
         icon: 'M4 6h16M4 12h10M4 18h6',
       },
       {
         route: 'chat',
-        label: 'AI 助手',
+        labelKey: 'shell.navItems.chat',
         icon: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',
       },
     ],
   },
   {
-    label: '系统管理',
+    labelKey: 'shell.navGroups.system',
     items: [
       {
         route: 'users',
-        label: '用户管理',
+        labelKey: 'shell.navItems.users',
         icon: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 7a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
         adminOnly: true,
       },
       {
         route: 'settings',
-        label: '系统设置',
+        labelKey: 'shell.navItems.settings',
         icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
       },
     ],
   },
 ];
+
+/** Page header copy lives in `locales/*.ts`; keep route → key here. */
+const PAGE_TITLE_KEYS: Record<string, string> = {
+  dashboard: 'shell.pages.dashboard.title',
+  devices: 'shell.pages.devices.title',
+  things: 'shell.pages.things.title',
+  alarms: 'shell.pages.alarms.title',
+  tickets: 'shell.pages.tickets.title',
+  events: 'shell.pages.events.title',
+  monitoring: 'shell.pages.monitoring.title',
+  users: 'shell.pages.users.title',
+  settings: 'shell.pages.settings.title',
+  marketplace: 'shell.pages.marketplace.title',
+  'driver-health': 'shell.pages.driverHealth.title',
+  chat: 'shell.pages.chat.title',
+  story: 'shell.pages.story.title',
+  'story-map': 'shell.pages.storyMap.title',
+  agents: 'shell.pages.agents.title',
+  cron: 'shell.pages.cron.title',
+  'memory-dashboard': 'shell.pages.memoryDashboard.title',
+  workspace: 'shell.pages.workspace.title',
+};
+
+const PAGE_SUBTITLE_KEYS: Record<string, string> = {
+  dashboard: 'shell.pages.dashboard.subtitle',
+  devices: 'shell.pages.devices.subtitle',
+  things: 'shell.pages.things.subtitle',
+  alarms: 'shell.pages.alarms.subtitle',
+  tickets: 'shell.pages.tickets.subtitle',
+  events: 'shell.pages.events.subtitle',
+  monitoring: 'shell.pages.monitoring.subtitle',
+  users: 'shell.pages.users.subtitle',
+  settings: 'shell.pages.settings.subtitle',
+  marketplace: 'shell.pages.marketplace.subtitle',
+  'driver-health': 'shell.pages.driverHealth.subtitle',
+  chat: 'shell.pages.chat.subtitle',
+  story: 'shell.pages.story.subtitle',
+  'story-map': 'shell.pages.storyMap.subtitle',
+  agents: 'shell.pages.agents.subtitle',
+  cron: 'shell.pages.cron.subtitle',
+  'memory-dashboard': 'shell.pages.memoryDashboard.subtitle',
+  workspace: 'shell.pages.workspace.subtitle',
+};
 
 @customElement('tinyiothub-app')
 export class TinyIoTHubApp extends LitElement {
@@ -218,6 +271,12 @@ export class TinyIoTHubApp extends LitElement {
   };
   private boundHandleRoute = () => this.handleRoute();
   private handleAuthError = () => this.logout();
+  private unsubscribeLocale: (() => void) | null = null;
+  private handleLocaleChange = () => {
+    document.documentElement.lang = i18n.getLocale();
+    this.syncSeo();
+    this.requestUpdate();
+  };
   /** Element that opened the user menu; Esc returns focus to it. */
   private menuTrigger: HTMLElement | null = null;
 
@@ -258,6 +317,8 @@ export class TinyIoTHubApp extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    document.documentElement.lang = i18n.getLocale();
+    this.unsubscribeLocale = i18n.subscribe(this.handleLocaleChange);
     this.loadTheme();
     this.checkAuth();
     this.setupRouter();
@@ -273,6 +334,8 @@ export class TinyIoTHubApp extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    this.unsubscribeLocale?.();
+    this.unsubscribeLocale = null;
     window.removeEventListener('popstate', this.boundHandleRoute);
     window.removeEventListener('hashchange', this.boundHandleRoute);
     window.removeEventListener('auth-error', this.handleAuthError);
@@ -517,54 +580,16 @@ export class TinyIoTHubApp extends LitElement {
   }
 
   getPageTitle(): string {
-    const titles: Record<string, string> = {
-      dashboard: '概览',
-      devices: '物管理',
-      things: '物列表',
-      alarms: '告警中心',
-      tickets: '工单',
-      events: '事件日志',
-      monitoring: '系统监控',
-      users: '用户管理',
-      settings: '系统设置',
-      marketplace: '应用市场',
-      'driver-health': '驱动健康',
-      chat: 'AI 聊天',
-      story: 'AI 工作纪实',
-      'story-map': 'AI 工作纪实 · 星云',
-      agents: 'Agent 管理',
-      cron: '定时任务',
-      'memory-dashboard': '记忆面板',
-      workspace: '工作空间',
-    };
     // Handle /things/:id (detail page)
-    if (this.currentRoute.startsWith('things/')) return '物详情';
-    return titles[this.currentRoute] || '';
+    if (this.currentRoute.startsWith('things/')) return t('shell.pages.thingDetail.title');
+    const key = PAGE_TITLE_KEYS[this.currentRoute];
+    return key ? t(key) : '';
   }
 
   getPageSubtitle(): string {
-    const subs: Record<string, string> = {
-      dashboard: '物状态、告警概览和系统指标',
-      devices: '管理所有接入的 IoT 物',
-      things: '浏览和管理物层级结构',
-      alarms: '查看和管理物告警',
-      tickets: '处理 Agent 升级的人工工单',
-      events: '查看物事件日志',
-      monitoring: '系统资源和性能监控',
-      users: '管理系统用户和权限',
-      settings: '系统配置和参数管理',
-      marketplace: '浏览和安装模板与驱动',
-      'driver-health': '查看已加载动态驱动的运行状态',
-      chat: '与 AI Agent 对话',
-      story: '巡检、处置和节能的完整过程——用业务语言看懂 AI 做了什么',
-      'story-map': '大脑、技能流水与卡片——一眼看懂 AI 这一轮做了什么',
-      agents: '管理和配置 Agent',
-      cron: '管理定时执行的任务和作业',
-      'memory-dashboard': '查看和管理 Agent 记忆与反思队列',
-      workspace: 'AI 驱动的可视化分析与 3D 场景画布',
-    };
-    if (this.currentRoute.startsWith('things/')) return '查看物属性、事件、动作和知识';
-    return subs[this.currentRoute] || '';
+    if (this.currentRoute.startsWith('things/')) return t('shell.pages.thingDetail.subtitle');
+    const key = PAGE_SUBTITLE_KEYS[this.currentRoute];
+    return key ? t(key) : '';
   }
 
   // --- Render ---
@@ -744,10 +769,10 @@ export class TinyIoTHubApp extends LitElement {
         if (visibleItems.length === 0) return '';
         return html`
           <div class="nav-group">
-            ${group.label
+            ${group.labelKey
               ? html`
                   <div class="nav-label nav-label--static">
-                    <span class="nav-label__text">${group.label}</span>
+                    <span class="nav-label__text">${t(group.labelKey)}</span>
                   </div>
                 `
               : ''}
@@ -773,7 +798,7 @@ export class TinyIoTHubApp extends LitElement {
                         <path d="${item.icon}"></path>
                       </svg>
                     </span>
-                    <span class="nav-item__text">${item.label}</span>
+                    <span class="nav-item__text">${t(item.labelKey)}</span>
                   </a>
                 `;
               })}

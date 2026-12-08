@@ -33,29 +33,59 @@ const TOOL_META: Record<string, { icon: IconName; verb: string }> = {
   spawn_subagent: { icon: 'copy', verb: '派出子代理' },
 };
 
-const SUBAGENT_STATUS: Record<string, string> = {
-  running: '进行中',
-  completed: '已返回',
-  failed: '失败',
-  cancelled: '已取消',
+export type TimelineStatusLocale = 'zh-CN' | 'en';
+
+export type LocalizedStatusText = Record<TimelineStatusLocale, string>;
+
+/**
+ * Single source for timeline state copy (turns, subagents, tools, triggers,
+ * device presence). Keys are namespaced so a turn and a subagent can share a
+ * state name without sharing a translation.
+ */
+export const TIMELINE_STATUS_LABELS: Record<string, LocalizedStatusText> = {
+  'turn.running': { 'zh-CN': '处理中', en: 'Working' },
+  'turn.completed': { 'zh-CN': '完成', en: 'Completed' },
+  'turn.partial': { 'zh-CN': '部分完成', en: 'Partially completed' },
+  'turn.failed': { 'zh-CN': '失败', en: 'Failed' },
+  'turn.cancelled': { 'zh-CN': '已取消', en: 'Cancelled' },
+  'turn.waiting_approval': { 'zh-CN': '等待批准', en: 'Waiting for approval' },
+  'subagent.running': { 'zh-CN': '进行中', en: 'Running' },
+  'subagent.completed': { 'zh-CN': '已返回', en: 'Returned' },
+  'subagent.failed': { 'zh-CN': '失败', en: 'Failed' },
+  'subagent.cancelled': { 'zh-CN': '已取消', en: 'Cancelled' },
+  'trigger.schedule': { 'zh-CN': '定时巡检触发', en: 'Scheduled inspection' },
+  'trigger.alarm': { 'zh-CN': '告警触发', en: 'Alarm triggered' },
+  'trigger.watch': { 'zh-CN': '值守规则触发', en: 'Watch rule triggered' },
+  'trigger.thing_event': { 'zh-CN': '设备事件触发', en: 'Thing event triggered' },
+  'trigger.directive': { 'zh-CN': '指令触发', en: 'Directive triggered' },
+  'trigger.event': { 'zh-CN': '事件触发', en: 'Event triggered' },
+  'tool.failed': { 'zh-CN': '失败', en: 'Failed' },
+  'tool.completed': { 'zh-CN': '完成', en: 'Completed' },
+  'tool.running': { 'zh-CN': '执行中', en: 'Running' },
+  'reasoning.streaming': { 'zh-CN': '正在思考中', en: 'Thinking' },
+  'reasoning.static': { 'zh-CN': '思考过程', en: 'Reasoning' },
+  'footer.waiting_approval': { 'zh-CN': '等待批准', en: 'Waiting for approval' },
+  'footer.completed': { 'zh-CN': '已完成', en: 'Completed' },
+  'footer.failed': { 'zh-CN': '执行失败', en: 'Failed' },
+  'footer.cancelled': { 'zh-CN': '已取消', en: 'Cancelled' },
+  'footer.generating': { 'zh-CN': '正在生成回复', en: 'Generating reply' },
+  'footer.waiting_model': { 'zh-CN': '等待模型响应', en: 'Waiting for model' },
+  'device.online': { 'zh-CN': '在线', en: 'Online' },
+  'device.offline': { 'zh-CN': '离线', en: 'Offline' },
 };
 
-const TURN_STATE: Record<string, string> = {
-  running: '处理中',
-  completed: '完成',
-  partial: '部分完成',
-  failed: '失败',
-  cancelled: '已取消',
-};
+/**
+ * Single accessor for timeline state copy. Defaults to `zh-CN` because the
+ * console still renders Chinese; callers switching the shell locale pass it.
+ */
+export function statusLabel(key: string, locale: TimelineStatusLocale = 'zh-CN'): string {
+  const entry = TIMELINE_STATUS_LABELS[key];
+  return entry ? entry[locale] : key;
+}
 
-const TRIGGER_LABEL: Record<string, string> = {
-  schedule: '定时巡检触发',
-  alarm: '告警触发',
-  watch: '值守规则触发',
-  thing_event: '设备事件触发',
-  directive: '指令触发',
-  event: '事件触发',
-};
+function statusText(key: string, fallback: string): string {
+  return TIMELINE_STATUS_LABELS[key] ? statusLabel(key) : fallback;
+}
 
 type ToolPart = Extract<ContentPart, { kind: 'tool' }>;
 type ReasoningPart = Extract<ContentPart, { kind: 'reasoning' }>;
@@ -196,7 +226,7 @@ function structuredSummary(result: StructuredToolResult): string {
   const online = deviceOnline(result.device);
   const properties = Array.isArray(result.device.properties) ? result.device.properties : [];
   return [
-    online === undefined ? '' : online ? '在线' : '离线',
+    online === undefined ? '' : online ? statusLabel('device.online') : statusLabel('device.offline'),
     properties.length > 0 ? `${properties.length} 项属性` : '',
   ]
     .filter(Boolean)
@@ -240,7 +270,9 @@ function renderTurn(
 ): TemplateResult {
   const totalTokens = (part.usage?.inputTokens ?? 0) + (part.usage?.outputTokens ?? 0);
   const elapsed = formatDuration(part.at, part.completedAt ?? new Date().toISOString());
-  const state = waitingForUser ? '等待批准' : (TURN_STATE[part.status] ?? part.status);
+  const state = waitingForUser
+    ? statusLabel('turn.waiting_approval')
+    : statusText(`turn.${part.status}`, part.status);
   return html`
     <header class="turn-header turn-header--${part.status}">
       <span class="turn-header__identity"
@@ -297,7 +329,7 @@ function renderReasoning(part: ReasoningPart): TemplateResult {
   return html`<details class="activity activity--reasoning log-entry">
     <summary class="activity__summary">
       <span class="activity__icon" aria-hidden="true">◌</span>
-      <span class="activity__label">${part.streaming ? '正在思考中' : '思考过程'}</span>
+      <span class="activity__label">${part.streaming ? statusLabel('reasoning.streaming') : statusLabel('reasoning.static')}</span>
       <span class="activity__meta">展开</span>
     </summary>
     <div class="activity__detail process-detail">${part.text}</div>
@@ -316,7 +348,7 @@ function renderStructuredResult(result: StructuredToolResult): TemplateResult {
           return html`<li class="structured-device-row">
             <span class="structured-device-row__name">${deviceName(device)}</span>
             ${type ? html`<span class="structured-device-row__type">${type}</span>` : nothing}
-            ${online === undefined ? nothing : html`<span class="structured-device__status ${online ? 'is-online' : 'is-offline'}">${online ? '在线' : '离线'}</span>`}
+            ${online === undefined ? nothing : html`<span class="structured-device__status ${online ? 'is-online' : 'is-offline'}">${online ? statusLabel('device.online') : statusLabel('device.offline')}</span>`}
           </li>`;
         })}
       </ul>
@@ -334,7 +366,7 @@ function renderStructuredResult(result: StructuredToolResult): TemplateResult {
   return html`<section class="structured-device" aria-label="设备状态">
     <div class="structured-device__head">
       <strong class="structured-device__name">${deviceName(device)}</strong>
-      ${online === undefined ? nothing : html`<span class="structured-device__status ${online ? 'is-online' : 'is-offline'}">${online ? '在线' : '离线'}</span>`}
+      ${online === undefined ? nothing : html`<span class="structured-device__status ${online ? 'is-online' : 'is-offline'}">${online ? statusLabel('device.online') : statusLabel('device.offline')}</span>`}
     </div>
     ${context.length > 0 ? html`<div class="structured-device__context">${context.map((value) => html`<span>${value}</span>`)}</div>` : nothing}
     ${properties.length > 0
@@ -388,7 +420,11 @@ function renderTool(part: ToolPart): TemplateResult {
       }
       <span class="activity__label">${label}</span>
       <span class="activity__meta ${stateClass}"
-        >${failed ? '失败' : part.result ? '完成' : '执行中'}</span
+        >${failed
+          ? statusLabel('tool.failed')
+          : part.result
+            ? statusLabel('tool.completed')
+            : statusLabel('tool.running')}</span
       >
     </summary>
     <div class="activity__detail process-detail">
@@ -450,7 +486,7 @@ function renderSubagent(part: Extract<ContentPart, { kind: 'subagent' }>): Templ
     <summary class="activity__summary">
       <span class="activity__icon" aria-hidden="true">${icon('copy')}</span>
       <span class="activity__label">子代理 · ${part.description || part.id}</span>
-      <span class="activity__meta">${SUBAGENT_STATUS[status] ?? status}</span>
+      <span class="activity__meta">${statusText(`subagent.${status}`, status)}</span>
     </summary>
     <div class="activity__detail process-detail">
       ${part.subagentType ? html`<div>类型 ${part.subagentType}</div>` : nothing}
@@ -476,7 +512,7 @@ function renderSkill(part: Extract<ContentPart, { kind: 'skill' }>): TemplateRes
 function renderOrigin(part: Extract<ContentPart, { kind: 'origin' }>): TemplateResult {
   return activity(html`
     <span class="activity__icon" aria-hidden="true">${icon('zap')}</span>
-    <span class="activity__label">${TRIGGER_LABEL[part.source] ?? part.source}</span>
+    <span class="activity__label">${statusText(`trigger.${part.source}`, part.source)}</span>
     ${part.sourceId ? html`<span class="activity__meta">${part.sourceId.slice(0, 8)}</span>` : nothing}
   `);
 }
@@ -537,7 +573,7 @@ function latestProcessText(items: Array<{ part: ContentPart; index: number }>): 
     case 'tool':
       return toolSummary(part);
     case 'reasoning':
-      return part.streaming ? '正在思考中' : '思考过程';
+      return part.streaming ? statusLabel('reasoning.streaming') : statusLabel('reasoning.static');
     case 'retry':
       return `服务暂时不可用，第 ${part.attempt} 次重试`;
     case 'subagent':
@@ -547,7 +583,7 @@ function latestProcessText(items: Array<{ part: ContentPart; index: number }>): 
     case 'notice':
       return part.text;
     case 'origin':
-      return TRIGGER_LABEL[part.source] ?? part.source;
+      return statusText(`trigger.${part.source}`, part.source);
     default:
       return '';
   }
@@ -629,9 +665,9 @@ function currentWork(parts: ContentPart[], liveText: string, thinking: string): 
     return `子代理 · ${last.description || last.id}`;
   }
   if (last?.kind === 'retry') return `等待第 ${last.attempt} 次重试`;
-  if (thinking || last?.kind === 'reasoning') return '正在思考中';
-  if (liveText) return '正在生成回复';
-  return '等待模型响应';
+  if (thinking || last?.kind === 'reasoning') return statusLabel('reasoning.streaming');
+  if (liveText) return statusLabel('footer.generating');
+  return statusLabel('footer.waiting_model');
 }
 
 function renderTurnFooter(
@@ -645,14 +681,14 @@ function renderTurnFooter(
   const running = sending || (lastTurn?.kind === 'turn' && lastTurn.status === 'running');
   if (!lastTurn && !running) return nothing;
   const label = waitingForUser
-    ? '等待批准'
+    ? statusLabel('footer.waiting_approval')
     : running
       ? currentWork(parts, liveText, thinking)
       : lastTurn?.status === 'completed'
-        ? '已完成'
+        ? statusLabel('footer.completed')
         : lastTurn?.status === 'failed'
-          ? '执行失败'
-          : '已取消';
+          ? statusLabel('footer.failed')
+          : statusLabel('footer.cancelled');
   const elapsed = lastTurn
     ? formatDuration(lastTurn.at, lastTurn.completedAt ?? new Date().toISOString())
     : '';

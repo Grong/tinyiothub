@@ -1,7 +1,14 @@
 import { render } from "lit";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { i18n } from "../i18n/index.js";
 import "./app.js";
 import "./views/chat.js";
+
+beforeEach(async () => {
+  // The console still renders Chinese copy; force the locale so assertions
+  // stay stable regardless of the jsdom navigator language.
+  await i18n.setLocale("zh-CN");
+});
 
 function makeApp(authenticated: boolean) {
   // Not connected to the DOM: connectedCallback (auth check, user info fetch)
@@ -153,6 +160,18 @@ describe("app navigation · assistant entry", () => {
     const link = renderNav(el).querySelector('a[href="/chat"]');
     expect(link?.classList.contains("active")).toBe(true);
   });
+
+  it("resolves NAV_GROUPS labels through t()", async () => {
+    await i18n.setLocale("en");
+    const el = makeApp(true);
+    const nav = renderNav(el);
+    expect(nav.querySelector('a[href="/chat"]')?.textContent).toContain("AI Assistant");
+    expect(nav.querySelector(".nav-label__text")?.textContent).toBe("Things");
+
+    el.currentRoute = "dashboard";
+    expect(el.getPageTitle()).toBe("Overview");
+    expect(el.getPageSubtitle()).toBe("Thing status, alarm overview, and system metrics");
+  });
 });
 
 describe('app shell · 语义与反馈', () => {
@@ -268,6 +287,22 @@ describe('app shell · 语义与反馈', () => {
     const announcer = host.querySelector('[aria-live="polite"]');
     expect(announcer).not.toBeNull();
     expect(announcer!.textContent).toContain('告警中心');
+  });
+
+  it('document lang 跟随 i18n locale，并在切换后同步', async () => {
+    window.history.pushState({}, '', '/');
+    const el = makeApp(false);
+    el.connectedCallback();
+    try {
+      expect(document.documentElement.lang).toBe('zh-CN');
+
+      await i18n.setLocale('en');
+      expect(document.documentElement.lang).toBe('en');
+    } finally {
+      el.disconnectedCallback();
+      await i18n.setLocale('zh-CN');
+      document.documentElement.lang = 'zh-CN';
+    }
   });
 });
 

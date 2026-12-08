@@ -6,6 +6,17 @@ import { apiKeyApi, type ApiKey } from "../../api/api-key.js";
 import type { UserProfile } from "../../types/index.js";
 import { success, error as toastError } from "../components/toast.js";
 import { attachModalShell } from "../shared/modal-shell.js";
+import {
+  i18n,
+  isSupportedLocale,
+  SUPPORTED_LOCALES,
+  t,
+  type Locale,
+} from "../../i18n/index.js";
+
+function languageName(locale: Locale): string {
+  return t(`languages.${locale.replace("-", "")}`);
+}
 
 @customElement("view-settings")
 export class SettingsView extends LitElement {
@@ -13,6 +24,7 @@ export class SettingsView extends LitElement {
   @state() profile: UserProfile | null = null;
   @state() loading = true;
   @state() saving = false;
+  @state() locale: Locale = i18n.getLocale();
 
   // Profile form
   @state() name = "";
@@ -45,6 +57,7 @@ export class SettingsView extends LitElement {
   /** 完整 Key 只在创建时由后端返回一次（rawKey）；列表接口只有 prefix */
   private _fullKeys = new Map<string, string>();
   private _shell: { el: HTMLElement; detach: () => void } | null = null;
+  private unsubscribeLocale: (() => void) | null = null;
 
   createRenderRoot() {
     return this;
@@ -52,10 +65,16 @@ export class SettingsView extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    this.locale = i18n.getLocale();
+    this.unsubscribeLocale = i18n.subscribe((locale) => {
+      this.locale = locale;
+    });
     this.loadProfile();
   }
 
   disconnectedCallback() {
+    this.unsubscribeLocale?.();
+    this.unsubscribeLocale = null;
     this._shell?.detach();
     this._shell = null;
     super.disconnectedCallback();
@@ -128,6 +147,12 @@ export class SettingsView extends LitElement {
   /** 完整 Key：仅创建时返回的那一次可复制 */
   private fullKeyOf(key: ApiKey): string | undefined {
     return this._fullKeys.get(key.id);
+  }
+
+  async changeLocale(event: Event): Promise<void> {
+    const value = (event.target as HTMLSelectElement | null)?.value ?? "";
+    if (!isSupportedLocale(value)) return;
+    await i18n.setLocale(value);
   }
 
   // === API Keys ===
@@ -306,6 +331,25 @@ export class SettingsView extends LitElement {
   renderProfileTab() {
     const p = this.profile;
     return html`
+      <div class="settings-section">
+        <h3 class="settings-section-title">${t("settings.preferences")}</h3>
+        <div class="form-group">
+          <label class="form-label" for="settings-language">${t("settings.language")}</label>
+          <select
+            id="settings-language"
+            class="form-input"
+            @change=${this.changeLocale}
+          >
+            ${SUPPORTED_LOCALES.map(
+              (locale) => html`<option value=${locale} ?selected=${locale === this.locale}>
+                ${languageName(locale)}
+              </option>`,
+            )}
+          </select>
+          <div class="settings-section-desc">${t("settings.languageHint")}</div>
+        </div>
+      </div>
+
       <div class="settings-section">
         <div class="settings-avatar-row">
           <div class="settings-avatar">

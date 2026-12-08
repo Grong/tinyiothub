@@ -10,7 +10,22 @@ import type { Locale, TranslationMap } from "./types";
 
 type Subscriber = (locale: Locale) => void;
 
+/** Middle fallback before the final `DEFAULT_LOCALE` (`en`) lookup. */
+const FALLBACK_LOCALE: Locale = "zh-CN";
+
+/** Keys already reported — the console warning must stay one-per-key. */
+const warnedKeys = new Set<string>();
+
 export { SUPPORTED_LOCALES, isSupportedLocale };
+
+function readPath(map: TranslationMap | undefined, keys: string[]): unknown {
+  let value: unknown = map;
+  for (const key of keys) {
+    if (value === null || typeof value !== "object") return undefined;
+    value = (value as Record<string, unknown>)[key];
+  }
+  return value;
+}
 
 class I18nManager {
   private locale: Locale = DEFAULT_LOCALE;
@@ -83,39 +98,40 @@ class I18nManager {
 
   public t(key: string, params?: Record<string, string>): string {
     const keys = key.split(".");
-    let value: unknown = this.translations[this.locale] || this.translations[DEFAULT_LOCALE];
-
-    for (const k of keys) {
-      if (value && typeof value === "object") {
-        value = (value as Record<string, unknown>)[k];
-      } else {
-        value = undefined;
-        break;
+    for (const locale of this.fallbackChain()) {
+      const value = readPath(this.translations[locale], keys);
+      if (typeof value === "string") {
+        if (locale !== this.locale) this.warnMissing(key, locale);
+        return params ? this.interpolate(value, params) : value;
       }
     }
 
-    // Fallback to English.
-    if (value === undefined && this.locale !== DEFAULT_LOCALE) {
-      value = this.translations[DEFAULT_LOCALE];
-      for (const k of keys) {
-        if (value && typeof value === "object") {
-          value = (value as Record<string, unknown>)[k];
-        } else {
-          value = undefined;
-          break;
-        }
-      }
-    }
+    this.warnMissing(key, null);
+    // Never render a dotted key: the last segment is readable enough when no
+    // locale (current → zh-CN → en) defines the translation.
+    return keys[keys.length - 1] || key;
+  }
 
-    if (typeof value !== "string") {
-      return key;
+  private fallbackChain(): Locale[] {
+    const chain: Locale[] = [];
+    for (const locale of [this.locale, FALLBACK_LOCALE, DEFAULT_LOCALE]) {
+      if (!chain.includes(locale)) chain.push(locale);
     }
+    return chain;
+  }
 
-    if (params) {
-      return value.replace(/\{(\w+)\}/g, (_, k) => params[k] || `{${k}}`);
-    }
+  private warnMissing(key: string, resolvedLocale: Locale | null): void {
+    if (warnedKeys.has(key)) return;
+    warnedKeys.add(key);
+    console.warn(
+      resolvedLocale
+        ? `[i18n] missing "${key}" in "${this.locale}", falling back to "${resolvedLocale}"`
+        : `[i18n] missing "${key}" in "${this.locale}" and every fallback locale`,
+    );
+  }
 
-    return value;
+  private interpolate(value: string, params: Record<string, string>): string {
+    return value.replace(/\{(\w+)\}/g, (_, k) => params[k] || `{${k}}`);
   }
 }
 
