@@ -91,8 +91,8 @@ export function renderControlPanel(
             <button class="a2ui-btn a2ui-btn--${variant}"
                     @click=${() => {
                       // No native confirm(): the model writes the copy. The action
-                      // id goes to the host whitelist, which refuses anything
-                      // that is not a navigation.
+                      // id goes to the host whitelist, which refuses anything that
+                      // is not a navigation and shows a system notice instead.
                       if (onAction) onAction(id, { value: null });
                     }}>
               ${label}

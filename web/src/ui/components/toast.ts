@@ -265,7 +265,7 @@ export class ToastContainer extends LitElement {
           <button class="toast-close" aria-label="关闭通知" @click=${(e: Event) => {
             e.stopPropagation();
             this.removeToast(toast.id);
-          }}>×</button>
+          }}><span aria-hidden="true">${icon("x")}</span></button>
         </div>
       `)}
     `;

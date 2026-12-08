@@ -319,6 +319,8 @@ export const deviceWriteView: ToolView = {
     const targets = Object.entries(recordOf(args.properties) ?? {})
       .map(([name, value]) => `${name} → ${String(value)}`)
       .join(' · ');
+    // Forward-compat: the backend does not emit `readback` yet (real output is
+    // `{thing, execution}`), so this branch stays for when it does.
     const readback = failed || error ? null : readbackFacts(record);
     const settled = !failed && !error && input.result != null;
     return {
@@ -328,19 +330,12 @@ export const deviceWriteView: ToolView = {
         error ||
         (readback
           ? readbackValue(readback)
-          : success
-            ? '执行成功'
-            : input.result
-              ? '已提交，未回读'
-              : '执行中…'),
+          : input.result
+            ? '已写入，未回读'
+            : '执行中…'),
       status: failed || error ? 'failed' : statusOf(input),
       details: [
-        ...(target
-          ? [
-              { label: '设备', value: target },
-              { label: '目标', value: targetValue(thing, target) },
-            ]
-          : []),
+        ...(target ? [{ label: '设备', value: targetValue(thing, target) }] : []),
         ...(targets ? [{ label: '写入参数', value: targets }] : []),
         ...(execution ? [{ label: '执行结果', value: success ? '成功' : '未成功' }] : []),
         ...(settled ? [{ label: '回读', value: readbackValue(readback) }] : []),
@@ -384,12 +379,7 @@ export const deviceActionView: ToolView = {
             : '执行中…',
       status: failed ? 'failed' : statusOf(input),
       details: [
-        ...(target
-          ? [
-              { label: '设备', value: target },
-              { label: '目标', value: targetValue(thing, target) },
-            ]
-          : []),
+        ...(target ? [{ label: '设备', value: targetValue(thing, target) }] : []),
         ...(action ? [{ label: '动作', value: action }] : []),
         ...(args.params && typeof args.params === 'object'
           ? [{ label: '参数', value: JSON.stringify(args.params).slice(0, 160) }]

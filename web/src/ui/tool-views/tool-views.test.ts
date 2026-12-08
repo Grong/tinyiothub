@@ -218,7 +218,7 @@ describe('tool views', () => {
     expect(view.summary).toBe('1 份文档');
   });
 
-  it('shows a device write command result without an updated field', () => {
+  it('shows a real set_device result without pretending the write was verified', () => {
     const view = presentTool({
       name: 'set_device',
       viewKey: 'device.write',
@@ -231,11 +231,12 @@ describe('tool views', () => {
     });
     expect(view.viewKey).toBe('device.write');
     expect(view.title).toContain('冷却间 01');
-    expect(view.summary).toBe('执行成功');
+    expect(view.summary).toBe('已写入，未回读');
     expect(view.details).toEqual(
       expect.arrayContaining([
-        { label: '设备', value: '冷却间 01' },
+        { label: '设备', value: '冷却间 01（device-cold-01）' },
         { label: '写入参数', value: 'temperature → 3.96' },
+        { label: '回读', value: '已提交，未回读' },
       ]),
     );
   });
@@ -318,13 +319,16 @@ describe('tool views · 写动作回读与工具视图补全', () => {
       name: 'set_device',
       viewKey: 'device.write',
       args: { thingId: 't1', properties: { brightness: 80 } },
-      result: JSON.stringify({ success: true }),
+      result: JSON.stringify({ thing: { id: 't1' }, execution: { success: true } }),
       status: 'ok',
     });
-    expect(view.summary).toContain('未回读');
+    expect(view.summary).toBe('已写入，未回读');
+    expect(view.summary).not.toContain('执行成功');
     expect(view.details).toEqual(
       expect.arrayContaining([{ label: '回读', value: '已提交，未回读' }]),
     );
+    const labels = (view.details ?? []).map((detail) => detail.label);
+    expect(labels).not.toContain('目标');
   });
 
   it('shows the action target and read-back state on device.action', () => {
@@ -413,5 +417,25 @@ describe('tool views · 写动作回读与工具视图补全', () => {
     });
     expect(view.viewKey).toBe('watch.remove');
     expect(view.title).not.toBe('unwatch');
+  });
+
+  it('renders by viewKey only, never by the raw tool name', () => {
+    const composite = presentTool({
+      name: 'run_composite',
+      args: { compositeId: 'c1' },
+      result: JSON.stringify({ compositeId: 'c1', status: 'completed', steps: [] }),
+      status: 'ok',
+    });
+    expect(composite.viewKey).toBe('generic');
+
+    const watch = presentTool({
+      name: 'unwatch',
+      viewKey: 'watch.create',
+      args: { thingId: 't1' },
+      result: JSON.stringify({ v: 1, status: 'active' }),
+      status: 'ok',
+    });
+    expect(watch.viewKey).toBe('watch.create');
+    expect(watch.title).toBe('建立条件等待');
   });
 });

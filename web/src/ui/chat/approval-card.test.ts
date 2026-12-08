@@ -26,11 +26,11 @@ describe('approval-card', () => {
     hoisted.answerApproval.mockReset();
   });
 
-  it('approves and emits answered', async () => {
+  it('approves a non-danger approval on the first click and emits answered', async () => {
     hoisted.answerApproval.mockResolvedValue(undefined);
     const el = document.createElement('approval-card') as ApprovalCard;
     el.sessionKey = 'agent:ws:a/s1';
-    el.pending = { approvalId: 'a1', tool: 'set_device', summary: '设 24℃' };
+    el.pending = { approvalId: 'a1', tool: 'watch', summary: '建立条件等待' };
     const answered: string[] = [];
     el.addEventListener('answered', (event) =>
       answered.push((event as CustomEvent<string>).detail),
@@ -90,12 +90,12 @@ describe('approval-card', () => {
     ).toBeGreaterThan(6);
   });
 
-  it('dismisses an already-closed approval after a 404 or 409 response', async () => {
+  it('keeps a 404 stale card in place and only leaves after the close button', async () => {
     const { ApiError } = await import('../../api/client.js');
     hoisted.answerApproval.mockRejectedValue(new ApiError(404, '审批不存在或已处理'));
     const el = document.createElement('approval-card') as ApprovalCard;
     el.sessionKey = 'agent:ws:a/s1';
-    el.pending = { approvalId: 'a1', tool: 'call_device', summary: '重连设备' };
+    el.pending = { approvalId: 'a1', tool: 'watch', summary: '建立条件等待' };
     const answered: string[] = [];
     el.addEventListener('answered', (event) =>
       answered.push((event as CustomEvent<string>).detail),
@@ -103,10 +103,36 @@ describe('approval-card', () => {
     document.body.appendChild(el);
     await el.updateComplete;
     (el.shadowRoot!.querySelector('.approval-deny') as HTMLButtonElement).click();
-    await vi.waitFor(() => expect(answered).toEqual(['a1']));
+    await vi.waitFor(() => expect(hoisted.answerApproval).toHaveBeenCalled());
     await el.updateComplete;
+    expect(answered).toEqual([]);
+    expect(el.shadowRoot!.textContent).toContain('审批已失效，请刷新会话确认执行结果');
+    expect(el.shadowRoot!.textContent).not.toContain('未执行任何操作');
+    expect(el.shadowRoot!.querySelector('.approval-close')).not.toBeNull();
+    expect(el.shadowRoot!.querySelector('.approval-approve')).toBeNull();
+    (el.shadowRoot!.querySelector('.approval-close') as HTMLButtonElement).click();
+    await el.updateComplete;
+    expect(answered).toEqual(['a1']);
+  });
+
+  it('keeps a 409 stale card in place with the not-executed copy', async () => {
+    const { ApiError } = await import('../../api/client.js');
+    hoisted.answerApproval.mockRejectedValue(new ApiError(409, '审批已关闭'));
+    const el = document.createElement('approval-card') as ApprovalCard;
+    el.sessionKey = 'agent:ws:a/s1';
+    el.pending = { approvalId: 'a1', tool: 'watch', summary: '建立条件等待' };
+    const answered: string[] = [];
+    el.addEventListener('answered', (event) =>
+      answered.push((event as CustomEvent<string>).detail),
+    );
+    document.body.appendChild(el);
+    await el.updateComplete;
+    (el.shadowRoot!.querySelector('.approval-approve') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(hoisted.answerApproval).toHaveBeenCalled());
+    await el.updateComplete;
+    expect(answered).toEqual([]);
     expect(el.shadowRoot!.textContent).toContain('未执行任何操作');
-    expect(el.shadowRoot!.textContent).not.toContain('已处理');
+    expect(el.shadowRoot!.querySelector('.approval-close')).not.toBeNull();
   });
 
   it('titles the card with the device display name instead of the raw thing id', async () => {
@@ -120,23 +146,89 @@ describe('approval-card', () => {
     expect(el.shadowRoot!.textContent).not.toContain('dev-1');
   });
 
-  it('requires a second click to approve a danger approval', async () => {
+  it('requires a second click for a real set_device approval without viewKey or danger', async () => {
     hoisted.answerApproval.mockResolvedValue(undefined);
-    const el = await mount(
-      { approvalId: 'a1', tool: 'call_device', summary: '关闭设备' },
-      { 'data-danger': 'true' },
-    );
-    const decided: unknown[] = [];
-    el.addEventListener('approval-decide', (event) => decided.push((event as CustomEvent).detail));
+    const el = await mount({
+      approvalId: 'ap-real-1',
+      tool: 'set_device',
+      title: '冷却塔 A · 调整设备属性',
+      description: '设备：dev-cooling-tower-a\n内容：调整属性值',
+      summary: JSON.stringify({
+        thingId: 'dev-cooling-tower-a',
+        properties: { targetTemperature: 26 },
+      }),
+    });
     const approve = el.shadowRoot!.querySelector('.approval-approve') as HTMLButtonElement;
     approve.click();
     await el.updateComplete;
-    expect(decided).toEqual([]);
     expect(hoisted.answerApproval).not.toHaveBeenCalled();
     expect(el.shadowRoot!.textContent).toContain('再点一次确认执行');
     (el.shadowRoot!.querySelector('.approval-approve') as HTMLButtonElement).click();
     await el.updateComplete;
-    expect(decided).toHaveLength(1);
-    expect(hoisted.answerApproval).toHaveBeenCalledWith('agent:ws:a/s1', 'a1', 'approved');
+    expect(hoisted.answerApproval).toHaveBeenCalledWith(
+      'agent:ws:a/s1',
+      'ap-real-1',
+      'approved',
+    );
+  });
+
+  it('renders the written properties below the real description', async () => {
+    const el = await mount({
+      approvalId: 'ap-real-1',
+      tool: 'set_device',
+      title: '冷却塔 A · 调整设备属性',
+      description: '设备：dev-cooling-tower-a\n内容：调整属性值',
+      summary: JSON.stringify({
+        thingId: 'dev-cooling-tower-a',
+        properties: { targetTemperature: 26 },
+      }),
+    });
+    const params = el.shadowRoot!.querySelector('.approval-params')!.textContent!;
+    expect(params).toContain('设备：dev-cooling-tower-a');
+    expect(params).toContain('属性：targetTemperature → 26');
+    expect(params.indexOf('内容：调整属性值')).toBeLessThan(
+      params.indexOf('属性：targetTemperature → 26'),
+    );
+  });
+
+  it('mirrors danger onto the host attribute for the host-level style', async () => {
+    const el = await mount({
+      approvalId: 'ap-real-1',
+      tool: 'call_device',
+      summary: '{"action":"turn_off"}',
+    });
+    expect(el.getAttribute('data-danger')).toBe('true');
+  });
+
+  it('ignores a decision that lands after the card moved to another approval', async () => {
+    let finish: () => void = () => {};
+    hoisted.answerApproval.mockImplementation(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const el = await mount({ approvalId: 'a1', tool: 'watch', summary: '建立条件等待' });
+    const answered: string[] = [];
+    el.addEventListener('answered', (event) =>
+      answered.push((event as CustomEvent<string>).detail),
+    );
+    (el.shadowRoot!.querySelector('.approval-deny') as HTMLButtonElement).click();
+    await el.updateComplete;
+
+    el.pending = { approvalId: 'a2', tool: 'watch', summary: '另一个等待' };
+    await el.updateComplete;
+    finish();
+    await vi.waitFor(() => expect(hoisted.answerApproval).toHaveBeenCalled());
+    await el.updateComplete;
+
+    expect(answered).toEqual([]);
+    expect(el.shadowRoot!.textContent).not.toContain('已处理');
+    expect(el.shadowRoot!.querySelector('.approval-approve')).not.toBeNull();
+  });
+
+  it('keeps 44px touch targets inside the shadow root', async () => {
+    await mount({ approvalId: 'a1', tool: 'watch', summary: '建立条件等待' });
+    const styles = ApprovalCard.styles.toString();
+    expect(styles).toContain('@media (pointer: coarse)');
+    expect(styles).toContain('min-height: 44px');
+    expect(styles).toMatch(/\.approval-approve,[\s\S]*?\.approval-deny[\s\S]*?min-height: 44px/);
   });
 });

@@ -95,7 +95,7 @@ export type TimelineBlock =
   | {
       kind: 'notice';
       id: string;
-      tone: 'answered' | 'timed_out' | 'cancelled' | 'incomplete';
+      tone: 'answered' | 'timed_out' | 'cancelled' | 'incomplete' | 'system';
       text: string;
       at: string;
     };
@@ -182,6 +182,7 @@ export class TimelineModel {
   private seqOf = new WeakMap<TimelineBlock, number>();
   private todoSeq = 0;
   private pendingQuestionSeq = 0;
+  private systemNoticeSeq = 0;
   private latestTurnCompletedSeq = 0;
 
   reset(): void {
@@ -197,6 +198,7 @@ export class TimelineModel {
     this.seqOf = new WeakMap();
     this.todoSeq = 0;
     this.pendingQuestionSeq = 0;
+    this.systemNoticeSeq = 0;
     this.latestTurnCompletedSeq = 0;
   }
 
@@ -216,6 +218,24 @@ export class TimelineModel {
   trimToRecent(maxBlocks: number): void {
     if (maxBlocks <= 0 || this.blocks.length <= maxBlocks) return;
     this.blocks = this.blocks.slice(this.blocks.length - maxBlocks);
+  }
+
+  /**
+   * Local notice authored by the UI, never by the model and never persisted.
+   * Used when the client refuses a model action (e.g. an unsupported A2UI function).
+   */
+  pushSystemNotice(text: string): void {
+    this.systemNoticeSeq += 1;
+    this.pushBlock(
+      {
+        kind: 'notice',
+        id: `system-notice-${this.systemNoticeSeq}`,
+        tone: 'system',
+        text,
+        at: new Date().toISOString(),
+      },
+      this.cursor,
+    );
   }
 
   ingest(page: SessionEventPage): void {

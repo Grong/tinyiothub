@@ -23,7 +23,7 @@ export class A2uiConfirmationDialog extends LitElement {
     super.connectedCallback();
     this.lastFocus = document.activeElement as HTMLElement | null;
     requestAnimationFrame(() => {
-      this.querySelector<HTMLElement>('button')?.focus();
+      this.querySelector<HTMLElement>('.a2ui-btn--secondary')?.focus();
     });
   }
 

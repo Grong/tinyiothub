@@ -451,7 +451,17 @@ export class GlobalHud extends LitElement {
   }
 
   private pendingHref(snapshot: HudSnapshot): string {
-    const sessionKey = snapshot.recentEvents.find((event) => event.sessionId)?.sessionId;
+    // The snapshot does not carry the pending item's session key, so only a
+    // pending-producing event can identify it. Unrelated events are not a
+    // fallback: guessing would deep-link into the wrong conversation.
+    const types = [
+      ...(snapshot.pending.questions > 0 ? ['question/asked'] : []),
+      ...(snapshot.pending.approvals > 0 ? ['approval/requested'] : []),
+    ];
+    const event = snapshot.recentEvents
+      .filter((item) => types.includes(item.eventType) && item.sessionId)
+      .sort((a, b) => b.seq - a.seq)[0];
+    const sessionKey = event?.sessionId;
     return sessionKey ? `#/assistant/sessions/${encodeURIComponent(sessionKey)}` : '#/assistant';
   }
 

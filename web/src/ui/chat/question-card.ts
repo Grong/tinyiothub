@@ -117,6 +117,13 @@ export class QuestionCard extends LitElement {
       opacity: 0.45;
       cursor: default;
     }
+    /* Touch targets: global CSS cannot reach into the shadow root. */
+    @media (pointer: coarse) {
+      .question-option,
+      .question-submit {
+        min-height: 44px;
+      }
+    }
     .error {
       color: var(--danger-text);
       font-size: var(--text-xs);
@@ -143,10 +150,6 @@ export class QuestionCard extends LitElement {
       this.error = '';
       this.now = Date.now();
     }
-  }
-
-  protected firstUpdated(): void {
-    this.shadowRoot?.querySelector<HTMLButtonElement>('.question-option')?.focus();
   }
 
   protected updated(): void {

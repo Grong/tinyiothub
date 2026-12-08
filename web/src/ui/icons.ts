@@ -368,11 +368,11 @@ interface IconAsset {
   label: string;
 }
 
-// 按顺序匹配：越具体的厂商 / 模型越靠前（例如 azure-openai 不能命中 OpenAI）。
+// 按顺序匹配：越具体的厂商 / 模型越靠前（例如 azure-gpt-4 不能命中 OpenAI）。
 const ICON_ASSETS: Array<{ match: string[]; asset: IconAsset }> = [
+  { match: ["azure"], asset: { slug: "azure-openai-service", label: "Azure OpenAI" } },
   { match: ["gpt-4"], asset: { slug: "gpt-4", label: "OpenAI" } },
   { match: ["gpt-3"], asset: { slug: "gpt-3", label: "OpenAI" } },
-  { match: ["azure"], asset: { slug: "azure-openai-service", label: "Azure OpenAI" } },
   { match: ["anthropic", "claude"], asset: { slug: "anthropic", label: "Anthropic" } },
   { match: ["gemini", "google"], asset: { slug: "gemini", label: "Google" } },
   { match: ["deepseek"], asset: { slug: "deepseek", label: "DeepSeek" } },

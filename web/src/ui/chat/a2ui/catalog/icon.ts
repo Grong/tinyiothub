@@ -58,7 +58,7 @@ export function renderA2uiIcon(data: Record<string, unknown>): TemplateResult {
   if (def) {
     const [viewBox, content] = def;
     return html`<span class="a2ui-icon a2ui-icon--${size}">
-      <svg viewBox=${viewBox} xmlns="http://www.w3.org/2000/svg" class="a2ui-icon__svg">${content}</svg>
+      <svg viewBox=${viewBox} xmlns="http://www.w3.org/2000/svg" class="a2ui-icon__svg" aria-hidden="true">${content}</svg>
     </span>`;
   }
 

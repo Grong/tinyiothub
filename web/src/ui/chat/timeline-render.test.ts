@@ -186,7 +186,7 @@ describe('timeline render helpers', () => {
     expect(retry?.textContent).toContain('1 秒');
   });
 
-  it('renders a pending dock for waiting approvals and nothing when idle', () => {
+  it('renders a plain pending dock for waiting approvals and nothing when idle', () => {
     const approvals: PendingApproval[] = [
       { approvalId: 'a1', tool: 'call_device', summary: '重连设备' },
     ];
@@ -196,6 +196,28 @@ describe('timeline render helpers', () => {
     render(renderPendingDock(approvals, null), host);
     expect(host.querySelector('approval-card')).not.toBeNull();
     expect(host.textContent).toContain('1 件等你确认');
+    expect(host.querySelector('.pending-dock')?.getAttribute('role')).toBeNull();
+  });
+
+  it('marks dangerous pending approvals with data-danger for the host style', () => {
+    const host = document.createElement('div');
+    render(
+      renderPendingDock(
+        [
+          { approvalId: 'a1', tool: 'set_device', summary: '{"properties":{"t":26}}' },
+          { approvalId: 'a2', tool: 'stop', summary: '{}' },
+          { approvalId: 'a3', tool: 'watch', summary: '{}' },
+        ],
+        null,
+      ),
+      host,
+    );
+    const cards = [...host.querySelectorAll('approval-card')];
+    expect(cards.map((card) => card.getAttribute('data-danger'))).toEqual([
+      'true',
+      'true',
+      'false',
+    ]);
   });
 
   it('keeps turn actions out of the last turn footer', () => {

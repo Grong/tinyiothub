@@ -86,9 +86,16 @@ describe('question-card', () => {
     expect(el.shadowRoot!.getElementById(labelledBy)?.textContent).toContain('检查哪些设备？');
   });
 
-  it('focuses the first option after mounting', async () => {
+  it('does not steal focus on mount', async () => {
     const el = await mount();
-    expect(el.shadowRoot!.activeElement).toBe(el.shadowRoot!.querySelector('.question-option'));
+    expect(el.shadowRoot!.activeElement).toBeNull();
+  });
+
+  it('keeps 44px touch targets inside the shadow root', async () => {
+    await mount();
+    const styles = QuestionCard.styles.toString();
+    expect(styles).toContain('@media (pointer: coarse)');
+    expect(styles).toContain('min-height: 44px');
   });
 
   it('dismisses an already-closed question after a 404 response', async () => {

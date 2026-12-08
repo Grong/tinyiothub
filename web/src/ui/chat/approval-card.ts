@@ -75,7 +75,8 @@ export class ApprovalCard extends LitElement {
       margin-top: 11px;
     }
     .approval-approve,
-    .approval-deny {
+    .approval-deny,
+    .approval-close {
       min-height: 36px;
       padding: 5px 13px;
       border-radius: 6px;
@@ -83,6 +84,14 @@ export class ApprovalCard extends LitElement {
       font-family: var(--font-body);
       font-size: var(--text-xs);
       letter-spacing: var(--tracking-label);
+    }
+    /* Touch targets: global CSS cannot reach into the shadow root. */
+    @media (pointer: coarse) {
+      .approval-approve,
+      .approval-deny,
+      .approval-close {
+        min-height: 44px;
+      }
     }
     .approval-approve {
       border: 1px solid var(--accent);
@@ -95,6 +104,11 @@ export class ApprovalCard extends LitElement {
       color: var(--danger-text);
     }
     .approval-deny {
+      border: 1px solid var(--border-strong);
+      background: transparent;
+      color: var(--text);
+    }
+    .approval-close {
       border: 1px solid var(--border-strong);
       background: transparent;
       color: var(--text);
@@ -125,7 +139,8 @@ export class ApprovalCard extends LitElement {
 
   @state() private submitting = false;
   @state() private done = false;
-  @state() private stale = false;
+  /** `gone` = 404 (may have been answered elsewhere), `closed` = 409 (never executed). */
+  @state() private stale: 'gone' | 'closed' | null = null;
   @state() private error = '';
   @state() private expanded = false;
   @state() private confirming = false;
@@ -139,11 +154,19 @@ export class ApprovalCard extends LitElement {
 
   protected willUpdate(changed: PropertyValues): void {
     if (changed.has('pending') && this.pending) {
+      this.submitting = false;
       this.done = false;
-      this.stale = false;
+      this.stale = null;
       this.error = '';
       this.expanded = false;
       this.clearConfirm();
+    }
+    // The host-level danger outline lives in codex.css; keep the attribute in
+    // sync with the effective danger so the rendered card and the outline agree.
+    if (this.danger) {
+      if (this.getAttribute('data-danger') !== 'true') this.setAttribute('data-danger', 'true');
+    } else if (this.getAttribute('data-danger') === 'true') {
+      this.removeAttribute('data-danger');
     }
   }
 
@@ -183,33 +206,40 @@ export class ApprovalCard extends LitElement {
     const approvalId = this.pending.approvalId;
     this.submitting = true;
     this.error = '';
-    this.dispatchEvent(new CustomEvent('approval-decide', { detail: { approvalId, decision } }));
     try {
       await answerApproval(this.sessionKey, approvalId, decision);
+      if (this.pending?.approvalId !== approvalId) return;
       this.done = true;
-      this.stale = false;
+      this.stale = null;
       this.dispatchEvent(new CustomEvent('answered', { detail: approvalId }));
     } catch (error) {
+      if (this.pending?.approvalId !== approvalId) return;
       if (error instanceof ApiError && (error.code === 404 || error.code === 409)) {
-        // The server no longer has a pending entry (for example a cancelled
-        // turn or a restarted process). Close the stale card instead of
-        // trapping the user behind an approval that can never be answered.
-        this.stale = true;
+        // Keep the card in place: it must say what happened before it goes away,
+        // and a 404 may mean another operator already answered this approval.
+        this.stale = error.code === 404 ? 'gone' : 'closed';
         this.done = true;
-        this.dispatchEvent(new CustomEvent('answered', { detail: approvalId }));
       } else {
         this.error = (error as Error).message || '提交审批失败';
       }
     } finally {
-      this.submitting = false;
+      if (this.pending?.approvalId === approvalId) this.submitting = false;
     }
+  }
+
+  private closeStale(): void {
+    const approvalId = this.pending?.approvalId;
+    if (!approvalId) return;
+    this.dispatchEvent(new CustomEvent('answered', { detail: approvalId }));
   }
 
   private statusText(): string {
     if (!this.done) return '';
-    return this.stale
-      ? '该审批已失效（会话已取消或服务重启），未执行任何操作'
-      : '已处理，等待大脑继续';
+    if (this.stale === 'gone') return '审批已失效，请刷新会话确认执行结果';
+    if (this.stale === 'closed') {
+      return '该审批已失效（会话已取消或服务重启），未执行任何操作';
+    }
+    return '已处理，等待大脑继续';
   }
 
   render() {
@@ -247,6 +277,13 @@ export class ApprovalCard extends LitElement {
         <div class="status ${this.stale ? 'status--stale' : ''}" aria-live="assertive">
           ${this.statusText()}
         </div>
+        ${
+          this.stale
+            ? html`<div class="actions">
+                <button class="approval-close" @click=${() => this.closeStale()}>关闭</button>
+              </div>`
+            : nothing
+        }
         ${
           this.done
             ? nothing

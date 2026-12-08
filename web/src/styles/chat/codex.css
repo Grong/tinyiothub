@@ -905,7 +905,8 @@ approval-card[data-danger='true'] {
   position: sticky;
   bottom: 12px;
   z-index: 4;
-  display: flex;
+  display: inline-flex;
+  width: fit-content;
   align-items: center;
   gap: 8px;
   margin-left: auto;

@@ -8,6 +8,7 @@
 
 import { LitElement, html, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
+import { repeat } from 'lit/directives/repeat.js';
 import {
   connectSessionEvents,
   fetchSessionEvents,
@@ -17,6 +18,7 @@ import {
 } from '../../api/assistant.js';
 import { getWorkspaceId } from '../../api/client.js';
 import { TimelineModel } from '../chat/timeline-model.js';
+import { isDangerousApproval } from '../chat/approval-copy.js';
 import {
   buildStory,
   EMPTY_STORY,
@@ -483,10 +485,13 @@ export class StoryMapView extends LitElement {
               @answered=${() => this.onQuestionAnswered()}
             ></question-card>`
           : nothing}
-        ${approvals.map(
+        ${repeat(
+          approvals,
+          (approval) => approval.approvalId,
           (approval) => html`<approval-card
             .sessionKey=${this.sessionKey}
             .pending=${approval}
+            data-danger=${isDangerousApproval(approval) ? 'true' : 'false'}
             @answered=${(event: CustomEvent<string>) => this.onApprovalAnswered(event)}
           ></approval-card>`,
         )}

@@ -1,10 +1,12 @@
 import { html, nothing, type TemplateResult } from 'lit';
+import { repeat } from 'lit/directives/repeat.js';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { md } from '../shared/markdown.js';
 import { icon, type IconName } from '../icons.js';
 import '../tool-views/skill-view.js';
 import { skillDisplay } from './skill-copy.js';
 import type { ContentPart, PendingApproval, PendingQuestion } from './timeline-model.js';
+import { isDangerousApproval } from './approval-copy.js';
 import type { TodoItem } from '../../api/assistant.js';
 import { presentTool } from '../tool-views/registry.js';
 import { getWorkspaceId } from '../../api/client.js';
@@ -729,7 +731,7 @@ export function renderPendingDock(
   const count = pendingApprovals.length + (pendingQuestion ? 1 : 0);
   if (count === 0) return nothing;
   return html`
-    <section class="pending-dock" role="status" aria-label="${count} 件等你确认">
+    <section class="pending-dock">
       <div class="pending-dock__head">
         <span class="pending-dock__mark" aria-hidden="true">!</span>
         <span class="pending-dock__title">${count} 件等你确认</span>
@@ -744,11 +746,14 @@ export function renderPendingDock(
               ></question-card>`
             : nothing
         }
-        ${pendingApprovals.map(
+        ${repeat(
+          pendingApprovals,
+          (approval) => approval.approvalId,
           (approval) =>
             html`<approval-card
               .sessionKey=${opts.sessionKey ?? ''}
               .pending=${approval}
+              data-danger=${isDangerousApproval(approval) ? 'true' : 'false'}
               @answered=${(event: CustomEvent<string>) => opts.onApprovalAnswered?.(event)}
             ></approval-card>`,
         )}

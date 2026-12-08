@@ -175,6 +175,14 @@ describe('global-hud', () => {
     });
     expect(pendingReadout(withoutSession).getAttribute('href')).toBe('#/assistant');
     withoutSession.remove();
+
+    const unrelatedEvent = await mount({
+      assistant: { status: 'waiting_for_user', lastOutcome: 'completed' },
+      pending: { questions: 1, approvals: 0 },
+      recentEvents: [{ ...sessionEvent, eventType: 'turn/start' }],
+    });
+    expect(pendingReadout(unrelatedEvent).getAttribute('href')).toBe('#/assistant');
+    unrelatedEvent.remove();
   });
 
   it('keeps the status copy exported from global-hud.ts', async () => {

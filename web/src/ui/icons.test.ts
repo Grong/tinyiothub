@@ -108,6 +108,12 @@ describe('LLM / provider icons', () => {
     const img = mount(llmIcon('claude-3-5-sonnet')).querySelector('img');
     expect(img?.getAttribute('alt')).toBe('Anthropic');
   });
+
+  it('azure 模型不会被标成 OpenAI', () => {
+    const img = mount(llmIcon('azure-gpt-4')).querySelector('img');
+    expect(img?.getAttribute('alt')).toBe('Azure OpenAI');
+    expect(img?.getAttribute('src')).toContain('azure-openai-service');
+  });
 });
 
 describe('icon consumers', () => {

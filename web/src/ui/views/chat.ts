@@ -96,11 +96,6 @@ export class ChatView extends LitElement {
   private a2uiHydrated = false;
   @state() private stickToBottom = true;
   @state() private unread = 0;
-  @state() private a2uiConfirm: {
-    functionId: string;
-    data: Record<string, unknown>;
-    label: string;
-  } | null = null;
   @state() private confirmingFullAccess = false;
   private sessionHasExplicitMode = false;
   private fullAccessTimer: number | null = null;
@@ -168,7 +163,6 @@ export class ChatView extends LitElement {
     this.loading = true;
     this.stickToBottom = true;
     this.unread = 0;
-    this.a2uiConfirm = null;
     this.sessionHasExplicitMode = false;
     this.clearFullAccessConfirm();
     this.historyBefore = null;
@@ -365,32 +359,11 @@ export class ChatView extends LitElement {
       window.dispatchEvent(new PopStateEvent('popstate'));
       return;
     }
-    // Honest middle state: a model-authored surface never drives a device
-    // directly. The user confirms before the request goes back to the agent.
-    console.warn('[A2UI] action needs confirmation', functionId, data);
-    this.a2uiConfirm = {
-      functionId,
-      data,
-      label: typeof data.label === 'string' && data.label ? data.label : functionId,
-    };
-    this.requestUpdate();
-  }
-
-  private confirmA2uiAction(): void {
-    const pending = this.a2uiConfirm;
-    if (!pending) return;
-    this.a2uiConfirm = null;
-    if (this.chatState) {
-      sendChatMessage(
-        this.chatState,
-        `[操作] ${pending.functionId}: ${JSON.stringify(pending.data)}`,
-      );
-    }
-    this.requestUpdate();
-  }
-
-  private cancelA2uiAction(): void {
-    this.a2uiConfirm = null;
+    // A model-authored surface may only navigate. Anything else is refused:
+    // never relay its functionId/payload into the chat stream, where it would
+    // become user input for the next turn.
+    console.warn('[A2UI] unsupported action refused', functionId, data);
+    this.timeline.pushSystemNotice(`此操作暂不支持（${functionId}）`);
     this.requestUpdate();
   }
 
@@ -713,7 +686,7 @@ export class ChatView extends LitElement {
                     class="permission-banner__default"
                     @click=${() => this.applyWorkspaceDefault()}
                   >
-                    同时设为工作区默认
+                    同时设为工作区默认（新会话与自动任务）
                   </button>
                   <button
                     class="permission-banner__close"
@@ -748,27 +721,6 @@ export class ChatView extends LitElement {
                         : ''
                     }
                   `
-          }
-          ${
-            this.a2uiConfirm
-              ? html`<div
-                  class="a2ui-confirm"
-                  role="group"
-                  aria-label="确认 AI 代为执行的操作"
-                >
-                  <p class="a2ui-confirm__text">
-                    AI 将代为执行「${this.a2uiConfirm.label}」（不是直接控制设备）
-                  </p>
-                  <div class="a2ui-confirm__actions">
-                    <button class="a2ui-confirm__cancel" @click=${() => this.cancelA2uiAction()}>
-                      取消
-                    </button>
-                    <button class="a2ui-confirm__confirm" @click=${() => this.confirmA2uiAction()}>
-                      确认
-                    </button>
-                  </div>
-                </div>`
-              : nothing
           }
           ${
             showJump

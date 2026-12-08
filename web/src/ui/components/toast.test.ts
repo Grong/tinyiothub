@@ -42,6 +42,16 @@ describe('toast container · 语义', () => {
     expect(icon!.getAttribute('aria-hidden')).toBe('true');
     expect(close!.getAttribute('aria-label')).toBe('关闭通知');
   });
+
+  it('关闭按钮用统一图标而不是文本 ×', async () => {
+    const el = createContainer();
+    el.show('success', '保存成功');
+    await el.updateComplete;
+
+    const close = el.shadowRoot!.querySelector('.toast-close')!;
+    expect(close.querySelector('svg')).not.toBeNull();
+    expect(close.textContent).not.toContain('×');
+  });
 });
 
 describe('toast container · 登录页可用性', () => {

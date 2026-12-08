@@ -12,6 +12,7 @@ const hoisted = vi.hoisted(() => ({
   getWorkspaceId: vi.fn(() => 'ws-1'),
   loadChatHistory: vi.fn(),
   sendChatMessage: vi.fn(),
+  answerApproval: vi.fn(),
 }));
 vi.mock('../../api/assistant.js', () => hoisted);
 vi.mock('../../api/client.js', async () => {
@@ -45,6 +46,32 @@ const turnStarted = {
   schemaV: 1,
   payloadDigest: 'd',
   payloadJson: { turnId: 't1' },
+};
+
+/** Real `approval/requested`: no viewKey and no danger field. */
+const setDeviceApproval = {
+  seq: 2,
+  eventId: 'e2',
+  sessionId: 's',
+  executionMode: 'production',
+  runId: 'r',
+  taskId: null,
+  eventType: 'approval/requested',
+  occurredAt: '',
+  causeId: null,
+  schemaV: 1,
+  payloadDigest: 'd',
+  payloadJson: {
+    turnId: 't1',
+    approvalId: 'ap-real-1',
+    action: 'set_device',
+    title: '冷却塔 A · 调整设备属性',
+    description: '设备：dev-cooling-tower-a\n内容：调整属性值',
+    summary: JSON.stringify({
+      thingId: 'dev-cooling-tower-a',
+      properties: { targetTemperature: 26 },
+    }),
+  },
 };
 
 describe('view-chat codex layout', () => {
@@ -117,6 +144,51 @@ describe('view-chat codex layout', () => {
     await vi.waitFor(() => expect(el.textContent).toContain('看看 3 号楼'));
     expect(el.querySelector('session-drawer')).toBeTruthy();
     expect(el.querySelector('global-hud')).toBeTruthy();
+  });
+
+  it('requires a second approve click for a real danger approval event', async () => {
+    hoisted.answerApproval.mockResolvedValue(undefined);
+    hoisted.fetchSessionEvents.mockResolvedValue({
+      events: [turnStarted, setDeviceApproval],
+      highWatermark: 2,
+    });
+    const el = document.createElement('view-chat') as ChatView;
+    document.body.appendChild(el);
+    await vi.waitFor(() => expect(el.querySelector('approval-card')).toBeTruthy());
+    const card = el.querySelector('approval-card')!;
+    expect(card.getAttribute('data-danger')).toBe('true');
+    (card.shadowRoot!.querySelector('.approval-approve') as HTMLButtonElement).click();
+    await card.updateComplete;
+    expect(hoisted.answerApproval).not.toHaveBeenCalled();
+    (card.shadowRoot!.querySelector('.approval-approve') as HTMLButtonElement).click();
+    await vi.waitFor(() =>
+      expect(hoisted.answerApproval).toHaveBeenCalledWith(
+        expect.any(String),
+        'ap-real-1',
+        'approved',
+      ),
+    );
+  });
+
+  it('keeps a stale approval card until the user closes it', async () => {
+    const { ApiError } = await import('../../api/client.js');
+    hoisted.answerApproval.mockRejectedValue(new ApiError(404, '审批不存在或已处理'));
+    hoisted.fetchSessionEvents.mockResolvedValue({
+      events: [turnStarted, setDeviceApproval],
+      highWatermark: 2,
+    });
+    const el = document.createElement('view-chat') as ChatView;
+    document.body.appendChild(el);
+    await vi.waitFor(() => expect(el.querySelector('approval-card')).toBeTruthy());
+    const card = el.querySelector('approval-card')!;
+    (card.shadowRoot!.querySelector('.approval-deny') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(hoisted.answerApproval).toHaveBeenCalled());
+    await card.updateComplete;
+    expect(el.querySelector('approval-card')).not.toBeNull();
+    expect(card.shadowRoot!.textContent).toContain('审批已失效，请刷新会话确认执行结果');
+    (card.shadowRoot!.querySelector('.approval-close') as HTMLButtonElement).click();
+    await el.updateComplete;
+    expect((el as any).timeline.pendingApprovals).toEqual([]);
   });
 
   it('loads only the latest twenty turns before tailing new events', async () => {
@@ -498,6 +570,9 @@ describe('view-chat codex layout', () => {
     const el = document.createElement('view-chat') as ChatView;
     document.body.appendChild(el);
     await vi.waitFor(() => expect(el.querySelector('.permission-banner__default')).toBeTruthy());
+    expect(el.querySelector('.permission-banner__default')!.textContent).toContain(
+      '同时设为工作区默认（新会话与自动任务）',
+    );
 
     (el.querySelector('.permission-banner__default') as HTMLButtonElement).click();
     await vi.waitFor(() =>
@@ -543,7 +618,7 @@ describe('view-chat codex layout', () => {
     expect(hoisted.updateSessionPermission).not.toHaveBeenCalled();
   });
 
-  it('confirms before relaying an unknown a2ui action and still navigates for device views', async () => {
+  it('refuses an unknown a2ui action with a system notice instead of a chat message', async () => {
     hoisted.fetchSessionEvents.mockResolvedValue({ events: [turnStarted], highWatermark: 1 });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const el = document.createElement('view-chat') as ChatView;
@@ -553,29 +628,20 @@ describe('view-chat codex layout', () => {
     (el as any).handleA2uiAction('anythingElse', { label: '紧急停机' });
     await el.updateComplete;
     expect(hoisted.sendChatMessage).not.toHaveBeenCalled();
-    expect(el.textContent).toContain('AI 将代为执行「紧急停机」（不是直接控制设备）');
-
-    (el.querySelector('.a2ui-confirm__confirm') as HTMLButtonElement).click();
-    await el.updateComplete;
-    expect(hoisted.sendChatMessage).toHaveBeenCalledWith(
-      expect.anything(),
-      '[操作] anythingElse: {"label":"紧急停机"}',
-    );
+    expect(el.textContent).toContain('此操作暂不支持（anythingElse）');
+    expect(el.textContent).not.toContain('[操作]');
+    expect(el.textContent).not.toContain('紧急停机');
     expect(el.querySelector('.a2ui-confirm')).toBeNull();
 
     (el as any).handleA2uiAction('setActiveFloor', { floorId: 'f2' });
     await el.updateComplete;
-    expect(el.textContent).toContain('AI 将代为执行「setActiveFloor」（不是直接控制设备）');
-    (el.querySelector('.a2ui-confirm__cancel') as HTMLButtonElement).click();
-    await el.updateComplete;
-    expect(el.querySelector('.a2ui-confirm')).toBeNull();
-    expect(hoisted.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(el.textContent).toContain('此操作暂不支持（setActiveFloor）');
 
     (el as any).handleA2uiAction('viewDevice', { thingId: 'x' });
     expect(window.location.pathname).toBe('/things/x');
     (el as any).handleA2uiAction('selectDevice', { thingId: 'y' });
     expect(window.location.pathname).toBe('/things/y');
-    expect(hoisted.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(hoisted.sendChatMessage).not.toHaveBeenCalled();
     warn.mockRestore();
   });
 });

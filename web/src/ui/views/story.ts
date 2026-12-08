@@ -9,6 +9,7 @@
 
 import { LitElement, html, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
+import { repeat } from 'lit/directives/repeat.js';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import {
   connectSessionEvents,
@@ -26,6 +27,7 @@ import {
 import { getWorkspaceId } from '../../api/client.js';
 import { brainEventApi, type BrainEvent, type BrainEventsSummary } from '../../api/brain-events.js';
 import { TimelineModel } from '../chat/timeline-model.js';
+import { isDangerousApproval } from '../chat/approval-copy.js';
 import { StoryScrollFollow } from './story-scroll.js';
 import { md } from '../shared/markdown.js';
 import {
@@ -900,10 +902,13 @@ export class StoryView extends LitElement {
           </div>
         </div>
         <div class="story-waiting__approvals">
-          ${approvals.map(
+          ${repeat(
+            approvals,
+            (approval) => approval.approvalId,
             (approval) => html`<approval-card
               .sessionKey=${this.sessionKey}
               .pending=${approval}
+              data-danger=${isDangerousApproval(approval) ? 'true' : 'false'}
               @answered=${(event: CustomEvent<string>) => this.onApprovalAnswered(event)}
             ></approval-card>`,
           )}

@@ -411,7 +411,7 @@ export const watchView: ToolView = {
   present(input) {
     return {
       viewKey: 'watch.create',
-      title: input.name === 'unwatch' ? '取消条件等待' : '建立条件等待',
+      title: '建立条件等待',
       summary: input.result ? '已生效' : '执行中…',
       status: statusOf(input),
       details: [
@@ -444,7 +444,7 @@ export const compositeView: ToolView = {
   verb: '组合查询',
   present(input) {
     const record = recordOf(parseJson(input.result));
-    const run = input.viewKey === 'composite.run' || input.name === 'run_composite';
+    const run = input.viewKey === 'composite.run';
     if (!run) {
       const items = record ? arrayFrom(record, ['composites', 'items']) : [];
       return {
