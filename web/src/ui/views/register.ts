@@ -245,7 +245,9 @@ export class RegisterView extends LitElement {
                 </p>
               </div>
 
-              ${this.error ? html`<div class="alert error">${this.error}</div>` : ""}
+              ${this.error
+                ? html`<div class="alert error" role="alert">${this.error}</div>`
+                : ""}
 
               <form class="form" novalidate @submit=${this.handleSubmit}>
                 <div class="form-group">

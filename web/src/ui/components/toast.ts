@@ -124,6 +124,15 @@ export class ToastContainer extends LitElement {
         max-width: 100%;
       }
     }
+
+    @media (prefers-reduced-motion: reduce) {
+      .toast {
+        animation: none;
+      }
+      .toast.removing {
+        animation: none;
+      }
+    }
   `;
 
   @state()
@@ -137,6 +146,24 @@ export class ToastContainer extends LitElement {
     info: "ℹ",
   };
 
+  /** 每个 toast 的自动消失计时：remaining 剩余毫秒，handle 为 0 表示暂停中。 */
+  private timers = new Map<number, { remaining: number; startedAt: number; handle: number }>();
+  /** 指针 / 焦点停留中的 toast，任意一个存在就暂停全部计时。 */
+  private holds = new Set<string>();
+
+  connectedCallback() {
+    super.connectedCallback();
+    this.setAttribute("role", "status");
+    this.setAttribute("aria-live", "polite");
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    for (const timer of this.timers.values()) window.clearTimeout(timer.handle);
+    this.timers.clear();
+    this.holds.clear();
+  }
+
   show(type: Toast["type"], message: string, duration = 4000, action?: { label: string; onClick: () => void }) {
     const id = ++this.idCounter;
     const toast: Toast = { id, type, message, duration, action };
@@ -144,18 +171,61 @@ export class ToastContainer extends LitElement {
     this.toasts = [...this.toasts, toast];
 
     if (duration > 0) {
-      setTimeout(() => this.removeToast(id), duration);
+      this.startTimer(id, duration);
     }
   }
 
+  private startTimer(id: number, remaining: number) {
+    if (this.holds.size > 0) {
+      this.timers.set(id, { remaining, startedAt: 0, handle: 0 });
+      return;
+    }
+    const handle = window.setTimeout(() => this.removeToast(id), Math.max(0, remaining));
+    this.timers.set(id, { remaining, startedAt: Date.now(), handle });
+  }
+
+  private pauseTimers() {
+    for (const [id, timer] of this.timers) {
+      if (timer.handle === 0) continue;
+      window.clearTimeout(timer.handle);
+      const remaining = Math.max(0, timer.remaining - (Date.now() - timer.startedAt));
+      this.timers.set(id, { remaining, startedAt: 0, handle: 0 });
+    }
+  }
+
+  private resumeTimers() {
+    if (this.holds.size > 0) return;
+    for (const [id, timer] of this.timers) {
+      if (timer.handle !== 0) continue;
+      this.startTimer(id, timer.remaining);
+    }
+  }
+
+  private setHold(key: string, on: boolean) {
+    if (on) {
+      this.holds.add(key);
+      this.pauseTimers();
+      return;
+    }
+    this.holds.delete(key);
+    if (this.holds.size === 0) this.resumeTimers();
+  }
+
   removeToast(id: number) {
+    const timer = this.timers.get(id);
+    if (timer) window.clearTimeout(timer.handle);
+    this.timers.delete(id);
+    this.holds.delete(`hover-${id}`);
+    this.holds.delete(`focus-${id}`);
+    if (this.holds.size === 0) this.resumeTimers();
+
     const toast = this.toasts.find(t => t.id === id);
     if (toast) {
       // 添加 removing class 进行动画
       const el = this.shadowRoot?.querySelector(`[data-id="${id}"]`);
       if (el) {
         el.classList.add("removing");
-        setTimeout(() => {
+        window.setTimeout(() => {
           this.toasts = this.toasts.filter(t => t.id !== id);
         }, 300);
       } else {
@@ -166,10 +236,7 @@ export class ToastContainer extends LitElement {
 
   // 静态方法，便于从外部调用
   static show(type: Toast["type"], message: string, duration?: number, action?: { label: string; onClick: () => void }) {
-    const container = document.querySelector("toast-container") as any;
-    if (container) {
-      container.show(type, message, duration, action);
-    }
+    ensureContainer().show(type, message, duration, action);
   }
 
   render() {
@@ -178,9 +245,14 @@ export class ToastContainer extends LitElement {
         <div
           class="toast ${toast.type}"
           data-id="${toast.id}"
+          role="${toast.type === "error" ? "alert" : "status"}"
+          @mouseenter=${() => this.setHold(`hover-${toast.id}`, true)}
+          @mouseleave=${() => this.setHold(`hover-${toast.id}`, false)}
+          @focusin=${() => this.setHold(`focus-${toast.id}`, true)}
+          @focusout=${() => this.setHold(`focus-${toast.id}`, false)}
           @click=${() => this.removeToast(toast.id)}
         >
-          <span class="toast-icon">${this.icons[toast.type]}</span>
+          <span class="toast-icon" aria-hidden="true">${this.icons[toast.type]}</span>
           <span>${toast.message}</span>
           ${toast.action ? html`
             <button class="toast-action" @click=${(e: Event) => {
@@ -189,7 +261,7 @@ export class ToastContainer extends LitElement {
               this.removeToast(toast.id);
             }}>${toast.action.label}</button>
           ` : nothing}
-          <button class="toast-close" @click=${(e: Event) => {
+          <button class="toast-close" aria-label="关闭通知" @click=${(e: Event) => {
             e.stopPropagation();
             this.removeToast(toast.id);
           }}>×</button>
@@ -199,15 +271,19 @@ export class ToastContainer extends LitElement {
   }
 }
 
+/** 容器不存在时（登录 / 注册等无外壳页面）自建一个挂到 document.body。 */
+function ensureContainer(): ToastContainer {
+  let container = document.querySelector("toast-container") as ToastContainer | null;
+  if (!container) {
+    container = document.createElement("toast-container") as ToastContainer;
+    document.body.appendChild(container);
+  }
+  return container;
+}
+
 // 全局 toast 函数
 export function showToast(type: Toast["type"], message: string, duration?: number, action?: { label: string; onClick: () => void }) {
-  const container = document.querySelector("toast-container") as any;
-  if (container?.show) {
-    container.show(type, message, duration, action);
-  } else {
-    // 如果没有容器，直接用 alert
-    console.log(`[${type}] ${message}`);
-  }
+  ensureContainer().show(type, message, duration, action);
 }
 
 export function success(message: string, action?: { label: string; onClick: () => void }) { showToast("success", message, action ? 8000 : undefined, action); }

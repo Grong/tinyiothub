@@ -60,6 +60,28 @@ interface NavGroup {
   items: NavItem[];
 }
 
+/** Shell-level a11y styles that must not leak into `src/styles/**` (Task 3.4). */
+const SHELL_ACCESSIBILITY_STYLES = `
+  .skip-link {
+    position: absolute;
+    top: calc(-1 * var(--space-9));
+    left: var(--space-2);
+    z-index: var(--z-tooltip);
+    padding: var(--space-2) var(--space-4);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--card);
+    color: var(--text-strong);
+    font-size: var(--text-sm);
+    text-decoration: none;
+    box-shadow: var(--shadow-lg);
+  }
+
+  .skip-link:focus {
+    top: var(--space-2);
+  }
+`;
+
 const NAV_GROUPS: NavGroup[] = [
   {
     items: [
@@ -179,6 +201,8 @@ export class TinyIoTHubApp extends LitElement {
   @state() userRole = '';
   @state() loadingRoute: string | null = null;
   @state() loadError: string | null = null;
+  /** Screen-reader announcement for the route that just became active. */
+  @state() routeAnnouncement = '';
   /** Canonical `#/assistant` hash state (session key + timeline focus). */
   @state() assistantRoute: AssistantHashState | null = null;
 
@@ -192,6 +216,39 @@ export class TinyIoTHubApp extends LitElement {
   };
   private boundHandleRoute = () => this.handleRoute();
   private handleAuthError = () => this.logout();
+  /** Element that opened the user menu; Esc returns focus to it. */
+  private menuTrigger: HTMLElement | null = null;
+
+  private handleDocumentKeydown = (event: KeyboardEvent) => {
+    if (!this.userMenuOpen) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.closeUserMenu(true);
+      return;
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const items = Array.from(
+      this.querySelectorAll<HTMLElement>('.user-dropdown [role="menuitem"]'),
+    );
+    if (items.length === 0) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    const next =
+      event.key === 'ArrowDown'
+        ? (current + 1) % items.length
+        : current <= 0
+          ? items.length - 1
+          : current - 1;
+    items[next]?.focus();
+  };
+
+  private handleDocumentClick = (event: MouseEvent) => {
+    if (!this.userMenuOpen) return;
+    const insideMenu = event
+      .composedPath()
+      .some((node) => node instanceof Element && node.classList.contains('user-menu-container'));
+    if (!insideMenu) this.closeUserMenu();
+  };
 
   createRenderRoot() {
     return this;
@@ -217,6 +274,7 @@ export class TinyIoTHubApp extends LitElement {
     window.removeEventListener('popstate', this.boundHandleRoute);
     window.removeEventListener('hashchange', this.boundHandleRoute);
     window.removeEventListener('auth-error', this.handleAuthError);
+    this.detachUserMenuListeners();
     if (this.themeMediaQuery) {
       this.themeMediaQuery.removeEventListener('change', this.themeChangeHandler);
     }
@@ -424,18 +482,33 @@ export class TinyIoTHubApp extends LitElement {
   navigate(route: string) {
     window.history.pushState({}, '', `/${route}`);
     this.handleRoute();
+    this.routeAnnouncement = this.getPageTitle();
+    queueMicrotask(() => {
+      document.getElementById('main-content')?.focus();
+    });
   }
 
-  toggleNav() {
-    this.navCollapsed = !this.navCollapsed;
-  }
-
-  toggleUserMenu() {
+  toggleUserMenu(event: Event) {
     this.userMenuOpen = !this.userMenuOpen;
+    if (this.userMenuOpen) {
+      this.menuTrigger =
+        event.currentTarget instanceof HTMLElement ? event.currentTarget : this.menuTrigger;
+      document.addEventListener('keydown', this.handleDocumentKeydown);
+      document.addEventListener('click', this.handleDocumentClick);
+    } else {
+      this.detachUserMenuListeners();
+    }
   }
 
-  closeUserMenu() {
+  closeUserMenu(restoreFocus = false) {
     this.userMenuOpen = false;
+    this.detachUserMenuListeners();
+    if (restoreFocus) this.menuTrigger?.focus();
+  }
+
+  private detachUserMenuListeners() {
+    document.removeEventListener('keydown', this.handleDocumentKeydown);
+    document.removeEventListener('click', this.handleDocumentClick);
   }
 
   getPageTitle(): string {
@@ -492,33 +565,44 @@ export class TinyIoTHubApp extends LitElement {
   // --- Render ---
 
   render() {
-    // Login & Home — no shell
+    // Login & Home — no shell, but still need a toast host
     if (this.currentRoute === 'login') {
-      return html`<view-login></view-login>`;
+      return html`<view-login></view-login>
+        <toast-container></toast-container>`;
     }
 
     if (this.currentRoute === 'register') {
-      return html`<view-register></view-register>`;
+      return html`<view-register></view-register>
+        <toast-container></toast-container>`;
     }
 
     if (this.currentRoute === 'home') {
-      return html`<view-home></view-home>`;
+      return html`<view-home></view-home>
+        <toast-container></toast-container>`;
     }
 
     if (this.currentRoute === 'terms') {
-      return html`<view-terms></view-terms>`;
+      return html`<view-terms></view-terms>
+        <toast-container></toast-container>`;
     }
 
     if (this.currentRoute === 'privacy') {
-      return html`<view-privacy></view-privacy>`;
+      return html`<view-privacy></view-privacy>
+        <toast-container></toast-container>`;
     }
 
     // All other routes require auth
     if (!this.isAuthenticated) {
-      return html`<view-login></view-login>`;
+      return html`<view-login></view-login>
+        <toast-container></toast-container>`;
     }
 
     return html`
+      <a class="skip-link" href="#main-content">跳到主要内容</a>
+      <style>
+        ${SHELL_ACCESSIBILITY_STYLES}
+      </style>
+      <div class="sr-only" aria-live="polite" aria-atomic="true">${this.routeAnnouncement}</div>
       <div class="shell">
         <div class="topbar" role="banner">${this.renderTopbarInner()}</div>
         <nav
@@ -528,21 +612,38 @@ export class TinyIoTHubApp extends LitElement {
         >
           ${this.renderNav()}
         </nav>
-        <div class="content ${this.currentRoute === 'workspace' ? 'content--workspace' : this.currentRoute === 'chat' ? 'content--chat' : this.currentRoute === 'story' ? 'content--story' : this.currentRoute === 'story-map' ? 'content--story-map' : ''}" role="main" id="main-content">
-          ${this.currentRoute.startsWith('things/') || this.currentRoute === 'chat' || this.currentRoute === 'story' || this.currentRoute === 'story-map' || this.currentRoute === 'workspace'
+        <div
+          class="content ${this.currentRoute === 'workspace'
+            ? 'content--workspace'
+            : this.currentRoute === 'chat'
+              ? 'content--chat'
+              : this.currentRoute === 'story'
+                ? 'content--story'
+                : this.currentRoute === 'story-map'
+                  ? 'content--story-map'
+                  : ''}"
+          role="main"
+          id="main-content"
+          tabindex="-1"
+        >
+          ${this.currentRoute.startsWith('things/') ||
+          this.currentRoute === 'chat' ||
+          this.currentRoute === 'story' ||
+          this.currentRoute === 'story-map' ||
+          this.currentRoute === 'workspace'
             ? nothing
             : html`
                 <section class="content-header">
                   <div>
-                    <div class="page-title">${this.getPageTitle()}</div>
+                    <h1 class="page-title">${this.getPageTitle()}</h1>
                     <div class="page-sub">${this.getPageSubtitle()}</div>
                   </div>
                 </section>
               `}
           ${this.renderPage()}
         </div>
-        <toast-container></toast-container>
       </div>
+      <toast-container></toast-container>
     `;
   }
 
@@ -572,7 +673,13 @@ export class TinyIoTHubApp extends LitElement {
       <div class="topbar-right">
         <theme-toggle .theme=${this.theme} @theme-change=${this.handleThemeChange}></theme-toggle>
         <div class="user-menu-container">
-          <button class="user-avatar-btn" @click=${this.toggleUserMenu} aria-label="用户菜单">
+          <button
+            class="user-avatar-btn"
+            @click=${(e: Event) => this.toggleUserMenu(e)}
+            aria-label="用户菜单"
+            aria-haspopup="menu"
+            aria-expanded=${this.userMenuOpen ? 'true' : 'false'}
+          >
             <span class="user-avatar">${this.userAvatar}</span>
           </button>
           ${this.userMenuOpen
@@ -585,33 +692,38 @@ export class TinyIoTHubApp extends LitElement {
                     </div>
                   </div>
                   <div class="user-dropdown-divider"></div>
-                  <button
-                    @click=${() => {
-                      this.navigate('dashboard');
-                      this.closeUserMenu();
-                    }}
-                    class="user-dropdown-item"
-                  >
-                    概览
-                  </button>
-                  <button
-                    @click=${() => {
-                      this.navigate('settings');
-                      this.closeUserMenu();
-                    }}
-                    class="user-dropdown-item"
-                  >
-                    系统设置
-                  </button>
-                  <button
-                    @click=${() => {
-                      this.logout();
-                      this.closeUserMenu();
-                    }}
-                    class="user-dropdown-item user-dropdown-item--danger"
-                  >
-                    退出登录
-                  </button>
+                  <div role="menu" aria-label="用户菜单">
+                    <button
+                      role="menuitem"
+                      @click=${() => {
+                        this.navigate('dashboard');
+                        this.closeUserMenu();
+                      }}
+                      class="user-dropdown-item"
+                    >
+                      概览
+                    </button>
+                    <button
+                      role="menuitem"
+                      @click=${() => {
+                        this.navigate('settings');
+                        this.closeUserMenu();
+                      }}
+                      class="user-dropdown-item"
+                    >
+                      系统设置
+                    </button>
+                    <button
+                      role="menuitem"
+                      @click=${() => {
+                        this.logout();
+                        this.closeUserMenu();
+                      }}
+                      class="user-dropdown-item user-dropdown-item--danger"
+                    >
+                      退出登录
+                    </button>
+                  </div>
                 </div>
               `
             : ''}
@@ -635,14 +747,17 @@ export class TinyIoTHubApp extends LitElement {
                 `
               : ''}
             <div class="nav-group__items">
-              ${visibleItems.map(
-                (item) => html`
+              ${visibleItems.map((item) => {
+                const active =
+                  this.currentRoute === item.route ||
+                  (item.route === 'things' &&
+                    (this.currentRoute === 'things' ||
+                      this.currentRoute.startsWith('things/')));
+                return html`
                   <a
                     href=${`/${item.route}`}
-                    class="nav-item ${this.currentRoute === item.route ||
-                    (item.route === 'things' && (this.currentRoute === 'things' || this.currentRoute.startsWith('things/')))
-                      ? 'active'
-                      : ''}"
+                    class="nav-item ${active ? 'active' : ''}"
+                    aria-current=${active ? 'page' : nothing}
                     @click=${(e: Event) => {
                       e.preventDefault();
                       this.navigate(item.route);
@@ -655,8 +770,8 @@ export class TinyIoTHubApp extends LitElement {
                     </span>
                     <span class="nav-item__text">${item.label}</span>
                   </a>
-                `,
-              )}
+                `;
+              })}
             </div>
           </div>
         `;
@@ -710,6 +825,7 @@ export class TinyIoTHubApp extends LitElement {
     if (this.loadError) {
       return html`
         <div
+          role="alert"
           style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:60vh;color:var(--muted);font-size:var(--text-base);gap:12px"
         >
           <div style="color:var(--error)">${this.loadError}</div>
@@ -724,6 +840,7 @@ export class TinyIoTHubApp extends LitElement {
     }
     return html`
       <div
+        role="status"
         style="display:flex;align-items:center;justify-content:center;height:60vh;color:var(--muted);font-size:var(--text-base)"
       >
         <span

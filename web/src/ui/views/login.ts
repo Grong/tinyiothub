@@ -199,13 +199,21 @@ export class LoginView extends LitElement {
 
             <div class="form-card">
               <!-- Login method tabs -->
-              <div class="login-methods">
+              <div class="login-methods" role="tablist" aria-label="登录方式">
                 <button
                   class="login-method-tab ${this.method === "account" ? "active" : ""}"
+                  role="tab"
+                  id="login-tab-account"
+                  aria-selected=${this.method === "account" ? "true" : "false"}
+                  aria-controls="login-panel-account"
                   @click=${() => this.switchMethod("account")}
                 >账号登录</button>
                 <button
                   class="login-method-tab ${this.method === "phone" ? "active" : ""}"
+                  role="tab"
+                  id="login-tab-phone"
+                  aria-selected=${this.method === "phone" ? "true" : "false"}
+                  aria-controls="login-panel-phone"
                   @click=${() => this.switchMethod("phone")}
                 >手机验证码</button>
                 <!-- 微信登录暂未开通 -->
@@ -215,11 +223,20 @@ export class LoginView extends LitElement {
                 >微信登录</button> -->
               </div>
 
-              ${this.error ? html`<div class="error-message">${this.error}</div>` : ""}
+              ${this.error
+                ? html`<div class="error-message" id="login-error" role="alert">${this.error}</div>`
+                : ""}
 
-              ${this.method === "account" ? this.renderAccountTab() : nothing}
-              ${this.method === "phone" ? this.renderPhoneTab() : nothing}
-              ${this.method === "wechat" ? this.renderWechatTab() : nothing}
+              <div
+                class="login-tabpanel"
+                role="tabpanel"
+                id="login-panel-${this.method}"
+                aria-labelledby="login-tab-${this.method}"
+              >
+                ${this.method === "account" ? this.renderAccountTab() : nothing}
+                ${this.method === "phone" ? this.renderPhoneTab() : nothing}
+                ${this.method === "wechat" ? this.renderWechatTab() : nothing}
+              </div>
 
               <div style="text-align: center; margin-top: 16px;">
                 <span style="font-size: var(--text-sm); color: var(--muted);">还没有账户？</span>
@@ -244,6 +261,9 @@ export class LoginView extends LitElement {
             id="username"
             class="form-input"
             placeholder="请输入用户名"
+            autocomplete="username"
+            aria-invalid=${this.error ? "true" : "false"}
+            aria-describedby=${this.error ? "login-error" : nothing}
             .value=${this.username}
             @input=${(e: any) => { this.username = e.target.value; }}
             required
@@ -256,6 +276,9 @@ export class LoginView extends LitElement {
             id="password"
             class="form-input"
             placeholder="请输入密码"
+            autocomplete="current-password"
+            aria-invalid=${this.error ? "true" : "false"}
+            aria-describedby=${this.error ? "login-error" : nothing}
             .value=${this.password}
             @input=${(e: any) => { this.password = e.target.value; }}
             required
@@ -280,6 +303,9 @@ export class LoginView extends LitElement {
             id="phone"
             class="form-input"
             placeholder="请输入手机号"
+            autocomplete="tel"
+            aria-invalid=${this.error ? "true" : "false"}
+            aria-describedby=${this.error ? "login-error" : nothing}
             .value=${this.phone}
             @input=${(e: any) => { this.phone = e.target.value; }}
             required
@@ -293,6 +319,9 @@ export class LoginView extends LitElement {
               id="smsCode"
               class="form-input"
               placeholder="请输入验证码"
+              autocomplete="one-time-code"
+              aria-invalid=${this.error ? "true" : "false"}
+              aria-describedby=${this.error ? "login-error" : nothing}
               .value=${this.smsCode}
               @input=${(e: any) => { this.smsCode = e.target.value; }}
               required
