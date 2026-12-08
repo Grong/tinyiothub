@@ -1,6 +1,7 @@
 import { html, nothing, type TemplateResult } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { md } from '../shared/markdown.js';
+import { icon, type IconName } from '../icons.js';
 import '../tool-views/skill-view.js';
 import { skillDisplay } from './skill-copy.js';
 import type { ContentPart, PendingApproval, PendingQuestion } from './timeline-model.js';
@@ -11,25 +12,25 @@ import '../story/evidence-image.js';
 import './approval-card.js';
 import './question-card.js';
 
-const TOOL_META: Record<string, { icon: string; verb: string }> = {
-  get_thing: { icon: '◎', verb: '查看设备' },
-  read_device: { icon: '◎', verb: '查看设备' },
-  list_devices: { icon: '☷', verb: '列出设备' },
-  search_things: { icon: '⌕', verb: '查找设备' },
-  get_skill: { icon: '◆', verb: '读取技能' },
-  alarm_list: { icon: '⚠', verb: '列出告警' },
-  read_properties: { icon: '◫', verb: '读取属性' },
-  write_properties: { icon: '✎', verb: '写入属性' },
-  send_command: { icon: '▸', verb: '下发命令' },
-  get_device_history: { icon: '◷', verb: '读取历史' },
-  list_alarms: { icon: '⚠', verb: '列出告警' },
-  acknowledge_alarm: { icon: '✓', verb: '确认告警' },
-  resolve_alarm: { icon: '✓', verb: '解除告警' },
-  query_data: { icon: '⌕', verb: '查询数据' },
-  aggregate_data: { icon: 'Σ', verb: '聚合数据' },
-  todo_write: { icon: '☑', verb: '更新计划' },
-  ask_user: { icon: '?', verb: '请你决定' },
-  spawn_subagent: { icon: '⧉', verb: '派出子代理' },
+const TOOL_META: Record<string, { icon: IconName; verb: string }> = {
+  get_thing: { icon: 'monitor', verb: '查看设备' },
+  read_device: { icon: 'monitor', verb: '查看设备' },
+  list_devices: { icon: 'list', verb: '列出设备' },
+  search_things: { icon: 'search', verb: '查找设备' },
+  get_skill: { icon: 'book', verb: '读取技能' },
+  alarm_list: { icon: 'warning', verb: '列出告警' },
+  read_properties: { icon: 'barChart', verb: '读取属性' },
+  write_properties: { icon: 'edit', verb: '写入属性' },
+  send_command: { icon: 'zap', verb: '下发命令' },
+  get_device_history: { icon: 'clock', verb: '读取历史' },
+  list_alarms: { icon: 'warning', verb: '列出告警' },
+  acknowledge_alarm: { icon: 'check', verb: '确认告警' },
+  resolve_alarm: { icon: 'check', verb: '解除告警' },
+  query_data: { icon: 'search', verb: '查询数据' },
+  aggregate_data: { icon: 'trendingUp', verb: '聚合数据' },
+  todo_write: { icon: 'check', verb: '更新计划' },
+  ask_user: { icon: 'info', verb: '请你决定' },
+  spawn_subagent: { icon: 'copy', verb: '派出子代理' },
 };
 
 const SUBAGENT_STATUS: Record<string, string> = {
@@ -350,7 +351,7 @@ function renderStructuredResult(result: StructuredToolResult): TemplateResult {
 function renderTool(part: ToolPart): TemplateResult {
   const meta = TOOL_META[part.name];
   const structured = structuredToolResult(part);
-  const icon = meta?.icon ?? '⚙';
+  const iconName = meta?.icon ?? 'gear';
   const failed = part.status === 'failed';
   const stateClass = failed
     ? 'activity__meta--failed'
@@ -374,7 +375,7 @@ function renderTool(part: ToolPart): TemplateResult {
     class="activity activity--tool log-entry ${failed ? 'activity--failed' : ''}"
   >
     <summary class="activity__summary">
-      <span class="activity__icon" aria-hidden="true">${icon}</span>
+      <span class="activity__icon" aria-hidden="true">${icon(iconName)}</span>
       ${
         presentation.images?.length
           ? html`<evidence-image
@@ -447,7 +448,7 @@ function renderSubagent(part: Extract<ContentPart, { kind: 'subagent' }>): Templ
   const status = part.status ?? 'running';
   return html`<details class="activity activity--subagent log-entry">
     <summary class="activity__summary">
-      <span class="activity__icon" aria-hidden="true">⧉</span>
+      <span class="activity__icon" aria-hidden="true">${icon('copy')}</span>
       <span class="activity__label">子代理 · ${part.description || part.id}</span>
       <span class="activity__meta">${SUBAGENT_STATUS[status] ?? status}</span>
     </summary>
@@ -461,7 +462,7 @@ function renderSubagent(part: Extract<ContentPart, { kind: 'subagent' }>): Templ
 function renderSkill(part: Extract<ContentPart, { kind: 'skill' }>): TemplateResult {
   const copy = skillDisplay(part.name, part.title, part.description);
   return activity(html`
-    <span class="activity__icon" aria-hidden="true">◆</span>
+    <span class="activity__icon" aria-hidden="true">${icon('book')}</span>
     <span class="activity__label">技能 ·</span>
     <skill-view
       .name=${part.name}
@@ -474,7 +475,7 @@ function renderSkill(part: Extract<ContentPart, { kind: 'skill' }>): TemplateRes
 
 function renderOrigin(part: Extract<ContentPart, { kind: 'origin' }>): TemplateResult {
   return activity(html`
-    <span class="activity__icon" aria-hidden="true">▸</span>
+    <span class="activity__icon" aria-hidden="true">${icon('zap')}</span>
     <span class="activity__label">${TRIGGER_LABEL[part.source] ?? part.source}</span>
     ${part.sourceId ? html`<span class="activity__meta">${part.sourceId.slice(0, 8)}</span>` : nothing}
   `);
@@ -590,7 +591,11 @@ function renderTodoItems(todos: TodoItem[], className = ''): TemplateResult {
       (todo) => html`
         <li class="timeline-todo timeline-todo--${todo.status}">
           <span class="timeline-todo__mark" aria-hidden="true">
-            ${todo.status === 'completed' ? '✓' : todo.status === 'in_progress' ? '▸' : '·'}
+            ${todo.status === 'completed'
+              ? icon('check')
+              : todo.status === 'in_progress'
+                ? icon('loader')
+                : '·'}
           </span>
           <span class="timeline-todo__text">${todo.content}</span>
         </li>
@@ -654,7 +659,11 @@ function renderTurnFooter(
   const cost = lastTurn?.kind === 'turn' ? lastTurn.usage?.costUsd : undefined;
   return html`<footer class="turn-footer ${waitingForUser ? 'turn-footer--waiting' : ''}">
     <span class="turn-footer__icon" aria-hidden="true"
-      >${running && !waitingForUser ? '◌' : lastTurn?.status === 'completed' && !waitingForUser ? '✓' : '!'}</span
+      >${running && !waitingForUser
+        ? icon('loader')
+        : lastTurn?.status === 'completed' && !waitingForUser
+          ? icon('check')
+          : icon('warning')}</span
     >
     <span class="turn-footer__state">${label}</span>
     <span class="turn-footer__meta"

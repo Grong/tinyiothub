@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { icon, type IconName } from "../icons.js";
 
 export interface Toast {
   id: number;
@@ -139,11 +140,11 @@ export class ToastContainer extends LitElement {
   toasts: Toast[] = [];
 
   private idCounter = 0;
-  private icons: Record<string, string> = {
-    success: "✓",
-    error: "✕",
-    warn: "⚠",
-    info: "ℹ",
+  private icons: Record<Toast["type"], IconName> = {
+    success: "check",
+    error: "close",
+    warn: "warning",
+    info: "info",
   };
 
   /** 每个 toast 的自动消失计时：remaining 剩余毫秒，handle 为 0 表示暂停中。 */
@@ -252,7 +253,7 @@ export class ToastContainer extends LitElement {
           @focusout=${() => this.setHold(`focus-${toast.id}`, false)}
           @click=${() => this.removeToast(toast.id)}
         >
-          <span class="toast-icon" aria-hidden="true">${this.icons[toast.type]}</span>
+          <span class="toast-icon" aria-hidden="true">${icon(this.icons[toast.type])}</span>
           <span>${toast.message}</span>
           ${toast.action ? html`
             <button class="toast-action" @click=${(e: Event) => {

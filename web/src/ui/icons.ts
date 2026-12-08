@@ -3,28 +3,28 @@ import { html, type TemplateResult } from "lit";
 // Lucide-style SVG icons
 // All icons use currentColor for stroke
 
-export const icons = {
+const baseIcons = {
   // Navigation icons
   messageSquare: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
     </svg>
   `,
   barChart: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <line x1="12" x2="12" y1="20" y2="10" />
       <line x1="18" x2="18" y1="20" y2="4" />
       <line x1="6" x2="6" y1="20" y2="16" />
     </svg>
   `,
   link: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
       <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
     </svg>
   `,
   radio: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <circle cx="12" cy="12" r="2" />
       <path
         d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"
@@ -32,7 +32,7 @@ export const icons = {
     </svg>
   `,
   fileText: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
       <polyline points="14 2 14 8 20 8" />
       <line x1="16" x2="8" y1="13" y2="13" />
@@ -41,17 +41,17 @@ export const icons = {
     </svg>
   `,
   zap: html`
-    <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>
   `,
   monitor: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <rect width="20" height="14" x="2" y="3" rx="2" />
       <line x1="8" x2="16" y1="21" y2="21" />
       <line x1="12" x2="12" y1="17" y2="21" />
     </svg>
   `,
   settings: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path
         d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
       />
@@ -59,7 +59,7 @@ export const icons = {
     </svg>
   `,
   bug: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="m8 2 1.88 1.88" />
       <path d="M14.12 3.88 16 2" />
       <path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1" />
@@ -74,7 +74,7 @@ export const icons = {
     </svg>
   `,
   scrollText: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M8 21h12a2 2 0 0 0 2-2v-2H10v2a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v3h4" />
       <path d="M19 17V5a2 2 0 0 0-2-2H4" />
       <path d="M15 8h-5" />
@@ -82,7 +82,7 @@ export const icons = {
     </svg>
   `,
   folder: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path
         d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
       />
@@ -91,41 +91,41 @@ export const icons = {
 
   // UI icons
   menu: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <line x1="4" x2="20" y1="12" y2="12" />
       <line x1="4" x2="20" y1="6" y2="6" />
       <line x1="4" x2="20" y1="18" y2="18" />
     </svg>
   `,
   x: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M18 6 6 18" />
       <path d="m6 6 12 12" />
     </svg>
   `,
   check: html`
-    <svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></svg>
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
   `,
   arrowDown: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 5v14" />
       <path d="m19 12-7 7-7-7" />
     </svg>
   `,
   copy: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
       <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
     </svg>
   `,
   search: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <circle cx="11" cy="11" r="8" />
       <path d="m21 21-4.3-4.3" />
     </svg>
   `,
   brain: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z" />
       <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z" />
       <path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4" />
@@ -138,12 +138,12 @@ export const icons = {
     </svg>
   `,
   book: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
     </svg>
   `,
   loader: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 2v4" />
       <path d="m16.2 7.8 2.9-2.9" />
       <path d="M18 12h4" />
@@ -157,14 +157,14 @@ export const icons = {
 
   // Tool icons
   wrench: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path
         d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"
       />
     </svg>
   `,
   fileCode: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
       <polyline points="14 2 14 8 20 8" />
       <path d="m10 13-2 2 2 2" />
@@ -172,46 +172,46 @@ export const icons = {
     </svg>
   `,
   edit: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
       <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
     </svg>
   `,
   penLine: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 20h9" />
       <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
     </svg>
   `,
   paperclip: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path
         d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"
       />
     </svg>
   `,
   globe: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <circle cx="12" cy="12" r="10" />
       <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
       <path d="M2 12h20" />
     </svg>
   `,
   image: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
       <circle cx="9" cy="9" r="2" />
       <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
     </svg>
   `,
   smartphone: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
       <path d="M12 18h.01" />
     </svg>
   `,
   plug: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 22v-5" />
       <path d="M9 8V2" />
       <path d="M15 8V2" />
@@ -219,10 +219,10 @@ export const icons = {
     </svg>
   `,
   circle: html`
-    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /></svg>
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /></svg>
   `,
   trash2: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M3 6h18" />
       <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
       <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
@@ -231,43 +231,117 @@ export const icons = {
     </svg>
   `,
   tag: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z" />
       <path d="M7 7h.01" />
     </svg>
   `,
   plus: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M5 12h14" />
       <path d="M12 5v14" />
     </svg>
   `,
   trendingUp: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
       <polyline points="16 7 22 7 22 13" />
     </svg>
   `,
   info: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <circle cx="12" cy="12" r="10" />
       <path d="M12 16v-4" />
       <path d="M12 8h.01" />
     </svg>
   `,
   puzzle: html`
-    <svg viewBox="0 0 24 24">
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path
         d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.076.874.54 1.02 1.02a2.5 2.5 0 1 0 3.237-3.237c-.48-.146-.944-.505-1.02-1.02a.98.98 0 0 1 .303-.917l1.526-1.526A2.402 2.402 0 0 1 11.998 2c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.236 3.236c-.464.18-.894.527-.967 1.02Z"
       />
     </svg>
   `,
+
+  // Layout / status icons (Task 4.2)
+  list: html`
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="8" x2="21" y1="6" y2="6" />
+      <line x1="8" x2="21" y1="12" y2="12" />
+      <line x1="8" x2="21" y1="18" y2="18" />
+      <line x1="3" x2="3.01" y1="6" y2="6" />
+      <line x1="3" x2="3.01" y1="12" y2="12" />
+      <line x1="3" x2="3.01" y1="18" y2="18" />
+    </svg>
+  `,
+  grid: html`
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <rect width="7" height="7" x="3" y="3" rx="1" />
+      <rect width="7" height="7" x="14" y="3" rx="1" />
+      <rect width="7" height="7" x="14" y="14" rx="1" />
+      <rect width="7" height="7" x="3" y="14" rx="1" />
+    </svg>
+  `,
+  tree: html`
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 12h-8" />
+      <path d="M21 6H8" />
+      <path d="M21 18h-8" />
+      <path d="M3 6v4c0 1.1.9 2 2 2h3" />
+      <path d="M3 10v6c0 1.1.9 2 2 2h3" />
+    </svg>
+  `,
+  clock: html`
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="10" />
+      <polyline points="12 6 12 12 16 14" />
+    </svg>
+  `,
+  warning: html`
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+      <path d="M12 9v4" />
+      <path d="M12 17h.01" />
+    </svg>
+  `,
+  home: html`
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      <polyline points="9 22 9 12 15 12 15 22" />
+    </svg>
+  `,
+  heart: html`
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+    </svg>
+  `,
+  download: html`
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="7 10 12 15 17 10" />
+      <line x1="12" x2="12" y1="15" y2="3" />
+    </svg>
+  `,
+  upload: html`
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="17 8 12 3 7 8" />
+      <line x1="12" x2="12" y1="3" y2="15" />
+    </svg>
+  `,
+} as const;
+
+export const icons = {
+  ...baseIcons,
+  // 语义别名：齿轮复用 settings，关闭复用 x
+  gear: baseIcons.settings,
+  close: baseIcons.x,
 } as const;
 
 export type IconName = keyof typeof icons;
 
 export function icon(name: IconName): TemplateResult {
-  return icons[name];
+  return (icons as Record<string, TemplateResult>)[name] ?? icons.circle;
 }
 
 export function renderIcon(name: IconName, className = "nav-item__icon"): TemplateResult {
@@ -289,68 +363,48 @@ export function setEmojiIcon(target: HTMLElement | null, icon: string): void {
   target.textContent = icon;
 }
 
+interface IconAsset {
+  slug: string;
+  label: string;
+}
+
+// 按顺序匹配：越具体的厂商 / 模型越靠前（例如 azure-openai 不能命中 OpenAI）。
+const ICON_ASSETS: Array<{ match: string[]; asset: IconAsset }> = [
+  { match: ["gpt-4"], asset: { slug: "gpt-4", label: "OpenAI" } },
+  { match: ["gpt-3"], asset: { slug: "gpt-3", label: "OpenAI" } },
+  { match: ["azure"], asset: { slug: "azure-openai-service", label: "Azure OpenAI" } },
+  { match: ["anthropic", "claude"], asset: { slug: "anthropic", label: "Anthropic" } },
+  { match: ["gemini", "google"], asset: { slug: "gemini", label: "Google" } },
+  { match: ["deepseek"], asset: { slug: "deepseek", label: "DeepSeek" } },
+  { match: ["zhipu", "glm", "chatglm"], asset: { slug: "zhipuai", label: "智谱 AI" } },
+  { match: ["qwen", "tongyi", "alibaba"], asset: { slug: "Tongyi", label: "通义千问" } },
+  { match: ["baidu", "ernie"], asset: { slug: "baidu", label: "百度" } },
+  { match: ["doubao", "bytedance"], asset: { slug: "doubao", label: "豆包" } },
+  { match: ["iflytek", "spark"], asset: { slug: "iflytek-spark", label: "讯飞星火" } },
+  { match: ["baichuan"], asset: { slug: "baichuan", label: "百川智能" } },
+  { match: ["cohere"], asset: { slug: "cohere", label: "Cohere" } },
+  { match: ["huggingface", "hf"], asset: { slug: "huggingface", label: "Hugging Face" } },
+  { match: ["replicate"], asset: { slug: "replicate", label: "Replicate" } },
+  { match: ["jina"], asset: { slug: "jina", label: "Jina" } },
+  { match: ["grok"], asset: { slug: "grok", label: "Grok" } },
+  { match: ["openai", "gpt"], asset: { slug: "openai-small", label: "OpenAI" } },
+];
+
+/** 未知厂商不冒用任何品牌的图标（尤其不能回退到 openai-small）。 */
+function resolveIconAsset(value: string): IconAsset {
+  const name = value.toLowerCase();
+  const route = ICON_ASSETS.find(({ match }) => match.some((key) => name.includes(key)));
+  return route?.asset ?? { slug: "openllm", label: value };
+}
+
 // LLM Provider Icons
 export function llmIcon(modelName: string, size = 24): TemplateResult {
-  const iconName = getIconName(modelName);
-  return html`<img src="/icons/llm/${iconName}.svg" width="${size}" height="${size}" alt="${iconName}" style="display: inline-block; vertical-align: middle;" />`;
+  const asset = resolveIconAsset(modelName);
+  return html`<img src="/icons/llm/${asset.slug}.svg" width="${size}" height="${size}" alt="${asset.label}" style="display: inline-block; vertical-align: middle;" />`;
 }
 
 // Provider Icon (for channels page)
 export function providerIcon(provider: string, size = 20): TemplateResult {
-  const iconName = getProviderIconName(provider);
-  return html`<img src="/icons/llm/${iconName}.svg" width="${size}" height="${size}" alt="${provider}" style="display: inline-block; vertical-align: middle; margin-right: 6px;" />`;
-}
-
-function getProviderIconName(provider: string): string {
-  const name = provider.toLowerCase();
-
-  if (name === "openai") return "openai-small";
-  if (name === "anthropic") return "anthropic";
-  if (name === "google" || name === "gemini") return "gemini";
-  if (name === "deepseek") return "deepseek";
-  if (name === "zhipu" || name === "glm") return "zhipuai";
-  if (name === "alibaba" || name === "qwen") return "Tongyi";
-  if (name === "baidu" || name === "ernie") return "baidu";
-  if (name === "doubao" || name === "bytedance") return "doubao";
-  if (name === "azure") return "azure-openai-service";
-  if (name === "cohere") return "cohere";
-  if (name === "huggingface") return "huggingface";
-
-  return "openai-small"; // fallback
-}
-
-function getIconName(modelName: string): string {
-  const name = modelName.toLowerCase();
-
-  // OpenAI models
-  if (name.includes("gpt-4")) return "gpt-4";
-  if (name.includes("gpt-3")) return "gpt-3";
-  if (name.includes("gpt") || name.includes("openai")) return "openai-small";
-
-  // Anthropic models
-  if (name.includes("claude") || name.includes("anthropic")) return "anthropic";
-
-  // Google models
-  if (name.includes("gemini") || name.includes("google")) return "gemini";
-
-  // DeepSeek models
-  if (name.includes("deepseek")) return "deepseek";
-
-  // Chinese LLM providers
-  if (name.includes("zhipu") || name.includes("glm")) return "zhipuai";
-  if (name.includes("qwen") || name.includes("tongyi")) return "Tongyi";
-  if (name.includes("baichuan")) return "baichuan";
-  if (name.includes("chatglm")) return "chatglm";
-  if (name.includes("spark") || name.includes("iflytek")) return "iflytek-spark";
-
-  // Other providers
-  if (name.includes("cohere")) return "cohere";
-  if (name.includes("huggingface") || name.includes("hf")) return "huggingface";
-  if (name.includes("replicate")) return "replicate";
-  if (name.includes("azure")) return "azure-openai-service";
-  if (name.includes("jina")) return "jina";
-  if (name.includes("grok")) return "grok";
-
-  // Default fallback
-  return "openai-small";
+  const asset = resolveIconAsset(provider);
+  return html`<img src="/icons/llm/${asset.slug}.svg" width="${size}" height="${size}" alt="${asset.label}" style="display: inline-block; vertical-align: middle; margin-right: 6px;" />`;
 }

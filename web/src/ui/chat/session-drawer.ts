@@ -6,6 +6,7 @@ import {
   renameChatSession,
   type SessionSummary,
 } from '../../api/assistant.js';
+import { icon } from '../icons.js';
 
 const GROUPS: Array<{ kind: string; title: string; hint: string }> = [
   { kind: 'chat', title: '对话', hint: '你和大脑的往来' },
@@ -382,7 +383,9 @@ export class SessionDrawer extends LitElement {
       <aside class="panel" role="dialog" aria-modal="true" aria-label="会话">
         <div class="head">
           <span class="title">会话</span>
-          <button class="close" aria-label="关闭会话列表" @click=${() => this.close()}>✕</button>
+          <button class="close" aria-label="关闭会话列表" @click=${() => this.close()}>
+            <span aria-hidden="true">${icon('close')}</span>
+          </button>
         </div>
         <button
           class="new"
@@ -391,7 +394,7 @@ export class SessionDrawer extends LitElement {
             this.close();
           }}
         >
-          <span>新会话</span><span aria-hidden="true">＋</span>
+          <span>新会话</span><span aria-hidden="true">${icon('plus')}</span>
         </button>
         ${this.error ? html`<div class="empty error">${this.error}</div>` : nothing}
         <div class="list">
