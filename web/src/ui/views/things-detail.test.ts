@@ -11,7 +11,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "lit";
-import { renderDetailProperties } from "./things-detail.js";
+import { renderDetailEvents, renderDetailProperties } from "./things-detail.js";
+import { formatDateTime } from "../shared/format.js";
 import type { DevicesView } from "./things.js";
 import type { ThingProfile, ThingProperty } from "../../types/index.js";
 import { thingApi } from "../../api/things.js";
@@ -366,3 +367,74 @@ describe("历史曲线模态框（Task 3.2）", () => {
     expect(document.activeElement).toBe(trigger);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Task 4.4：属性表语义 + 级别/时间统一
+// ---------------------------------------------------------------------------
+
+describe("物详情属性表语义（Task 4.4）", () => {
+  it("每个 th 都有 scope=\"col\"，表格有 caption.sr-only", () => {
+    const el = mount(hostStub(profile([prop({ displayName: "功率" })])));
+
+    const table = el.querySelector("table")!;
+    expect(table).toBeTruthy();
+    const caption = table.querySelector("caption");
+    expect(caption?.classList.contains("sr-only")).toBe(true);
+    expect(caption?.textContent?.trim()).toBeTruthy();
+
+    const headers = [...table.querySelectorAll("th")];
+    expect(headers.length).toBeGreaterThan(0);
+    for (const th of headers) expect(th.getAttribute("scope")).toBe("col");
+  });
+
+  it("等待数据状态点 aria-hidden=\"true\"，旁边有文字", () => {
+    const el = mount(hostStub(profile([
+      prop({
+        source: "derived",
+        expression: "{a.x}",
+        refs: "[]",
+        derivedStatus: { stale: true, staleReason: null, lastEvalAt: null },
+      }),
+    ])));
+
+    const dot = el.querySelector(".prop-stale .status-dot")!;
+    expect(dot.getAttribute("aria-hidden")).toBe("true");
+    expect(el.querySelector(".prop-stale")?.textContent).toContain("等待数据");
+  });
+
+  it("时间列走 formatDateTime（不出现 ISO 的 T）", () => {
+    const el = mount(hostStub(profile([prop({ updatedAt: "2026-10-19T10:00:00" })])));
+
+    const cells = [...el.querySelectorAll("tbody td.prop-type")];
+    const timeCell = cells[cells.length - 1]!;
+    expect(timeCell.textContent).not.toContain("T");
+    expect(timeCell.textContent?.trim()).toBe(formatDateTime("2026-10-19T10:00:00"));
+  });
+
+  it("事件级别统一走共享 levelLabel（error → 严重）", () => {
+    const p = profile([prop()]);
+    p.recentEvents = [
+      {
+        id: "e1",
+        thingId: "t1",
+        eventType: "alarm",
+        level: "error",
+        title: "压力越限",
+        message: "出口压力超过上限",
+        createdAt: "2026-10-19T10:00:00",
+        status: "active",
+      },
+    ] as unknown as ThingProfile["recentEvents"];
+    const el = mountEvents(hostStub(p));
+
+    expect(el.querySelector(".event-badge")?.textContent?.trim()).toBe("严重");
+  });
+});
+
+function mountEvents(host: DevicesView): HTMLElement {
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  mounted.push(el);
+  render(renderDetailEvents(host), el);
+  return el;
+}

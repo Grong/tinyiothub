@@ -10,7 +10,7 @@ import type { ThingProperty, ThingEvent, Tag } from "../../types/index.js";
 import type { DevicesView } from "./things.js";
 import { openDerivedEditorBind, openDerivedEditorCreate, openDerivedEditorEdit, renderDerivedEditor } from "./derived-editor.js";
 import { attachModalShell } from "../shared/modal-shell.js";
-import { formatDateTime } from "../shared/format.js";
+import { formatDateTime, levelLabel } from "../shared/format.js";
 
 export function renderHistoryDialog(host: DevicesView) {
     if (!host.showHistoryDialog) return nothing;
@@ -195,7 +195,7 @@ export function renderDeviceDetail(host: DevicesView) {
             </button>
             <h2 class="detail-header__title">${d.displayName || d.name}</h2>
             <span class="status-badge status-badge--subtle">
-              <span class="status-dot status-dot--sm" style="background: ${host.statusColor(d.status)};"></span>
+              <span class="status-dot status-dot--sm" aria-hidden="true" style="background: ${host.statusColor(d.status)};"></span>
               <span class="status-badge__label">${host.statusLabel(d.status)}</span>
             </span>
             ${d.category ? html`
@@ -332,11 +332,11 @@ export function renderDerivedStatusCard(properties: ThingProperty[]) {
         <div style="display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap;">
           <span style="font-weight: 600;">派生计算</span>
           <span style="display: inline-flex; align-items: center; gap: 6px; color: var(--muted);">
-            <span class="status-dot status-dot--sm" style="background: var(--accent);"></span>${derived.length} 个属性
+            <span class="status-dot status-dot--sm" aria-hidden="true" style="background: var(--accent);"></span>${derived.length} 个属性
           </span>
           ${staleOnes.length > 0 ? html`
             <span style="display: inline-flex; align-items: center; gap: 6px; color: var(--muted);">
-              <span class="status-dot status-dot--sm status-dot--stale"></span>${staleOnes.length} 个等待数据
+              <span class="status-dot status-dot--sm status-dot--stale" aria-hidden="true"></span>${staleOnes.length} 个等待数据
             </span>
           ` : nothing}
           <span style="color: var(--muted);">最近计算 ${lastEval ? lastEval.slice(11, 19) : "—"}</span>
@@ -435,15 +435,18 @@ export function renderDetailProperties(host: DevicesView) {
       ${renderDerivedStatusCard(profile.properties ?? [])}
       <div class="card prop-table-wrap">
         <table class="data-table--compact">
+          <caption class="sr-only">
+            属性列表
+          </caption>
           <thead>
             <tr>
-              <th colspan=${showNameColumn ? 1 : 2}>属性</th>
-              ${showNameColumn ? html`<th>名称</th>` : nothing}
-              <th>当前值</th>
-              <th></th>
-              <th>类型</th>
-              <th class="cell-actions">读写</th>
-              <th>更新时间</th>
+              <th scope="col" colspan=${showNameColumn ? 1 : 2}>属性</th>
+              ${showNameColumn ? html`<th scope="col">名称</th>` : nothing}
+              <th scope="col">当前值</th>
+              <th scope="col"><span class="sr-only">操作</span></th>
+              <th scope="col">类型</th>
+              <th scope="col" class="cell-actions">读写</th>
+              <th scope="col">更新时间</th>
             </tr>
           </thead>
           <tbody>
@@ -455,15 +458,15 @@ export function renderDetailProperties(host: DevicesView) {
               return html`
               <tr>
                 ${showNameColumn && p.displayName ? html`
-                  <td>${p.name}</td>
-                  <td>${p.displayName}</td>
-                ` : html`<td colspan=${showNameColumn ? 2 : 1}>${p.name}</td>`}
+                  <td title=${p.name}>${p.name}</td>
+                  <td title=${p.displayName}>${p.displayName}</td>
+                ` : html`<td colspan=${showNameColumn ? 2 : 1} title=${p.name}>${p.name}</td>`}
                 <td>
-                  <span class="prop-value">${p.currentValue ?? p.value ?? "-"}</span>
+                  <span class="prop-value" title=${String(p.currentValue ?? p.value ?? "-")}>${p.currentValue ?? p.value ?? "-"}</span>
                   ${p.unit ? html`<span class="prop-unit">${p.unit}</span>` : nothing}
                   ${stale ? html`
                     <span class="prop-stale">
-                      <span class="status-dot status-dot--stale"></span>
+                      <span class="status-dot status-dot--stale" aria-hidden="true"></span>
                       <span class="prop-stale__label">等待数据</span>
                       ${staleReason ? html`<span class="prop-stale__reason">${staleReason}</span>` : nothing}
                     </span>
@@ -575,16 +578,6 @@ export function renderDetailEvents(host: DevicesView) {
         case 'error': return 'event-badge--error';
         case 'critical': return 'event-badge--critical';
         default: return 'event-badge--info';
-      }
-    };
-
-    const levelLabel = (level: string) => {
-      switch (level) {
-        case 'info': return '信息';
-        case 'warning': return '警告';
-        case 'error': return '错误';
-        case 'critical': return '严重';
-        default: return level;
       }
     };
 

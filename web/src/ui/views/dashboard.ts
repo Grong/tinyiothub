@@ -1,6 +1,7 @@
 import { LitElement, html } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { ApiClient } from "../../api/client.js";
+import { formatNumber, formatRelative, levelLabel } from "../shared/format.js";
 import type {
   DashboardStats,
   ThingStatusDistribution,
@@ -73,11 +74,6 @@ export class DashboardView extends LitElement {
     return `${h}小时`;
   }
 
-  formatNumber(n: number | undefined): string {
-    if (n == null) return "0";
-    return n.toLocaleString();
-  }
-
   render() {
     if (this.loading) {
       return html`
@@ -129,19 +125,19 @@ export class DashboardView extends LitElement {
       <div class="stats-grid">
         <div class="card stat-card">
           <div class="stat-card__label">物总数</div>
-          <div class="stat-card__value">${this.formatNumber(s?.totalThings)}</div>
-          <div class="stat-card__meta" style="color: var(--success);">${this.formatNumber(s?.onlineThings)} 在线</div>
+          <div class="stat-card__value">${formatNumber(s?.totalThings)}</div>
+          <div class="stat-card__meta" style="color: var(--success);">${formatNumber(s?.onlineThings)} 在线</div>
         </div>
         <div class="card stat-card">
           <div class="stat-card__label">活跃告警</div>
           <div class="stat-card__value" style="color: ${(s?.activeAlarms ?? 0) > 0 ? 'var(--danger)' : 'inherit'};">
-            ${this.formatNumber(s?.activeAlarms)}
+            ${formatNumber(s?.activeAlarms)}
           </div>
           <div class="stat-card__meta">需要处理</div>
         </div>
         <div class="card stat-card">
           <div class="stat-card__label">今日消息</div>
-          <div class="stat-card__value">${this.formatNumber(s?.todayMessages)}</div>
+          <div class="stat-card__value">${formatNumber(s?.todayMessages)}</div>
           <div class="stat-card__meta">
             ${s?.monthlyGrowth?.messages != null ? `月增长 ${s.monthlyGrowth.messages}%` : ""}
           </div>
@@ -204,7 +200,7 @@ export class DashboardView extends LitElement {
             ${this.renderMetricBar("磁盘", m.disk)}
           </div>
           <div style="margin-top: 16px; font-size: var(--text-sm); color: var(--muted);">
-            网络: ↓ ${this.formatNumber(m.network?.inbound)} / ↑ ${this.formatNumber(m.network?.outbound)} bytes
+            网络: ↓ ${formatNumber(m.network?.inbound)} / ↑ ${formatNumber(m.network?.outbound)} bytes
           </div>
         ` : html`<div style="color: var(--muted); text-align: center; padding: 20px;">暂无系统资源数据</div>`}
       </div>
@@ -243,13 +239,14 @@ export class DashboardView extends LitElement {
           : html`
             <div style="display: flex; flex-direction: column; gap: 8px;">
               ${this.recentAlarms.slice(0, 5).map(a => html`
-                <div style="display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px; background: var(--bg-subtle);">
-                  <span class="${this.dotClassForLevel(a.level)}"></span>
+                <div class="recent-alarm-row" style="display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px; background: var(--bg-subtle);">
+                  <span class="${this.dotClassForLevel(a.level)}" aria-hidden="true"></span>
                   <div style="flex: 1; min-width: 0;">
                     <div style="font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${a.message}</div>
                     <div style="font-size: var(--text-xs); color: var(--muted);">${a.deviceName}</div>
                   </div>
-                  <span style="font-size: var(--text-xs); color: var(--muted); flex-shrink: 0;">${a.createdAt?.slice(0, 16)}</span>
+                  <span class="recent-alarm-level" style="font-size: var(--text-xs); color: var(--muted); flex-shrink: 0;">${levelLabel(a.level)}</span>
+                  <span class="recent-alarm-time" style="font-size: var(--text-xs); color: var(--muted); flex-shrink: 0;">${formatRelative(a.createdAt)}</span>
                 </div>
               `)}
             </div>
@@ -281,7 +278,7 @@ export class DashboardView extends LitElement {
                   class="device-list-item"
                   @click=${(e: Event) => { e.preventDefault(); window.history.pushState({}, "", `/things/${d.id}`); window.dispatchEvent(new PopStateEvent("popstate")); }}
                 >
-                  <span class="${this.dotClassForStatus(d.status)}" style="flex-shrink: 0;"></span>
+                  <span class="${this.dotClassForStatus(d.status)}" style="flex-shrink: 0;" aria-hidden="true"></span>
                   <div style="flex: 1;">
                     <div style="font-size: var(--text-sm);">${d.name}</div>
                     <div style="font-size: var(--text-xs); color: var(--muted);">${d.category}</div>

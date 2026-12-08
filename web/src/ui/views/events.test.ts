@@ -86,3 +86,27 @@ describe('events 级别与时间列（Task 3.1）', () => {
     expect(timeCell.textContent?.trim()).toBe(formatDateTime('2026-12-08T04:06:23Z'));
   });
 });
+
+describe('events 表格语义（Task 4.4）', () => {
+  it('每个 th 都有 scope="col"，表格有 caption.sr-only', async () => {
+    const el = await createView();
+
+    const table = el.querySelector('table')!;
+    expect(table).toBeTruthy();
+    const caption = table.querySelector('caption');
+    expect(caption?.classList.contains('sr-only')).toBe(true);
+    expect(caption?.textContent?.trim()).toBeTruthy();
+
+    const headers = [...table.querySelectorAll('th')];
+    expect(headers.length).toBeGreaterThan(0);
+    for (const th of headers) expect(th.getAttribute('scope')).toBe('col');
+  });
+
+  it('级别状态点 aria-hidden="true"，旁边有可见文字', async () => {
+    const el = await createView();
+
+    const dot = el.querySelector('tbody .status-dot')!;
+    expect(dot.getAttribute('aria-hidden')).toBe('true');
+    expect(dot.parentElement?.textContent?.trim()).toBe('警告');
+  });
+});

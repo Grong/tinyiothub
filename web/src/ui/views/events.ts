@@ -185,6 +185,7 @@ export class EventsView extends LitElement {
                     <span class="status-badge">
                       <span
                         class="status-dot"
+                        aria-hidden="true"
                         style="background: ${this.levelColor(ev.level)};"
                       ></span>
                       <span class="status-badge__label">${levelLabel(ev.level)}</span>
