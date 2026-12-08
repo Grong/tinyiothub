@@ -205,6 +205,8 @@ export class TinyIoTHubApp extends LitElement {
   @state() routeAnnouncement = '';
   /** Canonical `#/assistant` hash state (session key + timeline focus). */
   @state() assistantRoute: AssistantHashState | null = null;
+  /** `/things/:id` 的物 id；null = 物列表（驱动 `<view-things>` 的 URL 状态） */
+  @state() private thingsRouteId: string | null = null;
 
   private loadSeq = 0;
   private themeMediaQuery: MediaQueryList | null = null;
@@ -431,6 +433,9 @@ export class TinyIoTHubApp extends LitElement {
         this.navigate('login');
         return;
       }
+      this.thingsRouteId = path.startsWith('things/')
+        ? decodeURIComponent(path.slice('things/'.length).split('/')[0] || '') || null
+        : null;
       this.currentRoute = path;
       this.syncSeo();
       this._ensureViewLoaded('things');
@@ -797,7 +802,8 @@ export class TinyIoTHubApp extends LitElement {
 
     // All lazy views use the same tag pattern
     if (base === 'dashboard') return html`<view-dashboard></view-dashboard>`;
-    if (base === 'things') return html`<view-things></view-things>`;
+    if (base === 'things')
+      return html`<view-things .routeThingId=${this.thingsRouteId}></view-things>`;
     if (base === 'alarms') return html`<view-alarms></view-alarms>`;
     if (base === 'tickets') return html`<view-tickets></view-tickets>`;
     if (base === 'events') return html`<view-events></view-events>`;
