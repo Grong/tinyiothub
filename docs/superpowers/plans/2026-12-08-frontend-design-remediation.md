@@ -1182,3 +1182,14 @@ Expected: PASS。
 20. `fix(web): add table semantics and unified labels` — Task 4.4
 21. `feat(web): wire i18n basics and language switch` — Task 4.5
 22. `chore(web): drop unused stylesheet and sync design docs` — Task 4.6
+
+---
+
+## 终审结果与延期项（2026-12-08）
+
+三轮终审（样式层 / Agent 界面 / 业务视图）共发现 5 个 Critical、26 个 Important。Critical 已全部修复，Important 修复 22 项，其余为显式延期：
+
+- 已修：`--border-input` 被 `!important` 覆盖、`tickets.css` 全局 `.timeline` 泄漏、按钮 hover 无反馈、danger 二次确认生产不可达（按 `pending.tool` 映射 + 三处宿主传 `data-danger`）、404 文案谎报、失效审批卡瞬移、A2UI 用确认后仍注入聊天（改为拒绝 + 系统提示）、`device.write` 摘要仍说「执行成功」、Shadow DOM 内 44px 失效、`set_device` 审批看不到属性/值、cron 确认框被 `inert` 挡死、`?view=tree` 永久 loading、物详情错误无法清除、活跃告警计数被 20 截断、modal-shell 把 toast 一起 inert、级别标签三套并存、`--muted-strong` 层级反转、输入框边框不渲染、窄屏导航单侧遮罩、100vh 兜底只覆盖 `height`、文档令牌漂移。
+- 延期（需用户告警认领 WIP 先合入）：`alarms.ts` 的列表状态模型、`.state-error` + 重试、两个弹层的 `attachModalShell`、`th scope` / `caption`、`formatDateTime`。删除的 `alarms.test.ts` 需在下一轮恢复。
+- 延期（需后端配合）：`approval/requested` 补 `viewKey` / `danger`；`tool/result` 补回读字段；会话 projection 补 pending 字段（当前待审批 dock 依赖 20 轮事件窗口）。
+- 已书面接受：HUD / 时间线的 `en` 状态文案已就绪但默认仍用 `zh-CN`；~2778 处中文硬编码未迁移；`agents.css` / `core.css` 死类未清；`--accent-glow-color` 会被 `pulse-glow` 关键帧覆盖（保留发光但颜色走 accent）。
