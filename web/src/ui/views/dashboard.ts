@@ -203,7 +203,7 @@ export class DashboardView extends LitElement {
             ${this.renderMetricBar("内存", m.memory)}
             ${this.renderMetricBar("磁盘", m.disk)}
           </div>
-          <div style="margin-top: 16px; font-size: 13px; color: var(--muted);">
+          <div style="margin-top: 16px; font-size: var(--text-sm); color: var(--muted);">
             网络: ↓ ${this.formatNumber(m.network?.inbound)} / ↑ ${this.formatNumber(m.network?.outbound)} bytes
           </div>
         ` : html`<div style="color: var(--muted); text-align: center; padding: 20px;">暂无系统资源数据</div>`}
@@ -246,10 +246,10 @@ export class DashboardView extends LitElement {
                 <div style="display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px; background: var(--bg-subtle);">
                   <span class="${this.dotClassForLevel(a.level)}"></span>
                   <div style="flex: 1; min-width: 0;">
-                    <div style="font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${a.message}</div>
-                    <div style="font-size: 12px; color: var(--muted);">${a.deviceName}</div>
+                    <div style="font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${a.message}</div>
+                    <div style="font-size: var(--text-xs); color: var(--muted);">${a.deviceName}</div>
                   </div>
-                  <span style="font-size: 12px; color: var(--muted); flex-shrink: 0;">${a.createdAt?.slice(0, 16)}</span>
+                  <span style="font-size: var(--text-xs); color: var(--muted); flex-shrink: 0;">${a.createdAt?.slice(0, 16)}</span>
                 </div>
               `)}
             </div>
@@ -272,7 +272,7 @@ export class DashboardView extends LitElement {
                 </svg>
               </div>
               <div class="empty-center__text">还没有物</div>
-              <a href="/things" @click=${(e: Event) => { e.preventDefault(); window.history.pushState({}, "", "/things"); window.dispatchEvent(new PopStateEvent("popstate")); }} style="font-size: 13px; color: var(--accent); text-decoration: none; margin-top: 4px; display: inline-block;">去添加 →</a>
+              <a href="/things" @click=${(e: Event) => { e.preventDefault(); window.history.pushState({}, "", "/things"); window.dispatchEvent(new PopStateEvent("popstate")); }} style="font-size: var(--text-sm); color: var(--accent); text-decoration: none; margin-top: 4px; display: inline-block;">去添加 →</a>
             </div>`
           : html`
             <div style="display: flex; flex-direction: column; gap: 8px;">
@@ -283,10 +283,10 @@ export class DashboardView extends LitElement {
                 >
                   <span class="${this.dotClassForStatus(d.status)}" style="flex-shrink: 0;"></span>
                   <div style="flex: 1;">
-                    <div style="font-size: 13px;">${d.name}</div>
-                    <div style="font-size: 12px; color: var(--muted);">${d.category}</div>
+                    <div style="font-size: var(--text-sm);">${d.name}</div>
+                    <div style="font-size: var(--text-xs); color: var(--muted);">${d.category}</div>
                   </div>
-                  <span style="font-size: 12px; color: var(--muted);">${d.status === 'online' ? '在线' : d.status === 'offline' ? '离线' : d.status === 'error' ? '故障' : '维护'}</span>
+                  <span style="font-size: var(--text-xs); color: var(--muted);">${d.status === 'online' ? '在线' : d.status === 'offline' ? '离线' : d.status === 'error' ? '故障' : '维护'}</span>
                 </a>
               `)}
             </div>

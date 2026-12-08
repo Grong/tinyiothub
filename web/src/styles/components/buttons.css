@@ -84,9 +84,9 @@
   background: var(--bg-muted);
   padding: 9px var(--space-4);
   border-radius: var(--radius-md);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--tracking-tight);
   cursor: pointer;
   transition:
     background var(--duration-fast) var(--ease-out),
@@ -129,7 +129,7 @@
 
 .btn--sm {
   padding: 6px var(--space-2);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .btn--lg {
@@ -204,7 +204,7 @@
   margin-left: 6px;
   padding: 2px 5px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 500;
   line-height: 1;
   border-radius: var(--radius-sm);

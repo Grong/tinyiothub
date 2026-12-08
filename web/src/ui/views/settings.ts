@@ -236,8 +236,8 @@ export class SettingsView extends LitElement {
             }
           </div>
           <div>
-            <div style="font-weight: 600; font-size: 16px;">${p?.displayName || "-"}</div>
-            <div style="font-size: 13px; color: var(--muted);">${!p?.isDisabled ? "管理员" : "用户"}</div>
+            <div style="font-weight: 600; font-size: var(--text-xl);">${p?.displayName || "-"}</div>
+            <div style="font-size: var(--text-sm); color: var(--muted);">${!p?.isDisabled ? "管理员" : "用户"}</div>
           </div>
         </div>
 

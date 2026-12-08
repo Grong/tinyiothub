@@ -35,7 +35,7 @@ export class ToastContainer extends LitElement {
       gap: 12px;
       max-width: 380px;
       pointer-events: auto;
-      font-size: 14px;
+      font-size: var(--text-base);
       line-height: 1.5;
       color: var(--text);
     }
@@ -46,7 +46,7 @@ export class ToastContainer extends LitElement {
     .toast.info    { border-left: 4px solid var(--info, #3b82f6); }
 
     .toast-icon {
-      font-size: 18px;
+      font-size: var(--text-xl);
       flex-shrink: 0;
     }
 
@@ -62,7 +62,7 @@ export class ToastContainer extends LitElement {
       cursor: pointer;
       padding: 4px 12px;
       border-radius: 6px;
-      font-size: 13px;
+      font-size: var(--text-sm);
       font-weight: 600;
       white-space: nowrap;
       transition: background 0.15s;
@@ -79,7 +79,7 @@ export class ToastContainer extends LitElement {
       cursor: pointer;
       padding: 4px;
       margin-left: auto;
-      font-size: 18px;
+      font-size: var(--text-xl);
       line-height: 1;
       transition: color 0.15s;
     }

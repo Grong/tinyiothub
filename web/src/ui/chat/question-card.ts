@@ -31,7 +31,7 @@ export class QuestionCard extends LitElement {
       color: var(--accent-text);
       font-family: var(--mono);
       font-size: var(--text-2xs);
-      letter-spacing: 0.14em;
+      letter-spacing: var(--tracking-wide);
       text-transform: uppercase;
     }
     .head::before {
@@ -48,12 +48,12 @@ export class QuestionCard extends LitElement {
       color: var(--muted);
       font-family: var(--mono);
       font-size: var(--text-2xs);
-      letter-spacing: 0.04em;
+      letter-spacing: var(--tracking-label);
     }
     .question__title {
       margin-bottom: 7px;
       color: var(--text);
-      font-size: 13px;
+      font-size: var(--text-sm);
       line-height: 1.55;
     }
     .options {
@@ -69,7 +69,7 @@ export class QuestionCard extends LitElement {
       background: transparent;
       color: var(--text);
       cursor: pointer;
-      font-size: 12px;
+      font-size: var(--text-xs);
       line-height: 1.5;
       text-align: left;
     }

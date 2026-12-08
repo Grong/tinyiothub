@@ -48,7 +48,7 @@ export class GatewayPairingDialog extends LitElement {
     }
 
     .modal-header h3 {
-      font-size: 16px;
+      font-size: var(--text-xl);
       font-weight: 600;
       color: var(--text);
       margin: 0;
@@ -61,7 +61,7 @@ export class GatewayPairingDialog extends LitElement {
       border: none;
       background: none;
       color: var(--muted);
-      font-size: 18px;
+      font-size: var(--text-xl);
       cursor: pointer;
       display: flex;
       align-items: center;
@@ -78,7 +78,7 @@ export class GatewayPairingDialog extends LitElement {
     }
 
     .modal-desc {
-      font-size: 14px;
+      font-size: var(--text-base);
       color: var(--muted);
       margin: 0 0 var(--space-5);
       line-height: 1.5;
@@ -95,10 +95,10 @@ export class GatewayPairingDialog extends LitElement {
       width: 100%;
       height: 56px;
       text-align: center;
-      font-size: 24px;
+      font-size: var(--text-2xl);
       font-family: var(--mono);
       font-weight: 600;
-      letter-spacing: 8px;
+      letter-spacing: var(--tracking-code);
       background: var(--card);
       border: 2px solid var(--border);
       border-radius: var(--radius-md);
@@ -119,7 +119,7 @@ export class GatewayPairingDialog extends LitElement {
     }
 
     .form-error {
-      font-size: 12px;
+      font-size: var(--text-xs);
       color: var(--danger);
       margin-bottom: var(--space-4);
     }
@@ -133,7 +133,7 @@ export class GatewayPairingDialog extends LitElement {
       background: var(--ok-subtle);
       border: 1px solid var(--ok-muted);
       border-radius: var(--radius-md);
-      font-size: 14px;
+      font-size: var(--text-base);
       color: var(--ok);
     }
 
@@ -143,7 +143,7 @@ export class GatewayPairingDialog extends LitElement {
     }
 
     .success-box .device-meta {
-      font-size: 12px;
+      font-size: var(--text-xs);
       color: var(--muted);
     }
 
@@ -179,9 +179,9 @@ export class GatewayPairingDialog extends LitElement {
       background: var(--bg-muted);
       padding: 9px var(--space-4);
       border-radius: var(--radius-md);
-      font-size: 13px;
+      font-size: var(--text-sm);
       font-weight: 500;
-      letter-spacing: -0.01em;
+      letter-spacing: var(--tracking-tight);
       cursor: pointer;
       transition:
         background var(--duration-fast) var(--ease-out),

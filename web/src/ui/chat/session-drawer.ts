@@ -64,9 +64,9 @@ export class SessionDrawer extends LitElement {
     .title {
       flex: 1;
       font-family: var(--font-display);
-      font-size: 17px;
+      font-size: var(--text-xl);
       font-weight: 600;
-      letter-spacing: 0.01em;
+      letter-spacing: var(--tracking-label);
     }
     .close {
       display: grid;
@@ -96,8 +96,8 @@ export class SessionDrawer extends LitElement {
       background: var(--bg-elevated);
       color: var(--text);
       font-family: var(--mono);
-      font-size: 10.5px;
-      letter-spacing: 0.06em;
+      font-size: var(--text-2xs);
+      letter-spacing: var(--tracking-label);
       cursor: pointer;
       transition: border-color 120ms ease;
     }
@@ -106,7 +106,7 @@ export class SessionDrawer extends LitElement {
     }
     .new span:last-child {
       color: var(--asst-signal, #d9a441);
-      font-size: 14px;
+      font-size: var(--text-base);
     }
     .list {
       flex: 1;
@@ -129,13 +129,13 @@ export class SessionDrawer extends LitElement {
     .group__title {
       color: var(--asst-muted, #7c838a);
       font-family: var(--asst-mono, monospace);
-      font-size: 9.5px;
-      letter-spacing: 0.16em;
+      font-size: var(--text-2xs);
+      letter-spacing: var(--tracking-wide);
       text-transform: uppercase;
     }
     .group__hint {
       color: var(--asst-muted, #7c838a);
-      font-size: 9.5px;
+      font-size: var(--text-2xs);
       opacity: 0.75;
     }
     .drawer-row {
@@ -163,7 +163,7 @@ export class SessionDrawer extends LitElement {
       color: var(--asst-ink-dim, #a8ada9);
       text-align: left;
       cursor: pointer;
-      font-size: 12.5px;
+      font-size: var(--text-xs);
       line-height: 1.35;
     }
     .drawer-row--current .drawer-item {
@@ -180,8 +180,8 @@ export class SessionDrawer extends LitElement {
       margin-top: 3px;
       color: var(--asst-muted, #7c838a);
       font-family: var(--asst-mono, monospace);
-      font-size: 9.5px;
-      letter-spacing: 0.02em;
+      font-size: var(--text-2xs);
+      letter-spacing: var(--tracking-label);
     }
     .drawer-item__state {
       margin-left: 6px;
@@ -220,8 +220,8 @@ export class SessionDrawer extends LitElement {
       background: transparent;
       color: var(--asst-muted, #7c838a);
       font-family: var(--asst-mono, monospace);
-      font-size: 9px;
-      letter-spacing: 0.04em;
+      font-size: var(--text-2xs);
+      letter-spacing: var(--tracking-label);
       cursor: pointer;
       padding: 3px;
     }
@@ -231,7 +231,7 @@ export class SessionDrawer extends LitElement {
     .empty {
       padding: 4px 2px;
       color: var(--asst-muted, #7c838a);
-      font-size: 12px;
+      font-size: var(--text-xs);
       line-height: 1.6;
     }
     .error {

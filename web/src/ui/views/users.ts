@@ -222,12 +222,12 @@ export class UsersView extends LitElement {
         <table style="width: 100%; border-collapse: collapse;">
           <thead>
             <tr style="border-bottom: 1px solid var(--border);">
-              <th style="padding: 12px 16px; text-align: left; font-size: 13px; color: var(--muted); font-weight: 500;">用户</th>
-              <th style="padding: 12px 16px; text-align: left; font-size: 13px; color: var(--muted); font-weight: 500;">邮箱</th>
-              <th style="padding: 12px 16px; text-align: left; font-size: 13px; color: var(--muted); font-weight: 500;">手机</th>
-              <th style="padding: 12px 16px; text-align: left; font-size: 13px; color: var(--muted); font-weight: 500;">状态</th>
-              <th style="padding: 12px 16px; text-align: left; font-size: 13px; color: var(--muted); font-weight: 500;">最后登录</th>
-              <th style="padding: 12px 16px; text-align: right; font-size: 13px; color: var(--muted); font-weight: 500;">操作</th>
+              <th style="padding: 12px 16px; text-align: left; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">用户</th>
+              <th style="padding: 12px 16px; text-align: left; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">邮箱</th>
+              <th style="padding: 12px 16px; text-align: left; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">手机</th>
+              <th style="padding: 12px 16px; text-align: left; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">状态</th>
+              <th style="padding: 12px 16px; text-align: left; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">最后登录</th>
+              <th style="padding: 12px 16px; text-align: right; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -237,31 +237,31 @@ export class UsersView extends LitElement {
                 <tr style="border-bottom: 1px solid var(--border);">
                   <td style="padding: 12px 16px;">
                     <div style="display: flex; align-items: center; gap: 10px;">
-                      <span style="width: 32px; height: 32px; border-radius: 50%; background: var(--accent-subtle, var(--primary)); color: var(--accent, #fff); display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600;">
+                      <span style="width: 32px; height: 32px; border-radius: 50%; background: var(--accent-subtle, var(--primary)); color: var(--accent, #fff); display: flex; align-items: center; justify-content: center; font-size: var(--text-base); font-weight: 600;">
                         ${(u.displayName || u.id).charAt(0).toUpperCase()}
                       </span>
                       <div>
                         <div style="font-weight: 500;">${u.displayName || u.id}</div>
-                        <div style="font-size: 12px; color: var(--muted);">${u.id}</div>
+                        <div style="font-size: var(--text-xs); color: var(--muted);">${u.id}</div>
                       </div>
                     </div>
                   </td>
-                  <td style="padding: 12px 16px; font-size: 13px;">${u.email || "-"}</td>
-                  <td style="padding: 12px 16px; font-size: 13px;">${u.phone || "-"}</td>
+                  <td style="padding: 12px 16px; font-size: var(--text-sm);">${u.email || "-"}</td>
+                  <td style="padding: 12px 16px; font-size: var(--text-sm);">${u.phone || "-"}</td>
                   <td style="padding: 12px 16px;">
-                    <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px;">
+                    <span style="display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm);">
                       <span style="width: 8px; height: 8px; border-radius: 50%; background: ${u.isDisabled ? 'var(--muted)' : 'var(--success)'};"></span>
                       ${u.isDisabled ? "已禁用" : "正常"}
                     </span>
                   </td>
-                  <td style="padding: 12px 16px; font-size: 13px; color: var(--muted);">${u.dateLastLogon?.slice(0, 16) || "-"}</td>
+                  <td style="padding: 12px 16px; font-size: var(--text-sm); color: var(--muted);">${u.dateLastLogon?.slice(0, 16) || "-"}</td>
                   <td style="padding: 12px 16px; text-align: right;">
-                    <button class="btn btn--ghost btn--sm" style="font-size: 12px;" @click=${() => this.openEdit(u)}>编辑</button>
-                    <button class="btn btn--ghost btn--sm" style="font-size: 12px;" @click=${() => this.openChangePassword(u)}>改密</button>
-                    <button class="btn btn--ghost btn--sm" style="font-size: 12px;" @click=${() => this.toggleDisable(u)}>
+                    <button class="btn btn--ghost btn--sm" style="font-size: var(--text-xs);" @click=${() => this.openEdit(u)}>编辑</button>
+                    <button class="btn btn--ghost btn--sm" style="font-size: var(--text-xs);" @click=${() => this.openChangePassword(u)}>改密</button>
+                    <button class="btn btn--ghost btn--sm" style="font-size: var(--text-xs);" @click=${() => this.toggleDisable(u)}>
                       ${u.isDisabled ? "启用" : "禁用"}
                     </button>
-                    <button class="btn btn--ghost btn--sm" style="font-size: 12px; color: var(--danger);" @click=${() => this.deleteUser(u)}>删除</button>
+                    <button class="btn btn--ghost btn--sm" style="font-size: var(--text-xs); color: var(--danger);" @click=${() => this.deleteUser(u)}>删除</button>
                   </td>
                 </tr>
               `)}

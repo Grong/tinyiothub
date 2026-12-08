@@ -14,16 +14,16 @@
   min-width: 0;
 }
 .event-item__title {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 .event-item__message {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
   margin-top: 2px;
 }
 .event-item__time {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted);
   flex-shrink: 0;
   margin-top: 2px;

@@ -34,7 +34,7 @@ export class ApprovalCard extends LitElement {
       color: var(--warn-text);
       font-family: var(--mono);
       font-size: var(--text-2xs);
-      letter-spacing: 0.14em;
+      letter-spacing: var(--tracking-wide);
       text-transform: uppercase;
     }
     .head::before {
@@ -46,7 +46,7 @@ export class ApprovalCard extends LitElement {
     .approval-title {
       color: var(--text);
       font-family: var(--font-body);
-      font-size: 13px;
+      font-size: var(--text-sm);
       line-height: 1.5;
     }
     .approval-params {
@@ -82,7 +82,7 @@ export class ApprovalCard extends LitElement {
       cursor: pointer;
       font-family: var(--font-body);
       font-size: var(--text-xs);
-      letter-spacing: 0.03em;
+      letter-spacing: var(--tracking-label);
     }
     .approval-approve {
       border: 1px solid var(--accent);

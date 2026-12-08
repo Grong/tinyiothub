@@ -222,8 +222,8 @@ export class LoginView extends LitElement {
               ${this.method === "wechat" ? this.renderWechatTab() : nothing}
 
               <div style="text-align: center; margin-top: 16px;">
-                <span style="font-size: 13px; color: var(--muted);">还没有账户？</span>
-                <a href="/register" @click=${this.goToRegister} style="font-size: 13px; color: var(--accent); text-decoration: none; font-weight: 500;">立即注册</a>
+                <span style="font-size: var(--text-sm); color: var(--muted);">还没有账户？</span>
+                <a href="/register" @click=${this.goToRegister} style="font-size: var(--text-sm); color: var(--accent); text-decoration: none; font-weight: 500;">立即注册</a>
               </div>
             </div>
 

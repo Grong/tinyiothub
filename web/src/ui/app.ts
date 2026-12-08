@@ -710,7 +710,7 @@ export class TinyIoTHubApp extends LitElement {
     if (this.loadError) {
       return html`
         <div
-          style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:60vh;color:var(--muted);font-size:14px;gap:12px"
+          style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:60vh;color:var(--muted);font-size:var(--text-base);gap:12px"
         >
           <div style="color:var(--error)">${this.loadError}</div>
           <button
@@ -724,7 +724,7 @@ export class TinyIoTHubApp extends LitElement {
     }
     return html`
       <div
-        style="display:flex;align-items:center;justify-content:center;height:60vh;color:var(--muted);font-size:14px"
+        style="display:flex;align-items:center;justify-content:center;height:60vh;color:var(--muted);font-size:var(--text-base)"
       >
         <span
           style="width:16px;height:16px;border:2px solid var(--border);border-top-color:var(--primary);border-radius:50%;animation:spin 1s linear infinite;display:inline-block;margin-right:8px"

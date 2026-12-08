@@ -98,7 +98,7 @@ export class HomePanel extends LitElement {
           align-items: center;
           padding: 5px 12px;
           border-radius: 6px;
-          font-size: 12px;
+          font-size: var(--text-xs);
           font-weight: 600;
           color: ${isLight ? "rgba(0,0,0,0.7)" : "rgba(232,236,241,0.9)"};
           background: ${isLight ? "rgba(0,0,0,0.04)" : "rgba(255,255,255,0.08)"};

@@ -954,7 +954,7 @@ export class MarketplaceView extends LitElement {
                 this.schedulePreview();
               }}
             />
-            <div style="font-size: 11px; color: var(--muted); margin-top: 2px;">
+            <div style="font-size: var(--text-2xs); color: var(--muted); margin-top: 2px;">
               可留空；填本体 ID，无效 ID 会在预览中报错
             </div>
           </div>
@@ -971,7 +971,7 @@ export class MarketplaceView extends LitElement {
                 .value=${String(this.sceneParams[p.name] ?? p.default)}
                 @input=${(e: InputEvent) => this.onSceneParamInput(p, e)}
               />
-              <div style="font-size: 11px; color: var(--muted); margin-top: 2px;">
+              <div style="font-size: var(--text-2xs); color: var(--muted); margin-top: 2px;">
                 ${p.name} · 范围 ${p.min} ~ ${p.max}
                 ${errors[p.name] ? html` · <span style="color: var(--danger, #dc2626);">${errors[p.name]}</span>` : nothing}
               </div>
@@ -984,7 +984,7 @@ export class MarketplaceView extends LitElement {
         ? html`<div style="color: var(--muted); margin-top: var(--space-4);">预览生成中...</div>`
         : nothing}
       ${this.previewError
-        ? html`<div style="margin-top: var(--space-4); padding: var(--space-3); border: 1px solid var(--danger, #dc2626); border-radius: var(--radius-sm, 6px); color: var(--danger, #dc2626); font-size: 13px;">
+        ? html`<div style="margin-top: var(--space-4); padding: var(--space-3); border: 1px solid var(--danger, #dc2626); border-radius: var(--radius-sm, 6px); color: var(--danger, #dc2626); font-size: var(--text-sm);">
             预览失败：${this.previewError}
           </div>`
         : nothing}
@@ -1012,7 +1012,7 @@ export class MarketplaceView extends LitElement {
         <div style="font-weight: 600; margin-bottom: var(--space-2);">
           将创建 ${total} 个本体${this.quotaText(preview.quota)}（预览，最终名称以创建结果为准）
         </div>
-        <label style="display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); font-size: 13px;">
+        <label style="display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); font-size: var(--text-sm);">
           <input
             type="checkbox"
             .checked=${this.attachSim}
@@ -1024,7 +1024,7 @@ export class MarketplaceView extends LitElement {
         </label>
         ${renderSceneTree(this.treeHost, tree, { editable: true, driverOptions: this.treeDriverOptions() })}
         ${preview.warnings && preview.warnings.length > 0
-          ? html`<ul style="margin: var(--space-2) 0 0; padding-left: var(--space-6); color: var(--muted); font-size: 12px;">
+          ? html`<ul style="margin: var(--space-2) 0 0; padding-left: var(--space-6); color: var(--muted); font-size: var(--text-xs);">
               ${preview.warnings.map((w) => html`<li style="margin-bottom: var(--space-1);">${w}</li>`)}
             </ul>`
           : nothing}
@@ -1036,7 +1036,7 @@ export class MarketplaceView extends LitElement {
   private renderAddDeviceForm(keyPath: string[]) {
     if (this.addFormKeyPath !== JSON.stringify(keyPath)) return nothing;
     if (this.deviceTemplateOptions.length === 0) {
-      return html`<div style="margin: var(--space-2) 0; color: var(--muted); font-size: 12px;">无可挂接的设备模板</div>`;
+      return html`<div style="margin: var(--space-2) 0; color: var(--muted); font-size: var(--text-xs);">无可挂接的设备模板</div>`;
     }
     return html`
       <div class="st-add-form" style="border: 1px solid var(--border); border-radius: var(--radius-sm, 6px); padding: var(--space-3); margin: var(--space-2) 0; display: grid; gap: var(--space-2);">
@@ -1356,7 +1356,7 @@ export class MarketplaceView extends LitElement {
             <tr>
               <td>
                 <div style="font-weight: 600;">${safeString(p.display_name || p.name)}</div>
-                ${p.description ? html`<div style="font-size: 11px; color: var(--muted); margin-top: 2px;">${safeString(p.description)}</div>` : nothing}
+                ${p.description ? html`<div style="font-size: var(--text-2xs); color: var(--muted); margin-top: 2px;">${safeString(p.description)}</div>` : nothing}
               </td>
               <td><span class="mp-type-badge">${safeString(p.data_type)}</span></td>
               <td>${safeString(p.unit, "—")}</td>
@@ -1408,8 +1408,8 @@ export class MarketplaceView extends LitElement {
               <tr>
                 <td>
                   <div style="font-weight: 600;">${safeString(c.display_name || c.name)}</div>
-                  ${c.description ? html`<div style="font-size: 11px; color: var(--muted); margin-top: 2px;">${safeString(c.description)}</div>` : nothing}
-                  ${c.name !== safeString(c.display_name || c.name) ? html`<div style="font-size: 11px; color: var(--muted); font-family: var(--mono);">${c.name}</div>` : nothing}
+                  ${c.description ? html`<div style="font-size: var(--text-2xs); color: var(--muted); margin-top: 2px;">${safeString(c.description)}</div>` : nothing}
+                  ${c.name !== safeString(c.display_name || c.name) ? html`<div style="font-size: var(--text-2xs); color: var(--muted); font-family: var(--mono);">${c.name}</div>` : nothing}
                 </td>
                 <td>
                   ${paramsParsed.length > 0 ? html`
@@ -1420,7 +1420,7 @@ export class MarketplaceView extends LitElement {
                           <div class="mp-dt-value">
                             <span class="mp-type-badge">${safeString(param.dataType || param.data_type || "—")}</span>
                             ${param.required ? html`<span class="mp-bool-yes" style="margin-left: 6px;">必填</span>` : nothing}
-                            ${param.description || param.desc ? html`<div style="font-size: 11px; color: var(--muted); margin-top: 2px;">${safeString(param.description || param.desc)}</div>` : nothing}
+                            ${param.description || param.desc ? html`<div style="font-size: var(--text-2xs); color: var(--muted); margin-top: 2px;">${safeString(param.description || param.desc)}</div>` : nothing}
                           </div>
                         </div>
                       `)}

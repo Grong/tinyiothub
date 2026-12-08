@@ -20,16 +20,16 @@
   padding: var(--space-9);
 }
 .wizard-empty__icon {
-  font-size: 48px;
+  font-size: var(--text-display);
   margin-bottom: var(--space-3);
 }
 .wizard-empty__title {
-  font-size: 16px;
+  font-size: var(--text-xl);
   font-weight: 500;
   color: var(--text);
 }
 .wizard-empty__hint {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
   margin-top: var(--space-1);
 }
@@ -42,11 +42,11 @@
   margin-bottom: 14px;
 }
 .wizard-category__title {
-  font-size: 16px;
+  font-size: var(--text-xl);
   font-weight: 600;
 }
 .wizard-category__count {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
   margin-left: var(--space-3);
 }
@@ -57,7 +57,7 @@
   margin-bottom: var(--space-4);
 }
 .wizard-form-header__title {
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 .wizard-form-section {
@@ -70,11 +70,11 @@
   margin-bottom: var(--space-3);
 }
 .wizard-form-section__title {
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 .wizard-form-section__meta {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 
@@ -99,15 +99,15 @@
 }
 .template-overview__title {
   font-weight: 600;
-  font-size: 16px;
+  font-size: var(--text-xl);
 }
 .template-overview__meta {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
   margin-top: 2px;
 }
 .template-overview__badge {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   padding: 2px 8px;
   border-radius: 4px;
   background: var(--bg);
@@ -115,7 +115,7 @@
   text-transform: uppercase;
 }
 .template-overview__desc {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
   line-height: 1.5;
   margin-bottom: var(--space-4);
@@ -130,7 +130,7 @@
   margin-bottom: var(--space-4);
 }
 .template-overview__meta-tag {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   padding: 3px 8px;
   border-radius: 6px;
   background: var(--bg);
@@ -143,7 +143,7 @@
   margin-bottom: var(--space-4);
 }
 .template-overview__tag {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   padding: 2px 8px;
   border-radius: 4px;
   background: var(--primary);
@@ -165,14 +165,14 @@
   min-width: 0;
 }
 .template-overview__list-badge-ro {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   padding: 1px 5px;
   border-radius: 3px;
   background: var(--bg-subtle);
   color: var(--muted);
 }
 .template-overview__list-badge-rw {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   padding: 1px 5px;
   border-radius: 3px;
   background: var(--primary);
@@ -180,7 +180,7 @@
   opacity: 0.7;
 }
 .template-overview__param-count {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   color: var(--muted);
 }
 .template-overview__range {
@@ -221,7 +221,7 @@
 }
 .template-card__title {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--text-base);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -229,19 +229,19 @@
 .template-card__meta {
   display: flex;
   gap: var(--space-2);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted);
   flex-wrap: wrap;
 }
 .template-card__stats {
   display: flex;
   gap: var(--space-3);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted);
   margin-top: var(--space-2);
 }
 .template-card__badge {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--bg-subtle);
@@ -269,7 +269,7 @@
   border: 1px solid var(--border);
   background: var(--bg-subtle);
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 /* Template summary chip in wizard */
@@ -297,15 +297,15 @@
 }
 .template-chip__title {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 .template-chip__meta {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
   margin-top: 2px;
 }
 .template-chip__badge {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   padding: 2px 8px;
   border-radius: 4px;
   background: var(--bg);

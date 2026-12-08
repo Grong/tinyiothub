@@ -18,7 +18,7 @@
   align-items: start;
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border);
-  font-size: 12px;
+  font-size: var(--text-xs);
   transition: background var(--duration-fast) ease;
 }
 
@@ -36,7 +36,7 @@
 }
 
 .log-level {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 500;
   border: none;
   border-radius: var(--radius-sm);
@@ -176,7 +176,7 @@
 
 .chat-queue__title {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--muted);
 }
@@ -199,7 +199,7 @@
 
 .chat-queue__text {
   color: var(--chat-text);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   white-space: pre-wrap;
   overflow: hidden;
@@ -212,7 +212,7 @@
 .chat-queue__remove {
   align-self: start;
   padding: var(--space-1) var(--space-2);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1;
 }
 
@@ -222,7 +222,7 @@
   margin: var(--space-2) auto 0;
   border-radius: 999px;
   padding: 6px var(--space-3);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1;
 }
 
@@ -432,7 +432,7 @@
 }
 
 .chat-text :where(pre code) {
-  font-size: 12px;
+  font-size: var(--text-xs);
   white-space: pre;
 }
 
@@ -441,7 +441,7 @@
   border-collapse: collapse;
   width: 100%;
   max-width: 100%;
-  font-size: 13px;
+  font-size: var(--text-sm);
   display: block;
   overflow-x: auto;
 }
@@ -476,14 +476,14 @@
 
 .chat-tool-card__title {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--text);
 }
 
 .chat-tool-card__detail {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted);
 }
 
@@ -493,7 +493,7 @@
 
 .chat-tool-card__summary {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted);
   cursor: pointer;
   list-style: none;
@@ -518,7 +518,7 @@
 .chat-tool-card__output {
   margin-top: 8px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   line-height: 1.5;
   white-space: pre-wrap;
   color: var(--chat-text);
@@ -533,7 +533,7 @@
 }
 
 .chat-stamp {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted);
 }
 
@@ -636,7 +636,7 @@
   border: none;
   color: var(--text);
   font-family: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.5;
   outline: none;
 }
@@ -650,7 +650,7 @@
   padding: var(--space-2) var(--space-2);
   border: none;
   border-radius: var(--radius-md);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 500;
   cursor: pointer;
   transition: opacity var(--duration-fast), transform 0.1s;
@@ -745,15 +745,15 @@
 }
 
 .chat-welcome__title {
-  font-size: 22px;
+  font-size: var(--text-xl);
   font-weight: 600;
   color: var(--text);
   margin: 0 0 var(--space-2);
-  letter-spacing: -0.02em;
+  letter-spacing: var(--tracking-tight);
 }
 
 .chat-welcome__desc {
-  font-size: 14px;
+  font-size: var(--text-base);
   color: var(--muted);
   max-width: 440px;
   line-height: 1.6;
@@ -789,7 +789,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-family: inherit;
   cursor: pointer;
   text-align: left;

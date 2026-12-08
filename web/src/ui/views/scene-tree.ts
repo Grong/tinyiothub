@@ -515,7 +515,7 @@ export function renderSceneTree(
   const dnd = opts.editable !== false && !!host.onTreeReparent;
   return html`<div class="st-tree" role="tree">
     ${dnd
-      ? html`<div class="st-drop-hint" role="status" style="display: none; color: var(--danger, #dc2626); font-size: 12px; padding: 2px 0;"></div>`
+      ? html`<div class="st-drop-hint" role="status" style="display: none; color: var(--danger, #dc2626); font-size: var(--text-xs); padding: 2px 0;"></div>`
       : nothing}
     ${nodes.map((n) => renderNode(host, n, 0, opts))}
   </div>`;
@@ -609,13 +609,13 @@ function renderNode(
         <span class="st-name" style=${depth === 0 ? "font-weight: 600;" : ""}>${node.name}</span>
         ${node.category ? html`<span class="mp-type-badge">${node.category}</span>` : nothing}
         ${typeof node.propertyCount === "number"
-          ? html`<span class="st-props" style="color: var(--muted); font-size: 11px;">${node.propertyCount} 属性</span>`
+          ? html`<span class="st-props" style="color: var(--muted); font-size: var(--text-2xs);">${node.propertyCount} 属性</span>`
           : nothing}
         ${node.driver
           ? html`<span class="mp-tag st-driver" data-driver=${node.driver}>${DRIVER_LABELS[node.driver]}</span>`
           : nothing}
         ${node.mountBlocked
-          ? html`<span class="st-mount-blocked" style="color: var(--danger, #dc2626); font-size: 11px;">${node.mountBlocked}</span>`
+          ? html`<span class="st-mount-blocked" style="color: var(--danger, #dc2626); font-size: var(--text-2xs);">${node.mountBlocked}</span>`
           : nothing}
         ${node.countParam && editable
           ? html`

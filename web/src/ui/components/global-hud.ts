@@ -137,16 +137,16 @@ export class GlobalHud extends LitElement {
     }
     .status__label {
       font-family: var(--asst-mono, monospace);
-      font-size: 10px;
-      letter-spacing: 0.16em;
+      font-size: var(--text-2xs);
+      letter-spacing: var(--tracking-wide);
       text-transform: uppercase;
       color: var(--asst-muted, #7c838a);
     }
     .status__value {
       font-family: var(--asst-display, sans-serif);
-      font-size: 15px;
+      font-size: var(--text-lg);
       font-weight: 600;
-      letter-spacing: 0.01em;
+      letter-spacing: var(--tracking-label);
       color: var(--asst-ink, #e9e6df);
       white-space: nowrap;
     }
@@ -180,14 +180,14 @@ export class GlobalHud extends LitElement {
     }
     .readout b {
       font-family: var(--asst-display, sans-serif);
-      font-size: 15px;
+      font-size: var(--text-lg);
       font-weight: 600;
       color: var(--asst-ink, #e9e6df);
     }
     .readout span {
       font-family: var(--asst-mono, monospace);
-      font-size: 9.5px;
-      letter-spacing: 0.05em;
+      font-size: var(--text-2xs);
+      letter-spacing: var(--tracking-label);
       color: var(--asst-muted, #7c838a);
     }
     .readout--alert b {
@@ -223,8 +223,8 @@ export class GlobalHud extends LitElement {
       padding: 0 14px;
       border-left: 1px solid var(--asst-hairline, #282d33);
       font-family: var(--asst-mono, monospace);
-      font-size: 9.5px;
-      letter-spacing: 0.05em;
+      font-size: var(--text-2xs);
+      letter-spacing: var(--tracking-label);
       color: var(--asst-muted, #7c838a);
       white-space: nowrap;
     }
@@ -233,7 +233,7 @@ export class GlobalHud extends LitElement {
       font-weight: 500;
     }
     .chevron {
-      font-size: 9px;
+      font-size: var(--text-2xs);
       color: var(--asst-muted, #7c838a);
       transition: transform 140ms ease;
     }
@@ -256,7 +256,7 @@ export class GlobalHud extends LitElement {
       padding: 4px 0;
       border-bottom: 1px dotted var(--asst-hairline, #282d33);
       font-family: var(--asst-mono, monospace);
-      font-size: 10.5px;
+      font-size: var(--text-2xs);
       color: var(--asst-ink-dim, #a8ada9);
     }
     .detail__row span:first-child {
@@ -276,7 +276,7 @@ export class GlobalHud extends LitElement {
       border: 1px solid var(--asst-hairline, #282d33);
       border-radius: 999px;
       font-family: var(--asst-mono, monospace);
-      font-size: 9.5px;
+      font-size: var(--text-2xs);
       color: var(--asst-muted, #7c838a);
       overflow: hidden;
       text-overflow: ellipsis;
@@ -287,13 +287,13 @@ export class GlobalHud extends LitElement {
       padding: 0 14px 8px;
       color: var(--asst-danger, #d9615b);
       font-family: var(--asst-mono, monospace);
-      font-size: 10px;
+      font-size: var(--text-2xs);
     }
     .loading {
       padding: 12px 14px;
       color: var(--asst-muted, #7c838a);
       font-family: var(--asst-mono, monospace);
-      font-size: 10.5px;
+      font-size: var(--text-2xs);
     }
     @keyframes hud-pulse {
       0% {
@@ -339,11 +339,11 @@ export class GlobalHud extends LitElement {
         padding: 0 3px;
       }
       .readout b {
-        font-size: 13px;
+        font-size: var(--text-sm);
       }
       .readout span {
-        font-size: 8.5px;
-        letter-spacing: 0.03em;
+        font-size: var(--text-2xs);
+        letter-spacing: var(--tracking-label);
       }
       .readout:first-child {
         display: none;

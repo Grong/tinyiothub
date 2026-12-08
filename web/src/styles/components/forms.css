@@ -16,7 +16,7 @@
 .field > span:first-child {
   display: block;
   margin-bottom: 6px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text);
 }
@@ -36,7 +36,7 @@
   outline: none;
   box-shadow: var(--glass-shadow-sm);
   transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.5;
   color: var(--text);
 }
@@ -82,7 +82,7 @@
 .form-group small {
   display: block;
   margin-top: 6px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
   line-height: 1.4;
 }
@@ -99,7 +99,7 @@
 
 .field span {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 
@@ -188,15 +188,15 @@
 
 .cron-summary-label {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--tracking-label);
 }
 
 .cron-summary-value {
   color: var(--text-strong);
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 600;
   line-height: 1.3;
   display: flex;
@@ -249,15 +249,15 @@
 }
 
 .cron-form-section__title {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--tracking-tight);
   color: var(--text-strong);
 }
 
 .cron-form-section__sub {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.45;
 }
 
@@ -268,7 +268,7 @@
 
 .cron-help {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.45;
   margin-top: 2px;
 }
@@ -279,7 +279,7 @@
 
 .cron-required-legend {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.4;
 }
 
@@ -320,7 +320,7 @@
 
 .cron-form-status__title {
   color: var(--text-strong);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   margin-bottom: 6px;
 }
@@ -338,7 +338,7 @@
   background: transparent;
   color: var(--text);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.4;
   padding: 0;
   text-align: left;
@@ -369,7 +369,7 @@
 
 .cron-checkbox .field-checkbox__label {
   color: var(--text-strong);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 
@@ -395,7 +395,7 @@
 .cron-advanced__summary {
   cursor: pointer;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 
@@ -416,7 +416,7 @@
 
 .cron-submit-reason {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.4;
 }
 
@@ -500,7 +500,7 @@
   gap: var(--space-2);
   align-items: center;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .cron-filter-dropdown__option input[type="checkbox"] {

@@ -18,19 +18,19 @@
   box-shadow: var(--shadow-sm);
   color: var(--text);
   line-height: 1.7;
-  font-size: 15px;
+  font-size: var(--text-lg);
 }
 
 .legal-title {
-  font-size: 32px;
+  font-size: var(--text-3xl);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: var(--tracking-tight);
   color: var(--text-strong);
   margin: 0 0 8px;
 }
 
 .legal-meta {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
   margin: 0 0 32px;
 }
@@ -44,14 +44,14 @@
 }
 
 .legal-doc h2 {
-  font-size: 18px;
+  font-size: var(--text-xl);
   font-weight: 600;
   color: var(--text-strong);
   margin: 0 0 12px;
 }
 
 .legal-doc h3 {
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 600;
   color: var(--text);
   margin: 16px 0 8px;
@@ -88,7 +88,7 @@
 
 .legal-doc code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 13px;
+  font-size: var(--text-sm);
   background: var(--bg-elevated);
   padding: 2px 6px;
   border-radius: 4px;
@@ -103,6 +103,6 @@
     padding: 28px 24px;
   }
   .legal-title {
-    font-size: 26px;
+    font-size: var(--text-2xl);
   }
 }

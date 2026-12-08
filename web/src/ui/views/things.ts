@@ -2188,7 +2188,7 @@ export class DevicesView extends SignalWatcher(LitElement) {
                 +${hiddenTagCount}
               </span>
             ` : nothing}
-            ${deviceTags.length === 0 ? html`<span class="inline-muted" style="font-size: 12px;">无标签</span>` : nothing}
+            ${deviceTags.length === 0 ? html`<span class="inline-muted" style="font-size: var(--text-xs);">无标签</span>` : nothing}
             <button
               class="btn btn--ghost btn--sm tag-btn--edit-card"
               title="管理标签"
@@ -2324,7 +2324,7 @@ export class DevicesView extends SignalWatcher(LitElement) {
             ` : nothing;
           })}
           ${this.editingDocTags.length === 0 && !showCreate ? html`
-            <div style="padding:var(--space-2);font-size:12px;color:var(--muted);text-align:center;">输入标签名称，按回车添加</div>
+            <div style="padding:var(--space-2);font-size:var(--text-xs);color:var(--muted);text-align:center;">输入标签名称，按回车添加</div>
           ` : nothing}
         </div>
       </div>

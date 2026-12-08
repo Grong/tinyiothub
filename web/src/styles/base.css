@@ -117,6 +117,8 @@
   --tracking-display: -0.03em;
   --tracking-tight: -0.02em;
   --tracking-label: 0.04em;
+  --tracking-wide: 0.12em;
+  --tracking-code: 0.5em;
 
   /* Shadows - Richer with subtle color */
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
@@ -388,6 +390,10 @@
   --glass-chat-input-bg: rgba(255, 255, 255, 0.7);
   --glass-chat-abort-bg: rgba(0, 0, 0, 0.08);
 
+  /* Letter spacing */
+  --tracking-wide: 0.12em;
+  --tracking-code: 0.5em;
+
   color-scheme: light;
 }
 
@@ -405,7 +411,7 @@ body {
   height: 100%;
   margin: 0;
   font: 400 var(--text-base)/1.55 var(--font-body);
-  letter-spacing: -0.02em;
+  letter-spacing: var(--tracking-tight);
   background: var(--bg-deep-space);
   color: var(--text);
   -webkit-font-smoothing: antialiased;

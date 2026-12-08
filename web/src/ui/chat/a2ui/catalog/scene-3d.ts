@@ -94,7 +94,7 @@ export class A2uiScene3D extends LitElement {
       box-shadow: 0 0 8px currentColor;
     }
     .scene3d-marker__label {
-      font-size: 10px;
+      font-size: var(--text-2xs);
       color: white;
       background: rgba(0,0,0,0.6);
       padding: 1px 6px;
@@ -118,7 +118,7 @@ export class A2uiScene3D extends LitElement {
       color: #fff;
       border: none;
       cursor: pointer;
-      font-size: 12px;
+      font-size: var(--text-xs);
       transition: background 0.15s;
     }
     .scene3d-floor-btn:hover { background: rgba(0,0,0,0.7); }
@@ -148,7 +148,7 @@ export class A2uiScene3D extends LitElement {
       box-shadow: 0 0 16px color-mix(in srgb, var(--accent, #0098FF) 20%, transparent);
     }
     .scene3d-loading__title {
-      font-size: 15px;
+      font-size: var(--text-lg);
       font-weight: 600;
       color: var(--text, #e4e4e7);
     }
@@ -176,12 +176,12 @@ export class A2uiScene3D extends LitElement {
       border-radius: 2px;
     }
     .scene3d-loading__progress-text {
-      font-size: 18px;
+      font-size: var(--text-xl);
       font-weight: 700;
       color: var(--text, #e4e4e7);
     }
     .scene3d-loading__bytes {
-      font-size: 12px;
+      font-size: var(--text-xs);
       opacity: 0.6;
     }
     .scene3d-loading__hint {
@@ -192,7 +192,7 @@ export class A2uiScene3D extends LitElement {
       padding: 8px 16px;
       background: var(--warn-subtle, rgba(245,158,11,0.12));
       border-radius: 8px;
-      font-size: 12px;
+      font-size: var(--text-xs);
       color: var(--warn, #f59e0b);
       max-width: 320px;
       text-align: center;
@@ -222,7 +222,7 @@ export class A2uiScene3D extends LitElement {
       justify-content: center;
       gap: 12px;
       color: #ef4444;
-      font-size: 14px;
+      font-size: var(--text-base);
       padding: 20px;
       text-align: center;
     }
@@ -233,7 +233,7 @@ export class A2uiScene3D extends LitElement {
       background: rgba(255,255,255,0.05);
       color: var(--text, #fff);
       cursor: pointer;
-      font-size: 13px;
+      font-size: var(--text-sm);
     }
   `;
 
