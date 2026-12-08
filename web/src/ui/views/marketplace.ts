@@ -3,7 +3,9 @@ import { customElement, state } from "lit/decorators.js";
 import { marketplaceApi, sceneApi, type MarketplaceTemplate, type MarketplaceDriver, type ThingTemplateItem, type SceneTemplateDetail, type SceneParameter, type InstantiateResult, type InstantiateQuota, type InstantiateBody } from "../../api/marketplace.js";
 import { templateApi } from "../../api/templates.js";
 import { driverApi } from "../../api/drivers.js";
+import { thingApi } from "../../api/things.js";
 import { success, error as toastError } from "../components/toast.js";
+import { attachModalShell } from "../shared/modal-shell.js";
 import { i18n } from "../../i18n/index.js";
 import {
   buildExtraNodesPayload,
@@ -106,6 +108,13 @@ export class MarketplaceView extends LitElement {
   @state() submitting = false;
   @state() resultWarnings: string[] | null = null;
   @state() resultRootId: string | null = null;
+  /** 父本体候选（既有物列表接口）；加载失败时退回手填 ID */
+  @state() parentThings: { id: string; name: string; displayName?: string }[] = [];
+  @state() parentThingsError = "";
+  /** 高级选项：手填父本体 ID */
+  @state() parentManual = false;
+  /** 已挂模态外壳的弹层（detail / scene） */
+  private modalShells: Array<{ key: string; el: HTMLElement; detach: () => void }> = [];
   private previewTimer: number | undefined;
   private previewSeq = 0;
 
@@ -142,8 +151,60 @@ export class MarketplaceView extends LitElement {
   }
 
   disconnectedCallback() {
+    for (const shell of this.modalShells) shell.detach();
+    this.modalShells = [];
     window.clearTimeout(this.previewTimer);
     super.disconnectedCallback();
+  }
+
+  /** 两个弹层（模板详情 / 场景包实例化）的模态外壳：Esc / 圈禁 / 背景 inert / 焦点归还 */
+  protected updated() {
+    this.syncModalShells();
+  }
+
+  private syncModalShells() {
+    const wanted = new Map<string, { el: HTMLElement; label: string; onClose: () => void }>();
+    if (this.modalVisible) {
+      const el = this.querySelector<HTMLElement>('[data-modal="detail"] .mp-modal-box');
+      if (el) wanted.set("detail", { el, label: "模板详情", onClose: this.closeDetail });
+    }
+    if (this.sceneDialogVisible) {
+      const el = this.querySelector<HTMLElement>('[data-modal="scene"] .mp-modal-box');
+      if (el) {
+        const name = this.sceneDialogItem ? safeString(this.sceneDialogItem.displayName, this.sceneDialogItem.name) : "";
+        wanted.set("scene", { el, label: `使用场景包${name ? `：${name}` : ""}`, onClose: this.closeSceneDialog });
+      }
+    }
+    this.modalShells = this.modalShells.filter((shell) => {
+      const next = wanted.get(shell.key);
+      if (next && next.el === shell.el) {
+        wanted.delete(shell.key);
+        return true;
+      }
+      shell.detach();
+      return false;
+    });
+    for (const [key, target] of wanted) {
+      this.modalShells.push({
+        key,
+        el: target.el,
+        detach: attachModalShell(target.el, { label: target.label, onClose: target.onClose }),
+      });
+    }
+  }
+
+  /** 父本体候选：走既有物列表接口（不新增后端接口） */
+  private async loadParentThings() {
+    try {
+      const res = await thingApi.list();
+      const items = res.result?.items ?? [];
+      this.parentThings = items.map((t) => ({ id: t.id, name: t.name, displayName: t.displayName }));
+      this.parentThingsError = "";
+    } catch (e: any) {
+      this.parentThings = [];
+      this.parentThingsError = e?.message || "物列表加载失败";
+      this.parentManual = true; // 列表不可用时退回手填，不留空选择器
+    }
   }
 
   private normalizeTemplate(raw: any): MarketplaceTemplate {
@@ -266,6 +327,10 @@ export class MarketplaceView extends LitElement {
     this.addFormKeyPath = null;
     this.deviceTemplateOptions = [];
     this.sceneStruct = null;
+    this.parentThings = [];
+    this.parentThingsError = "";
+    this.parentManual = false;
+    void this.loadParentThings();
     try {
       const detail = await sceneApi.getThingTemplate(item.id);
       this.sceneDetail = detail;
@@ -873,10 +938,17 @@ export class MarketplaceView extends LitElement {
     return html`
       <div
         class="mp-modal-overlay ${this.sceneDialogVisible ? "visible" : ""}"
+        data-modal="scene"
         style=${this.submitting ? "cursor: not-allowed;" : ""}
         @click=${this.closeSceneDialog}
       >
-        <div class="mp-modal-box" @click=${(e: Event) => e.stopPropagation()}>
+        <div
+          class="mp-modal-box"
+          role="dialog"
+          aria-modal="true"
+          aria-label="使用场景包"
+          @click=${(e: Event) => e.stopPropagation()}
+        >
           <div class="mp-modal-header">
             <div>
               <h3>使用场景包：${safeString(t.displayName, t.name)}</h3>
@@ -886,6 +958,7 @@ export class MarketplaceView extends LitElement {
             </div>
             <button
               class="mp-modal-close"
+              aria-label="关闭"
               ?disabled=${this.submitting}
               style=${this.submitting ? "opacity: 0.4; cursor: not-allowed;" : ""}
               @click=${this.closeSceneDialog}
@@ -943,20 +1016,49 @@ export class MarketplaceView extends LitElement {
           </div>
         </div>
         <div class="mp-dt-item">
-          <div class="mp-dt-label">父本体 ID（可选）</div>
+          <div class="mp-dt-label">父本体（可选）</div>
           <div class="mp-dt-value">
-            <input
-              type="text"
-              .value=${this.sceneParentId}
-              placeholder="留空则挂在根下"
-              @input=${(e: InputEvent) => {
-                this.sceneParentId = (e.target as HTMLInputElement).value;
-                this.schedulePreview();
-              }}
-            />
+            ${this.parentManual
+              ? html`
+                  <input
+                    type="text"
+                    aria-label="父本体 ID"
+                    .value=${this.sceneParentId}
+                    placeholder="手填本体 ID"
+                    @input=${(e: InputEvent) => {
+                      this.sceneParentId = (e.target as HTMLInputElement).value;
+                      this.schedulePreview();
+                    }}
+                  />
+                `
+              : html`
+                  <select
+                    aria-label="父本体"
+                    .value=${this.sceneParentId}
+                    @change=${(e: Event) => {
+                      this.sceneParentId = (e.target as HTMLSelectElement).value;
+                      this.schedulePreview();
+                    }}
+                  >
+                    <option value="">（挂在根下）</option>
+                    ${this.parentThings.map(
+                      (t) => html`<option value=${t.id}>${t.displayName ? `${t.displayName}（${t.name}）` : t.name}</option>`,
+                    )}
+                  </select>
+                `}
             <div style="font-size: var(--text-2xs); color: var(--muted); margin-top: 2px;">
-              可留空；填本体 ID，无效 ID 会在预览中报错
+              ${this.parentManual ? "手填本体 ID；无效 ID 会在预览中报错" : "从本工作区的物列表选择；留空则挂在根下"}
+              <button
+                class="btn btn--sm"
+                style="margin-left: 8px;"
+                @click=${() => {
+                  this.parentManual = !this.parentManual;
+                }}
+              >${this.parentManual ? "从物列表选择" : "手填 ID（高级）"}</button>
             </div>
+            ${this.parentThingsError
+              ? html`<div class="form-error" role="alert">${this.parentThingsError}，已退回手填 ID</div>`
+              : nothing}
           </div>
         </div>
         ${params.map((p) => html`
@@ -1208,15 +1310,22 @@ export class MarketplaceView extends LitElement {
     return html`
       <div
         class="mp-modal-overlay ${this.modalVisible ? "visible" : ""}"
+        data-modal="detail"
         @click=${this.closeDetail}
       >
-        <div class="mp-modal-box" @click=${(e: Event) => e.stopPropagation()}>
+        <div
+          class="mp-modal-box"
+          role="dialog"
+          aria-modal="true"
+          aria-label="模板详情"
+          @click=${(e: Event) => e.stopPropagation()}
+        >
           <div class="mp-modal-header">
             <div>
               <h3>${this.detailItem ? safeString(this.detailItem.displayName, this.detailItem.name) : "模板详情"}</h3>
               ${this.detailItem?.description ? html`<p class="mp-modal-subtitle">${safeString(this.detailItem.description)}</p>` : nothing}
             </div>
-            <button class="mp-modal-close" @click=${this.closeDetail}>×</button>
+            <button class="mp-modal-close" aria-label="关闭" @click=${this.closeDetail}>×</button>
           </div>
           <div class="mp-modal-body">
             ${this.detailLoading

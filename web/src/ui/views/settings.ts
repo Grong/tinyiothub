@@ -5,6 +5,7 @@ import { userApi } from "../../api/users.js";
 import { apiKeyApi, type ApiKey } from "../../api/api-key.js";
 import type { UserProfile } from "../../types/index.js";
 import { success, error as toastError } from "../components/toast.js";
+import { attachModalShell } from "../shared/modal-shell.js";
 
 @customElement("view-settings")
 export class SettingsView extends LitElement {
@@ -38,6 +39,12 @@ export class SettingsView extends LitElement {
   @state() _copyingId: string | null = null;
   @state() _keyModalChecked = false;
   @state() _keyAutoCopied = false;
+  @state() _createNameError = "";
+  @state() _passwordError = "";
+
+  /** 完整 Key 只在创建时由后端返回一次（rawKey）；列表接口只有 prefix */
+  private _fullKeys = new Map<string, string>();
+  private _shell: { el: HTMLElement; detach: () => void } | null = null;
 
   createRenderRoot() {
     return this;
@@ -46,6 +53,54 @@ export class SettingsView extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.loadProfile();
+  }
+
+  disconnectedCallback() {
+    this._shell?.detach();
+    this._shell = null;
+    super.disconnectedCallback();
+  }
+
+  /** 3 个 API Key 模态框共用一个外壳：Esc 关闭 / Tab 圈禁 / 背景 inert / 焦点归还 */
+  protected updated() {
+    this.syncModalShell();
+  }
+
+  private syncModalShell() {
+    const box = this.querySelector<HTMLElement>(".modal-overlay .modal-box");
+    if (this._shell && this._shell.el !== box) {
+      this._shell.detach();
+      this._shell = null;
+    }
+    if (box && !this._shell) {
+      const label = box.querySelector("h3")?.textContent?.trim() || "对话框";
+      this._shell = {
+        el: box,
+        detach: attachModalShell(box, { label, onClose: () => this.closeActiveModal() }),
+      };
+    }
+  }
+
+  private closeActiveModal() {
+    if (this._showCreateDialog) {
+      this._showCreateDialog = false;
+      return;
+    }
+    if (this._showKeyModal) {
+      this.closeKeyModal();
+      return;
+    }
+    if (this._showDeleteDialog) {
+      this._showDeleteDialog = false;
+    }
+  }
+
+  private closeKeyModal() {
+    this._showKeyModal = false;
+    this._newKey = null;
+    this._rawKey = "";
+    this._keyModalChecked = false;
+    this._keyAutoCopied = false;
   }
 
   private getWorkspaceId(): string {
@@ -62,6 +117,19 @@ export class SettingsView extends LitElement {
     return prefix.slice(0, 10) + "*".repeat(48);
   }
 
+  /** 角色文案只认 profile.role；不再拿 isDisabled 推断管理员 */
+  private roleLabel(profile: UserProfile | null): string {
+    const role = (profile?.role || "").trim().toLowerCase();
+    if (role === "admin" || role === "administrator") return "管理员";
+    if (role === "user" || role === "member") return "用户";
+    return role ? `角色：${role}` : "角色未知";
+  }
+
+  /** 完整 Key：仅创建时返回的那一次可复制 */
+  private fullKeyOf(key: ApiKey): string | undefined {
+    return this._fullKeys.get(key.id);
+  }
+
   // === API Keys ===
 
   async loadApiKeys() {
@@ -75,16 +143,22 @@ export class SettingsView extends LitElement {
     }
   }
 
+  private get createNameValid(): boolean {
+    return this._createName.trim().length > 0;
+  }
+
   async createApiKey() {
-    if (!this._createName.trim()) {
-      toastError("请输入 Key 名称");
+    if (!this.createNameValid) {
+      this._createNameError = "请输入 Key 名称";
       return;
     }
+    this._createNameError = "";
     this._creating = true;
     try {
       const result = await apiKeyApi.create(this.getWorkspaceId(), this._createName.trim());
       this._newKey = result.apiKey;
       this._rawKey = result.rawKey;
+      this._fullKeys.set(result.apiKey.id, result.rawKey);
       this._showKeyModal = true;
       this._showCreateDialog = false;
       this._createName = "";
@@ -113,9 +187,11 @@ export class SettingsView extends LitElement {
   }
 
   async copyKey(key: ApiKey) {
+    const fullKey = this.fullKeyOf(key);
+    if (!fullKey) return; // 只有 prefix：按钮已禁用，这里兜底不复制
     this._copyingId = key.id;
     try {
-      await navigator.clipboard.writeText(key.prefix);
+      await navigator.clipboard.writeText(fullKey);
       success("已复制到剪贴板");
     } catch {
       toastError("复制失败，请重试");
@@ -170,20 +246,23 @@ export class SettingsView extends LitElement {
     }
   }
 
+  private get passwordError(): string {
+    if (!this.oldPassword || !this.newPassword || !this.confirmPassword) {
+      return "请填写所有密码字段";
+    }
+    if (this.newPassword !== this.confirmPassword) return "两次输入的新密码不一致";
+    if (this.newPassword.length < 6) return "新密码至少 6 位";
+    return "";
+  }
+
   async changePassword() {
     if (!this.profile) return;
-    if (!this.oldPassword || !this.newPassword) {
-      toastError("请填写所有密码字段");
+    const message = this.passwordError;
+    if (message) {
+      this._passwordError = message;
       return;
     }
-    if (this.newPassword !== this.confirmPassword) {
-      toastError("两次输入的新密码不一致");
-      return;
-    }
-    if (this.newPassword.length < 6) {
-      toastError("新密码至少 6 位");
-      return;
-    }
+    this._passwordError = "";
     this.saving = true;
     try {
       await userApi.changePassword(this.profile.id, {
@@ -237,7 +316,7 @@ export class SettingsView extends LitElement {
           </div>
           <div>
             <div style="font-weight: 600; font-size: var(--text-xl);">${p?.displayName || "-"}</div>
-            <div style="font-size: var(--text-sm); color: var(--muted);">${!p?.isDisabled ? "管理员" : "用户"}</div>
+            <div style="font-size: var(--text-sm); color: var(--muted);">${this.roleLabel(p)}</div>
           </div>
         </div>
 
@@ -294,7 +373,10 @@ export class SettingsView extends LitElement {
             class="form-input"
             type="password"
             .value=${this.oldPassword}
-            @input=${(e: any) => (this.oldPassword = e.target.value)}
+            @input=${(e: any) => {
+              this.oldPassword = e.target.value;
+              this._passwordError = "";
+            }}
             placeholder="请输入当前密码"
           />
         </div>
@@ -305,7 +387,10 @@ export class SettingsView extends LitElement {
             class="form-input"
             type="password"
             .value=${this.newPassword}
-            @input=${(e: any) => (this.newPassword = e.target.value)}
+            @input=${(e: any) => {
+              this.newPassword = e.target.value;
+              this._passwordError = "";
+            }}
             placeholder="请输入新密码（至少 6 位）"
           />
         </div>
@@ -316,14 +401,21 @@ export class SettingsView extends LitElement {
             class="form-input"
             type="password"
             .value=${this.confirmPassword}
-            @input=${(e: any) => (this.confirmPassword = e.target.value)}
+            @input=${(e: any) => {
+              this.confirmPassword = e.target.value;
+              this._passwordError = "";
+            }}
             placeholder="请再次输入新密码"
           />
         </div>
 
+        ${this._passwordError
+          ? html`<div class="form-error" role="alert">${this._passwordError}</div>`
+          : nothing}
+
         <button
           class="submit-btn"
-          ?disabled=${this.saving}
+          ?disabled=${this.saving || !!this.passwordError}
           @click=${this.changePassword}
         >${this.saving ? "修改中..." : "修改密码"}</button>
       </div>
@@ -401,7 +493,9 @@ export class SettingsView extends LitElement {
               <button
                 class="api-key-btn"
                 @click=${() => this.copyKey(key)}
-                title="复制 Key"
+                ?disabled=${!this.fullKeyOf(key)}
+                title=${this.fullKeyOf(key) ? "复制完整 Key" : "仅创建时可复制完整 Key"}
+                aria-label=${this.fullKeyOf(key) ? "复制完整 Key" : "仅创建时可复制完整 Key"}
               >
                 ${this._copyingId === key.id
                   ? html`<span class="api-key-btn-copy-done">✓</span>`
@@ -429,10 +523,10 @@ export class SettingsView extends LitElement {
       <div class="modal-overlay" @click=${(e: MouseEvent) => {
         if (e.target === e.currentTarget) this._showCreateDialog = false;
       }}>
-        <div class="modal-box" role="dialog" aria-labelledby="create-key-title">
+        <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="create-key-title">
           <div class="modal-header">
             <h3 id="create-key-title">创建 API Key</h3>
-            <button class="modal-close" @click=${() => (this._showCreateDialog = false)}>×</button>
+            <button class="modal-close" aria-label="关闭" @click=${() => (this._showCreateDialog = false)}>×</button>
           </div>
           <div class="modal-body">
             <div class="form-group">
@@ -442,18 +536,24 @@ export class SettingsView extends LitElement {
                 type="text"
                 placeholder="例如：Building A Agent"
                 .value=${this._createName}
-                @input=${(e: any) => (this._createName = e.target.value)}
+                @input=${(e: any) => {
+                  this._createName = e.target.value;
+                  this._createNameError = "";
+                }}
                 @keydown=${(e: KeyboardEvent) => {
                   if (e.key === "Enter") this.createApiKey();
                 }}
               />
+              ${this._createNameError
+                ? html`<div class="form-error" role="alert">${this._createNameError}</div>`
+                : nothing}
             </div>
           </div>
           <div class="modal-footer">
             <button class="btn-secondary" @click=${() => (this._showCreateDialog = false)}>取消</button>
             <button
               class="submit-btn"
-              ?disabled=${this._creating}
+              ?disabled=${this._creating || !this.createNameValid}
               @click=${() => this.createApiKey()}
             >${this._creating ? "创建中..." : "创建 Key"}</button>
           </div>
@@ -470,19 +570,14 @@ export class SettingsView extends LitElement {
     }
     return html`
       <div class="modal-overlay">
-        <div class="modal-box" role="dialog" aria-labelledby="key-display-title">
+        <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="key-display-title">
           <div class="modal-header">
             <h3 id="key-display-title">✓ API Key 已创建</h3>
             <button
               class="modal-close"
+              aria-label="关闭"
               @click=${() => {
-                if (this._keyModalChecked) {
-                  this._showKeyModal = false;
-                  this._newKey = null;
-                  this._rawKey = "";
-                  this._keyModalChecked = false;
-                  this._keyAutoCopied = false;
-                }
+                if (this._keyModalChecked) this.closeKeyModal();
               }}
             >×</button>
           </div>
@@ -505,13 +600,7 @@ export class SettingsView extends LitElement {
             <button
               class="submit-btn"
               ?disabled=${!this._keyModalChecked}
-              @click=${() => {
-                this._showKeyModal = false;
-                this._newKey = null;
-                this._rawKey = "";
-                this._keyModalChecked = false;
-                this._keyAutoCopied = false;
-              }}
+              @click=${() => this.closeKeyModal()}
             >关闭</button>
           </div>
         </div>
@@ -524,10 +613,10 @@ export class SettingsView extends LitElement {
       <div class="modal-overlay" @click=${(e: MouseEvent) => {
         if (e.target === e.currentTarget) this._showDeleteDialog = false;
       }}>
-        <div class="modal-box" role="dialog" aria-labelledby="delete-key-title">
+        <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="delete-key-title">
           <div class="modal-header">
             <h3 id="delete-key-title">确认删除 API Key</h3>
-            <button class="modal-close" @click=${() => (this._showDeleteDialog = false)}>×</button>
+            <button class="modal-close" aria-label="关闭" @click=${() => (this._showDeleteDialog = false)}>×</button>
           </div>
           <div class="modal-body">
             <p>确定要删除 <strong>"${this._deleteTarget?.name}"</strong> 吗？</p>

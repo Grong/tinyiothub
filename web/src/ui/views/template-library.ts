@@ -8,6 +8,8 @@ import { customElement, property, state } from 'lit/decorators.js';
 import './template-library.css';
 import { sceneApi } from '../../api/marketplace.js';
 import { templateRulesApi, type TemplateRulesReport } from '../../api/scene-pack.js';
+import { thingApi } from '../../api/things.js';
+import { attachModalShell } from '../shared/modal-shell.js';
 
 type Localized = string | { zh?: string; en?: string } | undefined;
 
@@ -59,10 +61,55 @@ export class TemplateLibrary extends LitElement {
   @state() private report: TemplateRulesReport | null = null;
   @state() private busy = false;
   @state() private applied = false;
+  /** 引用映射候选（既有物列表接口）；加载失败时退回手填 ID */
+  @state() private things: { id: string; name: string; displayName?: string }[] = [];
+  @state() private thingsError = '';
+  /** 高级选项：手填真实设备 ID */
+  @state() private manualMapping = false;
+  private shell: { el: HTMLElement; detach: () => void } | null = null;
 
   connectedCallback(): void {
     super.connectedCallback();
     void this.load();
+  }
+
+  disconnectedCallback(): void {
+    this.shell?.detach();
+    this.shell = null;
+    super.disconnectedCallback();
+  }
+
+  /** 模板库弹层外壳：Esc 关闭 / Tab 圈禁 / 焦点归还 */
+  protected updated(): void {
+    this.syncModalShell();
+  }
+
+  private syncModalShell(): void {
+    const panel = this.renderRoot.querySelector<HTMLElement>('.tl-panel');
+    if (this.shell && this.shell.el !== panel) {
+      this.shell.detach();
+      this.shell = null;
+    }
+    if (panel && !this.shell) {
+      this.shell = {
+        el: panel,
+        detach: attachModalShell(panel, { label: '模板库', onClose: () => this.close() }),
+      };
+    }
+  }
+
+  /** 引用映射候选：走既有物列表接口（不新增后端接口） */
+  private async loadThings(): Promise<void> {
+    try {
+      const res = await thingApi.list();
+      const items = res.result?.items ?? [];
+      this.things = items.map((t) => ({ id: t.id, name: t.name, displayName: t.displayName }));
+      this.thingsError = '';
+    } catch (e) {
+      this.things = [];
+      this.thingsError = e instanceof Error ? e.message : String(e);
+      this.manualMapping = true; // 列表不可用时退回手填，不留空选择器
+    }
   }
 
   private async load(): Promise<void> {
@@ -93,6 +140,9 @@ export class TemplateLibrary extends LitElement {
       this.selected = detail;
       this.mapping = Object.fromEntries(collectRefs(detail).map((r) => [r, '']));
       this.loading = false;
+      if (Object.keys(this.mapping).length > 0 && this.things.length === 0 && !this.thingsError) {
+        void this.loadThings();
+      }
     } catch (e) {
       this.loading = false;
       this.error = e instanceof Error ? e.message : String(e);
@@ -225,24 +275,63 @@ export class TemplateLibrary extends LitElement {
                     ${refs.length
                       ? html`
                           <div class="tl-mapping">
-                            <div class="tl-mapping__title">引用映射（slug → 真实设备 ID）</div>
+                            <div class="tl-mapping__title">引用映射（slug → 真实设备）</div>
                             ${refs.map(
                               (ref) => html`
                                 <label class="tl-mapping__row">
                                   <span>${ref}</span>
-                                  <input
-                                    class="input"
-                                    .value=${this.mapping[ref]}
-                                    @input=${(e: Event) => {
-                                      this.mapping = {
-                                        ...this.mapping,
-                                        [ref]: (e.target as HTMLInputElement).value,
-                                      };
-                                    }}
-                                  />
+                                  ${this.manualMapping
+                                    ? html`
+                                        <input
+                                          class="input"
+                                          aria-label=${`${ref} 对应的设备 ID`}
+                                          .value=${this.mapping[ref]}
+                                          @input=${(e: Event) => {
+                                            this.mapping = {
+                                              ...this.mapping,
+                                              [ref]: (e.target as HTMLInputElement).value,
+                                            };
+                                          }}
+                                        />
+                                      `
+                                    : html`
+                                        <select
+                                          class="input"
+                                          aria-label=${`${ref} 对应的设备`}
+                                          .value=${this.mapping[ref]}
+                                          @change=${(e: Event) => {
+                                            this.mapping = {
+                                              ...this.mapping,
+                                              [ref]: (e.target as HTMLSelectElement).value,
+                                            };
+                                          }}
+                                        >
+                                          <option value="">（未选择）</option>
+                                          ${this.things.map(
+                                            (t) => html`
+                                              <option value=${t.id}>
+                                                ${t.displayName ? `${t.displayName}（${t.name}）` : t.name}
+                                              </option>
+                                            `,
+                                          )}
+                                        </select>
+                                      `}
                                 </label>
                               `,
                             )}
+                            <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap;">
+                              <button
+                                class="btn btn--ghost btn--sm"
+                                @click=${() => {
+                                  this.manualMapping = !this.manualMapping;
+                                }}
+                              >${this.manualMapping ? '从物列表选择' : '手填 ID（高级）'}</button>
+                              ${this.thingsError
+                                ? html`<span role="alert" style="color: var(--danger-text); font-size: var(--text-xs);"
+                                    >${this.thingsError}，已退回手填 ID</span
+                                  >`
+                                : nothing}
+                            </div>
                           </div>
                         `
                       : html`<div class="tl-state tl-state--empty">该模板没有 watch/composite 规则引用。</div>`}

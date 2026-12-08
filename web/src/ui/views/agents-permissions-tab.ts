@@ -1,6 +1,7 @@
 import { html } from "lit";
 import { apiGet, apiPut } from "../../api/client.js";
 import { fetchAssistantSchedule, updateAssistantSchedule, type ScheduleSnapshot } from "../../api/assistant.js";
+import "./confirm-modal.js";
 
 export type PermissionMode = "read_only" | "ask" | "full_access";
 
@@ -21,12 +22,19 @@ interface TabState {
   error: string;
   scheduleError: string;
   loadedWorkspaceId: string | null;
+  /** 切到 full_access 后的二次确认待决（确认前不写后端） */
+  pendingFullAccess: boolean;
 }
 
 const tabStates = new Map<string, TabState>();
 
 /// 巡检间隔候选（分钟）。后端允许 1..1440；UI 从 5 分钟起，避免巡检过密。
 const INTERVAL_MINUTES = [5, 15, 30, 60, 120, 240, 720, 1440];
+
+/** 确认弹层参数对象必须稳定引用，否则每次重绘都会给子组件再排一次更新 */
+const FULL_ACCESS_CONFIRM_PARAMS: Record<string, string> = {
+  变更: "默认审批 → 完全权限",
+};
 
 function intervalOptions(currentSeconds: number): number[] {
   const current = Math.round(currentSeconds / 60);
@@ -45,6 +53,7 @@ function stateFor(workspaceId: string): TabState {
       error: "",
       scheduleError: "",
       loadedWorkspaceId: workspaceId,
+      pendingFullAccess: false,
     };
     tabStates.set(workspaceId, state);
   }
@@ -80,6 +89,35 @@ async function saveMode(workspaceId: string, mode: PermissionMode, onUpdate: () 
     state.saving = false;
     onUpdate();
   }
+}
+
+/** 切到 full_access 先要二次确认：返回 true 表示本次变更被挂起（未写后端） */
+function requestModeChange(
+  workspaceId: string,
+  mode: PermissionMode,
+  onUpdate: () => void,
+): boolean {
+  const state = stateFor(workspaceId);
+  if (mode === "full_access" && state.policy?.permissionMode !== "full_access") {
+    state.pendingFullAccess = true;
+    onUpdate();
+    return true;
+  }
+  void saveMode(workspaceId, mode, onUpdate);
+  return false;
+}
+
+function confirmFullAccess(workspaceId: string, onUpdate: () => void): void {
+  const state = stateFor(workspaceId);
+  state.pendingFullAccess = false;
+  onUpdate();
+  void saveMode(workspaceId, "full_access", onUpdate);
+}
+
+function cancelFullAccess(workspaceId: string, onUpdate: () => void): void {
+  const state = stateFor(workspaceId);
+  state.pendingFullAccess = false;
+  onUpdate();
 }
 
 async function saveScheduleEnabled(workspaceId: string, enabled: boolean, onUpdate: () => void): Promise<void> {
@@ -211,8 +249,16 @@ export function renderPermissionsTab(workspaceId: string, onUpdate: () => void) 
           class="select"
           .value=${mode}
           ?disabled=${state.saving}
-          @change=${(event: Event) =>
-            saveMode(workspaceId, (event.target as HTMLSelectElement).value as PermissionMode, onUpdate)}
+          @change=${(event: Event) => {
+            const select = event.target as HTMLSelectElement;
+            const deferred = requestModeChange(
+              workspaceId,
+              select.value as PermissionMode,
+              onUpdate,
+            );
+            // 确认前不写后端：select 回到当前生效的模式（Lit 不会重绑未变化的 .value）
+            if (deferred) select.value = mode;
+          }}
         >
           <option value="read_only" ?selected=${mode === "read_only"}>只读</option>
           <option value="ask" ?selected=${mode === "ask"}>默认审批</option>
@@ -231,6 +277,21 @@ export function renderPermissionsTab(workspaceId: string, onUpdate: () => void) 
       </div>
 
       ${state.error ? html`<div class="callout error" style="margin-top: 12px;">${state.error}</div>` : ""}
+
+      ${state.pendingFullAccess
+        ? html`
+            <confirm-modal
+              .open=${true}
+              .actionName=${"切换全局权限为完全权限"}
+              .thingName=${`工作区 ${workspaceId}`}
+              .parameters=${FULL_ACCESS_CONFIRM_PARAMS}
+              .danger=${true}
+              .loading=${state.saving}
+              @confirm=${() => confirmFullAccess(workspaceId, onUpdate)}
+              @cancel=${() => cancelFullAccess(workspaceId, onUpdate)}
+            ></confirm-modal>
+          `
+        : ""}
     </section>
   `;
 }
