@@ -3,11 +3,16 @@ import { customElement, state } from "lit/decorators.js";
 import { userApi } from "../../api/users.js";
 import type { User, CreateUserRequest } from "../../types/index.js";
 import { success, error as toastError } from "../components/toast.js";
+import { attachModalShell } from '../shared/modal-shell.js';
+import './confirm-modal.js';
+
+const SEARCH_DEBOUNCE_MS = 250;
 
 @customElement("view-users")
 export class UsersView extends LitElement {
-  @state() loading = true;
-  @state() error = "";
+  @state() initialLoading = true;
+  @state() refreshing = false;
+  @state() listError: string | null = null;
   @state() users: User[] = [];
   @state() searchKeyword = "";
   @state() page = 1;
@@ -30,6 +35,13 @@ export class UsersView extends LitElement {
   @state() newPwOld = "";
   @state() newPwNew = "";
 
+  @state() confirmOpen = false;
+  @state() confirmLoading = false;
+  private pendingConfirm: { kind: 'toggle' | 'delete'; user: User } | null = null;
+
+  private shells: Partial<Record<'user' | 'password', () => void>> = {};
+  private searchTimer: number | null = null;
+
   createRenderRoot() {
     return this;
   }
@@ -39,9 +51,43 @@ export class UsersView extends LitElement {
     this.loadData();
   }
 
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    if (this.searchTimer !== null) window.clearTimeout(this.searchTimer);
+    this.searchTimer = null;
+    this.detachShell('user');
+    this.detachShell('password');
+  }
+
+  updated(changedProperties: Map<string, unknown>) {
+    super.updated(changedProperties);
+    if (changedProperties.has('showModal')) {
+      if (this.showModal) this.attachShell('user');
+      else this.detachShell('user');
+    }
+    if (changedProperties.has('showPasswordModal')) {
+      if (this.showPasswordModal) this.attachShell('password');
+      else this.detachShell('password');
+    }
+  }
+
+  private attachShell(which: 'user' | 'password') {
+    const overlay = this.querySelector<HTMLElement>(`.modal-overlay[data-modal="${which}"]`);
+    if (!overlay) return;
+    const label = which === 'user' ? (this.editingUser ? '编辑用户' : '新建用户') : '修改密码';
+    const onClose = which === 'user' ? () => this.closeModal() : () => this.closePasswordModal();
+    this.detachShell(which);
+    this.shells[which] = attachModalShell(overlay, { label, onClose });
+  }
+
+  private detachShell(which: 'user' | 'password') {
+    this.shells[which]?.();
+    delete this.shells[which];
+  }
+
   async loadData() {
-    this.loading = true;
-    this.error = "";
+    if (!this.initialLoading) this.refreshing = true;
+    this.listError = null;
     try {
       const res = await userApi.getUsers({ page: this.page, pageSize: this.pageSize });
       const data = res.result;
@@ -51,9 +97,10 @@ export class UsersView extends LitElement {
         this.totalCount = data.pagination?.totalCount || this.users.length;
       }
     } catch (err: any) {
-      this.error = err.message || "加载用户列表失败";
+      this.listError = err.message || "加载用户列表失败";
     } finally {
-      this.loading = false;
+      this.initialLoading = false;
+      this.refreshing = false;
     }
   }
 
@@ -61,6 +108,22 @@ export class UsersView extends LitElement {
     this.page = p;
     this.loadData();
   }
+
+  private onSearchInput = (e: Event) => {
+    this.searchKeyword = (e.target as HTMLInputElement).value;
+    this.page = 1;
+    if (this.searchTimer !== null) window.clearTimeout(this.searchTimer);
+    this.searchTimer = window.setTimeout(() => {
+      this.searchTimer = null;
+      void this.loadData();
+    }, SEARCH_DEBOUNCE_MS);
+  };
+
+  private clearSearch = () => {
+    this.searchKeyword = '';
+    this.page = 1;
+    void this.loadData();
+  };
 
   get filteredUsers(): User[] {
     if (!this.searchKeyword) return this.users;
@@ -95,6 +158,7 @@ export class UsersView extends LitElement {
   }
 
   closeModal() {
+    this.detachShell('user');
     this.showModal = false;
     this.editingUser = null;
   }
@@ -136,28 +200,46 @@ export class UsersView extends LitElement {
     }
   }
 
-  async toggleDisable(u: User) {
-    const action = u.isDisabled ? "启用" : "禁用";
-    if (!confirm(`确定要${action}用户 "${u.displayName || u.id}" 吗？`)) return;
-    try {
-      await userApi.updateUser(u.id, { isDisabled: !u.isDisabled });
-      success(`用户已${action}`);
-      await this.loadData();
-    } catch (err: any) {
-      toastError(err.message || `${action}失败`);
-    }
+  askToggleDisable(u: User) {
+    this.pendingConfirm = { kind: 'toggle', user: u };
+    this.confirmOpen = true;
   }
 
-  async deleteUser(u: User) {
-    if (!confirm(`确定要删除用户 "${u.displayName || u.id}" 吗？此操作不可撤销。`)) return;
+  askDeleteUser(u: User) {
+    this.pendingConfirm = { kind: 'delete', user: u };
+    this.confirmOpen = true;
+  }
+
+  closeConfirm() {
+    this.confirmOpen = false;
+    this.pendingConfirm = null;
+  }
+
+  private onCancelConfirm = () => {
+    this.closeConfirm();
+  };
+
+  private onConfirm = async () => {
+    const pending = this.pendingConfirm;
+    if (!pending || this.confirmLoading) return;
+    this.confirmLoading = true;
     try {
-      await userApi.deleteUser(u.id);
-      success("用户已删除");
+      if (pending.kind === 'delete') {
+        await userApi.deleteUser(pending.user.id);
+        success('用户已删除');
+      } else {
+        const action = pending.user.isDisabled ? '启用' : '禁用';
+        await userApi.updateUser(pending.user.id, { isDisabled: !pending.user.isDisabled });
+        success(`用户已${action}`);
+      }
+      this.closeConfirm();
       await this.loadData();
     } catch (err: any) {
-      toastError(err.message || "删除失败");
+      toastError(err.message || '操作失败');
+    } finally {
+      this.confirmLoading = false;
     }
-  }
+  };
 
   openChangePassword(u: User) {
     this.passwordUser = u;
@@ -167,6 +249,7 @@ export class UsersView extends LitElement {
   }
 
   closePasswordModal() {
+    this.detachShell('password');
     this.showPasswordModal = false;
     this.passwordUser = null;
   }
@@ -189,51 +272,100 @@ export class UsersView extends LitElement {
   }
 
   render() {
-    if (this.loading) {
+    return html`
+      <div class="users-toolbar" style="display: flex; gap: 12px; margin-bottom: 16px; align-items: center;">
+        <input
+          type="text"
+          placeholder="搜索用户名、邮箱、手机..."
+          .value=${this.searchKeyword}
+          @input=${this.onSearchInput}
+          style="flex: 1; max-width: 300px;"
+        />
+        <button class="btn btn--primary" @click=${this.openCreate}>新建用户</button>
+      </div>
+      ${this.renderBody()}
+      ${this.totalPages > 1 ? html`
+        <div class="pagination">
+          <button class="btn btn--ghost btn--sm" ?disabled=${this.page <= 1} @click=${() => this.goToPage(this.page - 1)}>上一页</button>
+          <span class="pagination-info">第 ${this.page} / ${this.totalPages} 页，共 ${this.totalCount} 条</span>
+          <button class="btn btn--ghost btn--sm" ?disabled=${this.page >= this.totalPages} @click=${() => this.goToPage(this.page + 1)}>下一页</button>
+        </div>
+      ` : ""}
+      ${this.showModal ? this.renderModal() : nothing}
+      ${this.showPasswordModal ? this.renderPasswordModal() : nothing}
+      ${this.renderConfirmModal()}
+    `;
+  }
+
+  private renderBody() {
+    if (this.initialLoading) {
       return html`
-        <div style="display: flex; align-items: center; justify-content: center; padding: 60px;">
+        <div class="card" style="display: flex; align-items: center; justify-content: center; padding: 60px;">
           <span class="loading-spinner"></span>
           <span style="margin-left: 8px; color: var(--muted);">加载中...</span>
         </div>
       `;
     }
 
-    if (this.error) {
-      return html`
-        <div style="text-align: center; padding: 60px;">
-          <div style="color: var(--danger); margin-bottom: 12px;">${this.error}</div>
-          <button class="btn btn--primary" @click=${this.loadData}>重试</button>
-        </div>
-      `;
+    const errorBar = this.listError
+      ? html`
+          <div class="state-error" role="alert">
+            <span class="state-error__message">${this.listError}</span>
+            <button class="btn btn--ghost btn--sm state-error__retry" @click=${() => this.loadData()}>
+              重试
+            </button>
+          </div>
+        `
+      : nothing;
+
+    return html`
+      ${this.refreshing
+        ? html`<div class="state-refreshing" role="progressbar" aria-label="刷新中"></div>`
+        : nothing}
+      ${errorBar}
+      ${this.listError && this.users.length === 0 ? nothing : this.renderTable()}
+    `;
+  }
+
+  private renderTable() {
+    const rows = this.filteredUsers;
+    if (rows.length === 0) {
+      return this.searchKeyword
+        ? html`
+            <div class="state-empty state-empty--filtered">
+              <div class="state-empty__desc">没有匹配「${this.searchKeyword}」的用户</div>
+              <button class="btn btn--ghost btn--sm state-empty__action" @click=${this.clearSearch}>
+                清除筛选
+              </button>
+            </div>
+          `
+        : html`
+            <div class="state-empty">
+              <div class="state-empty__title">暂无用户</div>
+              <div class="state-empty__desc">还没有任何用户，先建一个吧</div>
+              <button class="btn btn--primary btn--sm state-empty__action" @click=${this.openCreate}>
+                新建用户
+              </button>
+            </div>
+          `;
     }
 
     return html`
-      <div style="display: flex; gap: 12px; margin-bottom: 16px; align-items: center;">
-        <input
-          type="text"
-          placeholder="搜索用户名、邮箱、手机..."
-          .value=${this.searchKeyword}
-          @input=${(e: Event) => { this.searchKeyword = (e.target as HTMLInputElement).value; this.page = 1; this.loadData(); }}
-          style="flex: 1; max-width: 300px;"
-        />
-        <button class="btn btn--primary" @click=${this.openCreate}>新建用户</button>
-      </div>
       <div class="card" style="overflow: hidden;">
         <table style="width: 100%; border-collapse: collapse;">
+          <caption class="sr-only">用户列表</caption>
           <thead>
             <tr style="border-bottom: 1px solid var(--border);">
-              <th style="padding: 12px 16px; text-align: left; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">用户</th>
-              <th style="padding: 12px 16px; text-align: left; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">邮箱</th>
-              <th style="padding: 12px 16px; text-align: left; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">手机</th>
-              <th style="padding: 12px 16px; text-align: left; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">状态</th>
-              <th style="padding: 12px 16px; text-align: left; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">最后登录</th>
-              <th style="padding: 12px 16px; text-align: right; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">操作</th>
+              <th scope="col" style="padding: 12px 16px; text-align: left; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">用户</th>
+              <th scope="col" style="padding: 12px 16px; text-align: left; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">邮箱</th>
+              <th scope="col" style="padding: 12px 16px; text-align: left; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">手机</th>
+              <th scope="col" style="padding: 12px 16px; text-align: left; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">状态</th>
+              <th scope="col" style="padding: 12px 16px; text-align: left; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">最后登录</th>
+              <th scope="col" style="padding: 12px 16px; text-align: right; font-size: var(--text-sm); color: var(--muted); font-weight: 500;">操作</th>
             </tr>
           </thead>
           <tbody>
-            ${this.filteredUsers.length === 0
-              ? html`<tr><td colspan="6" style="padding: 40px; text-align: center; color: var(--muted);">暂无用户</td></tr>`
-              : this.filteredUsers.map(u => html`
+            ${rows.map(u => html`
                 <tr style="border-bottom: 1px solid var(--border);">
                   <td style="padding: 12px 16px;">
                     <div style="display: flex; align-items: center; gap: 10px;">
@@ -258,32 +390,45 @@ export class UsersView extends LitElement {
                   <td style="padding: 12px 16px; text-align: right;">
                     <button class="btn btn--ghost btn--sm" style="font-size: var(--text-xs);" @click=${() => this.openEdit(u)}>编辑</button>
                     <button class="btn btn--ghost btn--sm" style="font-size: var(--text-xs);" @click=${() => this.openChangePassword(u)}>改密</button>
-                    <button class="btn btn--ghost btn--sm" style="font-size: var(--text-xs);" @click=${() => this.toggleDisable(u)}>
+                    <button class="btn btn--ghost btn--sm" style="font-size: var(--text-xs);" @click=${() => this.askToggleDisable(u)}>
                       ${u.isDisabled ? "启用" : "禁用"}
                     </button>
-                    <button class="btn btn--ghost btn--sm" style="font-size: var(--text-xs); color: var(--danger);" @click=${() => this.deleteUser(u)}>删除</button>
+                    <button class="btn btn--ghost btn--sm" style="font-size: var(--text-xs); color: var(--danger);" @click=${() => this.askDeleteUser(u)}>删除</button>
                   </td>
                 </tr>
               `)}
           </tbody>
         </table>
       </div>
-      ${this.totalPages > 1 ? html`
-        <div class="pagination">
-          <button class="btn btn--ghost btn--sm" ?disabled=${this.page <= 1} @click=${() => this.goToPage(this.page - 1)}>上一页</button>
-          <span class="pagination-info">第 ${this.page} / ${this.totalPages} 页，共 ${this.totalCount} 条</span>
-          <button class="btn btn--ghost btn--sm" ?disabled=${this.page >= this.totalPages} @click=${() => this.goToPage(this.page + 1)}>下一页</button>
-        </div>
-      ` : ""}
-      ${this.showModal ? this.renderModal() : nothing}
-      ${this.showPasswordModal ? this.renderPasswordModal() : nothing}
     `;
   }
 
+  renderConfirmModal() {
+    const pending = this.pendingConfirm;
+    const name = pending ? pending.user.displayName || pending.user.id : '';
+    const actionName = !pending
+      ? ''
+      : pending.kind === 'delete'
+        ? `删除用户「${name}」（不可撤销）`
+        : `${pending.user.isDisabled ? '启用' : '禁用'}用户「${name}」`;
+    const danger = pending?.kind === 'delete' || (pending?.kind === 'toggle' && !pending.user.isDisabled);
+    return html`
+      <confirm-modal
+        .open=${this.confirmOpen}
+        .actionName=${actionName}
+        .danger=${danger}
+        .loading=${this.confirmLoading}
+        @confirm=${this.onConfirm}
+        @cancel=${this.onCancelConfirm}
+      ></confirm-modal>
+    `;
+  }
+
+
   renderModal() {
     return html`
-      <div class="modal-overlay" role="dialog" aria-modal="true" aria-label=${this.editingUser ? "编辑用户" : "新建用户"} @click=${this.closeModal}>
-        <div class="modal" @click=${(e: Event) => e.stopPropagation()}>
+      <div class="modal-overlay" data-modal="user" role="dialog" aria-modal="true" aria-label=${this.editingUser ? "编辑用户" : "新建用户"}>
+        <div class="modal">
           <div class="modal-header">${this.editingUser ? "编辑用户" : "新建用户"}</div>
           <div class="modal-body">
             <div class="field">
@@ -328,8 +473,8 @@ export class UsersView extends LitElement {
 
   renderPasswordModal() {
     return html`
-      <div class="modal-overlay" role="dialog" aria-modal="true" aria-label="修改密码" @click=${this.closePasswordModal}>
-        <div class="modal" @click=${(e: Event) => e.stopPropagation()}>
+      <div class="modal-overlay" data-modal="password" role="dialog" aria-modal="true" aria-label="修改密码">
+        <div class="modal">
           <div class="modal-header">修改密码 — ${this.passwordUser?.displayName || this.passwordUser?.id}</div>
           <div class="modal-body">
             <div class="field">

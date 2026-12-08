@@ -138,7 +138,9 @@ export function isAgentMessage(m: ChatMessage): boolean {
 export class TicketsView extends LitElement {
   @state() tickets: Ticket[] = [];
   @state() detail: TicketDetail | null = null;
-  @state() loading = true;
+  @state() initialLoading = true;
+  @state() refreshing = false;
+  @state() listError: string | null = null;
   @state() detailLoading = false;
   @state() filterState = "";
   @state() unclaimedCount = 0;
@@ -186,7 +188,7 @@ export class TicketsView extends LitElement {
   }
 
   async loadList(silent = false) {
-    if (!silent) this.loading = true;
+    if (!silent && !this.initialLoading) this.refreshing = true;
     try {
       const res = await ticketApi.list({
         state: this.filterState || undefined,
@@ -196,11 +198,15 @@ export class TicketsView extends LitElement {
       this.tickets = res.tickets;
       this.unclaimedCount = res.unclaimedCount;
       this.sseConnected = true;
+      this.listError = null;
       this.stats = await ticketApi.statistics().catch(() => null);
     } catch (e) {
-      toastError(`工单加载失败: ${(e as Error).message}`);
+      const message = `工单加载失败: ${(e as Error).message}`;
+      this.listError = message;
+      toastError(message);
     } finally {
-      this.loading = false;
+      this.initialLoading = false;
+      this.refreshing = false;
     }
   }
 
@@ -286,7 +292,7 @@ export class TicketsView extends LitElement {
                 >${this.unclaimedCount} 待认领</span
               >`
             : nothing}
-          <button class="btn btn--ghost" @click=${() => this.loadList()} ?disabled=${this.loading}>刷新</button>
+          <button class="btn btn--ghost" @click=${() => this.loadList()} ?disabled=${this.refreshing}>刷新</button>
         </div>
         ${this.renderStats()}
         ${!this.sseConnected
@@ -329,11 +335,26 @@ export class TicketsView extends LitElement {
   }
 
   private renderList(): TemplateResult {
-    if (this.loading) {
+    if (this.initialLoading) {
       return html`${[1, 2, 3].map(() => html`<div class="ticket-row ticket-row--skeleton"></div>`)}`;
     }
+    const errorBar = this.listError
+      ? html`
+          <div class="state-error" role="alert">
+            <span class="state-error__message">${this.listError}</span>
+            <button class="btn btn--ghost btn--sm state-error__retry" @click=${() => this.loadList()}>
+              重试
+            </button>
+          </div>
+        `
+      : nothing;
+    const refreshingBar = this.refreshing
+      ? html`<div class="state-refreshing" role="progressbar" aria-label="刷新中"></div>`
+      : nothing;
     if (this.tickets.length === 0) {
+      if (this.listError) return html`${refreshingBar}${errorBar}`;
       return html`
+        ${refreshingBar}
         <div class="tickets-empty">
           <p>暂无待办工单——Agent 都搞定了</p>
           ${this.filterState !== "closed"
@@ -346,6 +367,7 @@ export class TicketsView extends LitElement {
       `;
     }
     return html`
+      ${refreshingBar}${errorBar}
       ${this.tickets.map(
         (t) => html`
           <div
