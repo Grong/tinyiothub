@@ -149,6 +149,54 @@ describe("定时任务 — 保存后关闭（Task 3.2）", () => {
   });
 });
 
+describe("定时任务 — 确认框不被 inert（C1）", () => {
+  it("确认框打开期间不重挂编辑弹层外壳：confirm-modal 上没有 inert", async () => {
+    const el = await createView();
+    el.openCreate();
+    await el.updateComplete;
+    el.formName = "改过的名字";
+    await el.updateComplete;
+
+    buttonByText(el, "取消").click();
+    await el.updateComplete;
+
+    const cm = confirmModal(el);
+    expect(cm.open).toBe(true);
+    expect(cm.hasAttribute("inert")).toBe(false);
+    expect(cm.inert).toBeFalsy();
+
+    // 取消确认后外壳挂回编辑弹层，用户可继续编辑
+    buttonByText(el.querySelector("confirm-modal") as ParentNode, "取消").click();
+    await el.updateComplete;
+
+    expect(cm.open).toBe(false);
+    expect(el.showModal).toBe(true);
+    const overlay = el.querySelector(".cron-modal-overlay") as HTMLElement;
+    expect(overlay.getAttribute("role")).toBe("dialog");
+    expect(document.activeElement && overlay.contains(document.activeElement)).toBe(true);
+  });
+
+  it("搜索输入在防抖窗口内重渲染不回退，250ms 后才应用筛选", async () => {
+    const el = await createView();
+    const input = el.querySelector(".cron-toolbar__search input") as HTMLInputElement;
+    expect(input).toBeTruthy();
+
+    input.value = "巡检";
+    input.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    expect(input.value).toBe("巡检");
+    expect(el.searchQuery).toBe("");
+
+    // 防抖窗口内的任意重渲染都不能把已输入字符写回旧值
+    el.showExecutionsPanel = true;
+    await el.updateComplete;
+    expect(input.value).toBe("巡检");
+
+    await vi.waitFor(() => expect(el.searchQuery).toBe("巡检"));
+  });
+});
+
 describe("定时任务 — 危险操作确认（Task 3.2）", () => {
   it("「立即运行」对 device_command 任务先弹确认，确认后才下发", async () => {
     const el = await createView();

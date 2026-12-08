@@ -42,6 +42,15 @@ function setInert(el: HTMLElement, value: boolean): void {
   }
 }
 
+/** 全局反馈宿主不能 inert：否则弹层内的失败 toast 既不播报也点不掉。 */
+function isToastHost(el: HTMLElement): boolean {
+  return (
+    el.tagName.toLowerCase() === 'toast-container' ||
+    el.id === 'toast-container' ||
+    el.classList.contains('toast-container')
+  );
+}
+
 /** overlay 自身及其祖先链之外的所有元素（背景），逐层取兄弟节点。 */
 function backgroundElements(overlay: HTMLElement): HTMLElement[] {
   const result: HTMLElement[] = [];
@@ -51,7 +60,7 @@ function backgroundElements(overlay: HTMLElement): HTMLElement[] {
     const parent: HTMLElement | null = node.parentElement;
     if (!parent) break;
     for (const child of Array.from(parent.children)) {
-      if (child !== node) result.push(child as HTMLElement);
+      if (child !== node && !isToastHost(child as HTMLElement)) result.push(child as HTMLElement);
     }
     if (parent === body) break;
     node = parent;
@@ -59,9 +68,13 @@ function backgroundElements(overlay: HTMLElement): HTMLElement[] {
   return result;
 }
 
+/** 同一 overlay 只允许一层外壳：重复 attach 先卸旧层，避免监听叠加与重复 inert。 */
+const attachedShells = new WeakMap<HTMLElement, () => void>();
+
 export function attachModalShell(overlay: HTMLElement, options: ModalShellOptions): () => void {
   const doc = overlay.ownerDocument;
   const win = doc.defaultView;
+  attachedShells.get(overlay)?.();
   const previouslyFocused = doc.activeElement as HTMLElement | null;
 
   overlay.setAttribute('role', 'dialog');
@@ -127,9 +140,10 @@ export function attachModalShell(overlay: HTMLElement, options: ModalShellOption
   }
 
   let detached = false;
-  return () => {
+  const detach = () => {
     if (detached) return;
     detached = true;
+    if (attachedShells.get(overlay) === detach) attachedShells.delete(overlay);
     doc.removeEventListener('keydown', onKeydown, true);
     win?.removeEventListener('keydown', onKeydown, true);
     overlay.removeEventListener('click', onClick);
@@ -138,4 +152,6 @@ export function attachModalShell(overlay: HTMLElement, options: ModalShellOption
       previouslyFocused.focus();
     }
   };
+  attachedShells.set(overlay, detach);
+  return detach;
 }

@@ -4,6 +4,7 @@ import { SignalWatcher } from "@lit-labs/signals";
 import { thingApi } from "../../api/things.js";
 import { apiPut, getWorkspaceId } from "../../api/client.js";
 import { attachModalShell } from "../shared/modal-shell.js";
+import { levelLabel } from "../shared/format.js";
 import "./confirm-modal.js";
 import "./template-library.js";
 import {
@@ -228,6 +229,9 @@ export class DevicesView extends SignalWatcher(LitElement) {
   @state() pageSize = 20;
 
   @state() searchName = "";
+
+  /** 搜索输入写 URL 的防抖定时器 */
+  private searchDebounceTimer?: ReturnType<typeof setTimeout>;
 
   @state() selectedDevice: ThingProfile | null = null;
   @state() exportingTemplate = false;
@@ -644,6 +648,10 @@ export class DevicesView extends SignalWatcher(LitElement) {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._unsubI18n?.();
+    if (this.searchDebounceTimer) {
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = undefined;
+    }
     // 不断开 SSE — 缓存层管理连接生命周期
     document.removeEventListener("click", this._boundCloseTagEditor);
     document.removeEventListener("thing-updated", this._boundHandleDeviceUpdated);
@@ -657,6 +665,8 @@ export class DevicesView extends SignalWatcher(LitElement) {
   async loadDevices() {
     this.writeListUrl();
     this.listError = null;
+    // 进入列表路径即离开详情错误态：否则后退 / 侧边栏都回不到列表。
+    this.error = "";
     if (!this.initialLoading) this.refreshing = true;
     try {
       const params: Record<string, any> = {
@@ -694,6 +704,7 @@ export class DevicesView extends SignalWatcher(LitElement) {
    *  不是 page/pageSize——后者会被 serde 静默丢弃，limit 缺省 50、clamp 上限 200。
    *  （loadDevices 的表格分页有同款历史坑；终审 I-1，2026-10-20） */
   async loadThingTree() {
+    if (!this.initialLoading) this.refreshing = true;
     this.treeLoading = true;
     this.treeError = "";
     try {
@@ -708,6 +719,9 @@ export class DevicesView extends SignalWatcher(LitElement) {
       this.treeTruncated = false;
     } finally {
       this.treeLoading = false;
+      this.refreshing = false;
+      // 树视图是列表的首屏分支：必须收口 initialLoading，否则整页永远停在 spinner。
+      this.initialLoading = false;
     }
   }
 
@@ -743,16 +757,18 @@ export class DevicesView extends SignalWatcher(LitElement) {
       // 触发 thingCache 初始化（建立 SSE 连接），同时获取详情 + 活跃告警
       const [profile, alarms] = await Promise.all([
         thingApi.getProfile(id),
-        // 告警计数失败不阻塞详情渲染
-        alarmApi.getAlarms({ deviceIds: [id], statuses: ["active"] }).catch(() => null),
+        // 告警计数失败不阻塞详情渲染；pageSize 保证接口无 totalCount 时不丢数
+        alarmApi
+          .getAlarms({ deviceIds: [id], statuses: ["active"], pageSize: 100 })
+          .catch(() => null),
         thingCache.getDevices(),
       ]);
       if (this.appliedRoute !== id) return;
       const result: any = profile.result || null;
       const alarmResult: any = alarms?.result ?? null;
-      const activeAlarms = Array.isArray(alarmResult?.data)
-        ? alarmResult.data.length
-        : (alarmResult?.pagination?.totalCount ?? 0);
+      // 计数优先用分页总数：data 只是当前页（后端默认 page_size=20）。
+      const activeAlarms =
+        alarmResult?.pagination?.totalCount ?? alarmResult?.data?.length ?? 0;
 
       // 将属性存入缓存，SSE 推送时只更新 currentValue
       if (result?.properties?.length) {
@@ -971,6 +987,16 @@ export class DevicesView extends SignalWatcher(LitElement) {
     const url = this.listUrl();
     if (`${window.location.pathname}${window.location.search}` === url) return;
     window.history.replaceState({}, "", url);
+  }
+
+
+  /** 搜索输入 250ms 内不写 URL：每击键 replaceState 会污染历史并拖慢输入。 */
+  private debouncedWriteListUrl() {
+    if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
+    this.searchDebounceTimer = setTimeout(() => {
+      this.searchDebounceTimer = undefined;
+      this.writeListUrl();
+    }, 250);
   }
 
 
@@ -2025,11 +2051,10 @@ export class DevicesView extends SignalWatcher(LitElement) {
     }
 
     if (this.error) {
-      const retryId = this.detailThingId || this.getThingIdFromPath();
       return html`
         <div class="page-error">
           <div class="page-error__message">${this.error}</div>
-          <button class="btn btn--primary" @click=${() => retryId ? this.loadDeviceDetail(retryId) : this.loadDevices()}>重试</button>
+          <button class="btn btn--primary" @click=${() => this.retryError()}>重试</button>
         </div>
       `;
     }
@@ -2073,6 +2098,14 @@ export class DevicesView extends SignalWatcher(LitElement) {
     return match ? decodeURIComponent(match[1]) : "";
   }
 
+
+  /** 只按 URL 判定错误页重试方向：残留的 detailThingId 会把详情拉回列表 URL 之下。 */
+  private retryError() {
+    const thingId = this.getThingIdFromPath();
+    if (thingId) void this.loadDeviceDetail(thingId);
+    else void this.loadDevices();
+  }
+
   renderToolbar() {
     return html`
       <div class="toolbar">
@@ -2081,7 +2114,7 @@ export class DevicesView extends SignalWatcher(LitElement) {
             type="text"
             placeholder="搜索物名称..."
             .value=${this.searchName}
-            @input=${(e: Event) => { this.searchName = (e.target as HTMLInputElement).value; this.writeListUrl(); }}
+            @input=${(e: Event) => { this.searchName = (e.target as HTMLInputElement).value; this.debouncedWriteListUrl(); }}
             @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter") { this.page = 1; this.loadDevices(); } }}
           />
         </div>
@@ -2819,12 +2852,6 @@ export class DevicesView extends SignalWatcher(LitElement) {
   }
 
 
-  levelLabel2(level: string): string {
-    const m: Record<string, string> = { Info: "信息", Warning: "警告", Error: "错误", Critical: "严重", info: "信息", warning: "警告", error: "错误", critical: "严重" };
-    return m[level] || level;
-  }
-
-
   statusLabel2(status: string): string {
     const s = status?.toLowerCase();
     const m: Record<string, string> = { active: "活跃", acknowledged: "已确认", resolved: "已解决", suppressed: "已抑制" };
@@ -3019,7 +3046,7 @@ export class DevicesView extends SignalWatcher(LitElement) {
                     <button class="level-chip ${this.ruleFormLevel === lvl ? 'level-chip--active' : ''}"
                       style="--chip-color: ${colors[lvl] || 'var(--muted)'};"
                       @click=${() => { this.ruleFormLevel = lvl; }}>
-                      ${this.levelLabel2(lvl)}
+                      ${levelLabel(lvl)}
                     </button>
                   `;
                 })}

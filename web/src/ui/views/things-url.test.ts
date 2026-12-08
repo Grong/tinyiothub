@@ -126,6 +126,87 @@ describe('物列表 URL 状态 · 详情 / 列表由 URL 驱动', () => {
   });
 });
 
+describe('物列表 URL 状态 · 树视图首屏（C2）', () => {
+  it('/things?view=tree 挂载后 initialLoading 收口，渲染工具栏与树而非整页 spinner', async () => {
+    listThingsMock.mockResolvedValue({
+      result: {
+        items: [{ id: 'a', name: '物a', displayName: '物a', category: 'sensors' }],
+        total: 1,
+      },
+    });
+
+    const el = await mountView(null, '/things?view=tree');
+    await el.updateComplete;
+
+    expect(el.viewMode).toBe('tree');
+    expect(el.initialLoading).toBe(false);
+    expect(el.querySelector('.page-loading')).toBeNull();
+    expect(el.querySelector('.toolbar')).toBeTruthy();
+    expect(el.querySelector('.st-tree')).toBeTruthy();
+    expect(listThingsMock).toHaveBeenLastCalledWith({ limit: '200' });
+  });
+});
+
+describe('物详情错误态（I2）', () => {
+  it('getProfile 失败后后退到 /things：清 error、列表渲染、URL 是 /things', async () => {
+    getProfileMock.mockRejectedValue(new Error('详情加载失败'));
+    const el = await mountView('x', '/things/x');
+    await vi.waitFor(() => expect(el.error).toBe('详情加载失败'));
+    expect(el.querySelector('.page-error')).toBeTruthy();
+
+    window.history.pushState({}, '', '/things');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+
+    await vi.waitFor(() => expect(el.selectedDevice).toBeNull());
+    await vi.waitFor(() => expect(el.error).toBe(''));
+    await el.updateComplete;
+
+    expect(window.location.pathname).toBe('/things');
+    expect(el.querySelector('.device-list')).toBeTruthy();
+    expect(el.querySelector('.page-error')).toBeNull();
+    expect(getProfileMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('错误页重试只按 URL：/things 下重试走列表，不再用 detailThingId 拉详情', async () => {
+    getProfileMock.mockRejectedValueOnce(new Error('详情加载失败'));
+    const el = await mountView('x', '/things/x');
+    await vi.waitFor(() => expect(el.error).toBe('详情加载失败'));
+    const profileCalls = getProfileMock.mock.calls.length;
+
+    // URL 已回到列表（状态还没来得及重载）时点重试
+    window.history.replaceState({}, '', '/things');
+    (el.querySelector('.page-error button') as HTMLButtonElement).click();
+
+    await vi.waitFor(() => expect(el.error).toBe(''));
+    expect(getProfileMock).toHaveBeenCalledTimes(profileCalls);
+    expect(listThingsMock).toHaveBeenCalled();
+    expect(window.location.pathname).toBe('/things');
+    expect(el.querySelector('.device-list')).toBeTruthy();
+  });
+});
+
+describe('物列表 URL 状态 · 搜索防抖（M3）', () => {
+  it('输入时不逐字符写 URL；250ms 后写入 q，且重渲染不回退输入值', async () => {
+    const el = await mountView(null, '/things');
+    const input = el.querySelector('.filter-bar__search input') as HTMLInputElement;
+
+    input.value = '电表';
+    input.dispatchEvent(new Event('input'));
+    await el.updateComplete;
+
+    expect(new URLSearchParams(window.location.search).get('q')).toBeNull();
+    expect(el.searchName).toBe('电表');
+
+    el.requestUpdate();
+    await el.updateComplete;
+    expect(input.value).toBe('电表');
+
+    await vi.waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get('q')).toBe('电表'),
+    );
+  });
+});
+
 describe('物列表 URL 状态 · 写回', () => {
   it('筛选变化后 location.search 含 status=online', async () => {
     const el = await mountView(null, '/things');

@@ -141,6 +141,8 @@ export class CronView extends LitElement {
   @state() jobs: Job[] = [];
   @state() statistics: JobStatistics | null = null;
   @state() searchQuery = "";
+  /** 输入框的即时值：重渲染时不能回退到防抖后的 searchQuery */
+  @state() searchInput = "";
   @state() filterType = "";
   @state() filterStatus = ""; // "enabled" | "disabled" | "running" | ""
 
@@ -217,7 +219,7 @@ export class CronView extends LitElement {
   }
 
   updated() {
-    if (this.showModal && !this.modalShell) {
+    if (!this.shellSuspendedForConfirm && this.showModal && !this.modalShell) {
       const overlay = this.querySelector<HTMLElement>(".cron-modal-overlay");
       if (overlay) {
         this.modalShell = attachModalShell(overlay, {
@@ -798,6 +800,7 @@ export class CronView extends LitElement {
 
   private onSearchInput(e: Event) {
     const value = (e.target as HTMLInputElement).value;
+    this.searchInput = value;
     if (this.searchDebounceTimer) {
       clearTimeout(this.searchDebounceTimer);
     }
@@ -815,7 +818,7 @@ export class CronView extends LitElement {
           <input
             type="text"
             placeholder="搜索任务名称或 Cron 表达式..."
-            .value=${this.searchQuery}
+            .value=${this.searchInput}
             @input=${this.onSearchInput}
           />
         </div>
@@ -861,6 +864,7 @@ export class CronView extends LitElement {
 
   private clearFilters() {
     this.searchQuery = "";
+    this.searchInput = "";
     this.filterType = "";
     this.filterStatus = "";
     this.page = 1;

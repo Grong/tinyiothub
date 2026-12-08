@@ -174,4 +174,61 @@ describe('attachModalShell', () => {
     expect(onClose2).toHaveBeenCalledTimes(1);
     detach2();
   });
+
+  it('toast 宿主（tag / #id / .class）不进入 inert，弹层内的全局反馈仍可播报', () => {
+    for (const toastMarkup of [
+      '<toast-container id="toast-container" role="status" aria-live="polite"></toast-container>',
+      '<div id="toast-container" role="status" aria-live="polite"></div>',
+      '<div class="toast-container" role="status" aria-live="polite"></div>',
+    ]) {
+      document.body.innerHTML = `
+        <button id="outside">背景按钮</button>
+        <div id="app">
+          <button id="trigger">打开弹层</button>
+          <div id="overlay" class="modal-overlay"><button id="first">第一个</button></div>
+          ${toastMarkup}
+        </div>
+      `;
+      const overlay = document.getElementById('overlay') as HTMLElement;
+      const trigger = document.getElementById('trigger') as HTMLElement;
+
+      const detach = attachModalShell(overlay, { label: '编辑用户', onClose: () => {} });
+      const toast = overlay.parentElement!.querySelector<HTMLElement>(
+        'toast-container, #toast-container, .toast-container',
+      )!;
+
+      expect(toast.hasAttribute('inert'), toastMarkup).toBe(false);
+      expect(trigger.hasAttribute('inert'), toastMarkup).toBe(true);
+      detach();
+    }
+  });
+
+  it('同一 overlay 重复 attach 先卸旧壳：Esc 只到最新一层，旧 detach 不再解新壳的 inert', () => {
+    const fx = mount();
+    const firstOnClose = vi.fn();
+    const secondOnClose = vi.fn();
+
+    const detachFirst = attachModalShell(fx.overlay, {
+      label: '旧层',
+      onClose: firstOnClose,
+    });
+    const detachSecond = attachModalShell(fx.overlay, {
+      label: '新层',
+      onClose: secondOnClose,
+    });
+
+    fx.first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(firstOnClose).not.toHaveBeenCalled();
+    expect(secondOnClose).toHaveBeenCalledTimes(1);
+
+    detachFirst();
+    expect(fx.trigger.hasAttribute('inert')).toBe(true);
+
+    fx.first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(secondOnClose).toHaveBeenCalledTimes(2);
+
+    detachSecond();
+    expect(fx.trigger.hasAttribute('inert')).toBe(false);
+    expect(fx.outside.hasAttribute('inert')).toBe(false);
+  });
 });

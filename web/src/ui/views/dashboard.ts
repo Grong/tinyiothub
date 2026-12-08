@@ -19,6 +19,7 @@ export class DashboardView extends LitElement {
   @state() recentAlarms: RecentAlarm[] = [];
   @state() metrics?: DashboardMetrics;
   @state() quickDevices: QuickThing[] = [];
+  @state() alarmsUnavailable = false;
 
   createRenderRoot() {
     return this;
@@ -32,18 +33,23 @@ export class DashboardView extends LitElement {
   async loadData() {
     this.loading = true;
     this.error = "";
+    this.alarmsUnavailable = false;
     try {
+      // 每个区块独立降级：单个接口失败不应让整页空白。
       const [statsRes, distRes, alarmsRes, devicesRes, metricsRes] = await Promise.all([
-        ApiClient.get<any>("/monitoring/stats"),
-        ApiClient.get<any>("/things/admin/distribution"),
-        ApiClient.get<any>("/alarms/recent", { limit: 10 }),
-        ApiClient.get<any>("/things/admin/quick", { limit: 8 }),
-        ApiClient.get<any>("/monitoring/metrics"),
+        ApiClient.get<any>("/monitoring/stats").catch(() => null),
+        ApiClient.get<any>("/things/admin/distribution").catch(() => null),
+        ApiClient.get<any>("/alarms/recent", { limit: 10 }).catch(() => null),
+        ApiClient.get<any>("/things/admin/quick", { limit: 8 }).catch(() => null),
+        ApiClient.get<any>("/monitoring/metrics").catch(() => null),
       ]);
 
+      if (!statsRes) throw new Error("加载监控概览失败");
+      this.alarmsUnavailable = !alarmsRes;
+
       this.stats = statsRes.result || undefined;
-      this.distribution = distRes.result || undefined;
-      this.recentAlarms = (alarmsRes.result || []).map((a: any) => ({
+      this.distribution = distRes?.result || undefined;
+      this.recentAlarms = (alarmsRes?.result || []).map((a: any) => ({
         id: a.id,
         thingId: a.thingId,
         deviceName: a.deviceName,
@@ -52,14 +58,14 @@ export class DashboardView extends LitElement {
         createdAt: a.createdAt,
         status: a.status,
       }));
-      this.quickDevices = (devicesRes.result || []).map((d: any) => ({
+      this.quickDevices = (devicesRes?.result || []).map((d: any) => ({
         id: d.id,
         name: d.name,
         status: d.status,
         lastSeen: d.lastSeen,
         category: d.category || d.type || "unknown",
       }));
-      this.metrics = metricsRes.result || undefined;
+      this.metrics = metricsRes?.result || undefined;
     } catch (err: any) {
       this.error = err.message || "加载仪表盘失败";
     } finally {
@@ -223,20 +229,36 @@ export class DashboardView extends LitElement {
   }
 
   renderRecentAlarms() {
+    const activeAlarms = this.stats?.activeAlarms ?? 0;
     return html`
       <div class="card" style="padding: 20px;">
         <div style="font-weight: 600; margin-bottom: 16px;">最近告警</div>
-        ${this.recentAlarms.length === 0
-          ? html`
-            <div class="empty-center">
-              <div class="empty-center__icon">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                </svg>
-              </div>
-              <div class="empty-center__text">暂无告警，系统运行正常</div>
+        ${this.alarmsUnavailable
+          ? html`<div class="empty-center">
+              <div class="empty-center__text">最近告警加载失败，请稍后重试</div>
             </div>`
-          : html`
+          : this.recentAlarms.length === 0
+            ? html`
+              <div class="empty-center">
+                <div class="empty-center__icon">
+                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                  </svg>
+                </div>
+                <div class="empty-center__text">
+                  ${activeAlarms > 0
+                    ? `当前有 ${formatNumber(activeAlarms)} 条活跃告警，最近告警列表为空`
+                    : '最近没有新的告警'}
+                </div>
+                ${activeAlarms > 0
+                  ? html`<a class="btn btn--ghost btn--sm" href="/alarms" @click=${(e: Event) => {
+                      e.preventDefault();
+                      window.history.pushState({}, '', '/alarms');
+                      window.dispatchEvent(new PopStateEvent('popstate'));
+                    }}>查看告警中心</a>`
+                  : ''}
+              </div>`
+            : html`
             <div style="display: flex; flex-direction: column; gap: 8px;">
               ${this.recentAlarms.slice(0, 5).map(a => html`
                 <div class="recent-alarm-row" style="display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px; background: var(--bg-subtle);">

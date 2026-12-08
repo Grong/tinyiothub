@@ -11,8 +11,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "lit";
-import { renderDetailEvents, renderDetailProperties } from "./things-detail.js";
-import { formatDateTime } from "../shared/format.js";
+import { renderDetailAlarms, renderDetailEvents, renderDetailProperties } from "./things-detail.js";
+import { formatDateTime, levelLabel } from "../shared/format.js";
 import type { DevicesView } from "./things.js";
 import type { ThingProfile, ThingProperty } from "../../types/index.js";
 import { thingApi } from "../../api/things.js";
@@ -341,6 +341,28 @@ describe("物详情 — activeAlarms 数据来源（Task 3.2）", () => {
 
     expect(el.selectedDevice?.overview.activeAlarms).toBe(0);
   });
+
+  it("计数优先用 pagination.totalCount，不被默认分页 20 截断（25 条 → 25）", async () => {
+    getAlarmsMock.mockResolvedValue({
+      result: {
+        // 后端默认 page_size=20：data 只有当前页，totalCount 才是真实总数
+        data: Array.from({ length: 20 }, (_, i) => ({
+          id: `a${i}`,
+          thingId: "t1",
+          status: "active",
+        })),
+        pagination: { totalCount: 25 },
+      },
+    });
+
+    const el = await createThingsView();
+    await el.loadDeviceDetail("t1");
+
+    expect(getAlarmsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceIds: ["t1"], statuses: ["active"], pageSize: 100 }),
+    );
+    expect(el.selectedDevice?.overview.activeAlarms).toBe(25);
+  });
 });
 
 describe("历史曲线模态框（Task 3.2）", () => {
@@ -428,6 +450,48 @@ describe("物详情属性表语义（Task 4.4）", () => {
     const el = mountEvents(hostStub(p));
 
     expect(el.querySelector(".event-badge")?.textContent?.trim()).toBe("严重");
+  });
+
+  it("告警页签与规则徽标也走共享 levelLabel（Error → 严重，不再出现「错误」）", () => {
+    const p = profile([prop()]);
+    const host = {
+      ...hostStub(p),
+      deviceAlarms: [
+        { id: "a1", thingId: "t1", alarmLevel: "Error", message: "压力越限" },
+      ],
+      deviceAlarmsError: "",
+      alarmsLoading: false,
+      alarmRules: [
+        {
+          id: "r1",
+          name: "压力规则",
+          alarmLevel: "Error",
+          condition: {},
+          isEnabled: true,
+          propertyId: "p1",
+        },
+      ],
+      rulesLoading: false,
+      rulesError: "",
+      loadDeviceAlarms: vi.fn(),
+      openNewRule: vi.fn(),
+      formatCondition: () => "",
+      toggleRule: vi.fn(),
+      openEditRule: vi.fn(),
+      deleteRule: vi.fn(),
+    } as unknown as DevicesView;
+
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    mounted.push(el);
+    render(renderDetailAlarms(host), el);
+
+    const badges = [...el.querySelectorAll(".alarm-rule-badge")].map((b) => b.textContent?.trim());
+    expect(badges.length).toBe(2);
+    for (const label of badges) {
+      expect(label).toBe(levelLabel("Error"));
+      expect(label).toBe("严重");
+    }
   });
 });
 

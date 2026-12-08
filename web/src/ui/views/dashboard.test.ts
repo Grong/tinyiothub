@@ -136,4 +136,28 @@ describe('概览页最近告警（Task 4.4）', () => {
     expect(values[1]).toBe(formatNumber(stats.activeAlarms));
     expect(el.textContent).toContain(formatNumber(metrics.network.inbound));
   });
+
+  it('最近告警为空但仍有活跃告警时，不谎报「系统运行正常」并给出出口', async () => {
+    getMock.mockImplementation((endpoint: string) => {
+      if (endpoint === '/alarms/recent') return Promise.resolve({ code: 0, msg: '', result: [] });
+      return Promise.resolve(responseFor(endpoint));
+    });
+    const el = await createView();
+
+    expect(el.textContent).not.toContain('系统运行正常');
+    expect(el.textContent).toContain(`${formatNumber(stats.activeAlarms)} 条活跃告警`);
+    const link = el.querySelector('a[href="/alarms"]');
+    expect(link).not.toBeNull();
+  });
+
+  it('最近告警接口失败时显示加载失败，而不是假装没有告警', async () => {
+    getMock.mockImplementation((endpoint: string) => {
+      if (endpoint === '/alarms/recent') return Promise.reject(new Error('boom'));
+      return Promise.resolve(responseFor(endpoint));
+    });
+    const el = await createView();
+
+    expect(el.textContent).toContain('最近告警加载失败');
+    expect(el.textContent).not.toContain('最近没有新的告警');
+  });
 });

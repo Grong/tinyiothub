@@ -635,7 +635,7 @@ export function renderDetailAlarms(host: DevicesView) {
                   <div class="alarm-rule-item" style="animation: ruleFadeIn 0.35s var(--ease-out) both;">
                     <div class="alarm-rule-item__main">
                       <div class="alarm-rule-item__header">
-                        <span class="alarm-rule-badge alarm-rule-badge--${(a.alarmLevel || '').toLowerCase()}">${host.levelLabel2(a.alarmLevel || '')}</span>
+                        <span class="alarm-rule-badge alarm-rule-badge--${(a.alarmLevel || '').toLowerCase()}">${levelLabel(a.alarmLevel || '')}</span>
                         <span class="alarm-rule-item__name">${a.message}</span>
                       </div>
                       <div class="alarm-rule-item__meta">
@@ -692,7 +692,7 @@ export function renderDetailAlarms(host: DevicesView) {
                       <div class="alarm-rule-item__main">
                         <div class="alarm-rule-item__header">
                           <span class="alarm-rule-item__name">${rule.name}</span>
-                          <span class="alarm-rule-badge alarm-rule-badge--${rule.alarmLevel.toLowerCase()}">${host.levelLabel2(rule.alarmLevel)}</span>
+                          <span class="alarm-rule-badge alarm-rule-badge--${rule.alarmLevel.toLowerCase()}">${levelLabel(rule.alarmLevel)}</span>
                           ${rule.notificationConfig?.enabled
                             ? html`<span class="alarm-rule-item__notify-icon" title="通知已开启">🔔</span>`
                             : nothing
