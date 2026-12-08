@@ -164,9 +164,9 @@ components:
 
 - **Shell 网格**: 导航列 (220px) + 内容列，顶栏行 (56px)。导航可折叠至 0（`.shell--nav-collapsed` / chat-focus 模式），折叠过渡 200ms ease-out。
 - **内容密度**: 紧凑运维密度——正文 14px、按钮 13px、卡片内边距 20px (--space-5)。不追求宽松呼吸感，追求单屏信息量。
-- **间距节奏**: 4px 基数的九级阶梯 (4/8/12/16/20/24/32/40/60)，视图内禁止硬编码像素（1px 边框、媒体查询断点、画布尺寸除外）。
+- **间距节奏**: 4px 基数的十级阶梯 (4/8/12/16/20/24/32/40/60/80)，视图内禁止硬编码像素（1px 边框、媒体查询断点、画布尺寸除外）。
 - **响应式**: 主断点 1100px（布局收敛），辅助 600px / 400px（移动覆写在 `layout.mobile.css`）。
-- **层级**: 九级 z-index 阶梯（base 0 → dropdown 100 → sticky 200 → modal-backdrop 300 → modal 400 → popover 500 → toast 600 → tooltip 700 → loading 800）。
+- **层级**: 七级 z-index 阶梯（dropdown 100 → sticky 200 → modal-backdrop 300 → modal 400 → toast 600 → tooltip 700 → max 9999）。局部堆叠用 0/1/2；不要在业务样式里写裸数字。
 
 ## Elevation & Depth
 
@@ -216,7 +216,7 @@ components:
 
 ### Inputs / Fields
 
-- **Style:** 舱面卡底 + 1px 细分隔线 (#27272a) + 默认圆角 (10px) + padding (11px 12px)
+- **Style:** 舱面卡底 + 1px `--border-input`（暗 `#6b6b76` / 亮 `#8f8f99`，≥3:1）+ 默认圆角 (10px) + padding (11px 12px)
 - **Focus:** 边框变信号蓝 + 3px 15% 信号蓝光晕环
 - **Hover（未聚焦）:** 边框升至 #52525b
 - **Disabled:** 50% 透明度；placeholder 用弱化文本色

@@ -138,22 +138,46 @@ describe('Task 4.1 令牌、玻璃配方与 100vh', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('100vh 必须有同一选择器的 100dvh 兜底', () => {
+  it('100vh 必须有同一选择器、同一属性的 100dvh 兜底', () => {
     const offenders: string[] = [];
+    const vhPropsOf = (body: string): string[] =>
+      [...body.matchAll(/\b(min-height|height)\s*:\s*([^;]+);/g)]
+        .filter((match) => VH.test(match[2]))
+        .map((match) => match[1]);
     for (const file of STYLE_FILES) {
       if (VH_EXEMPT.has(file)) continue;
       const leaves = leafRules(readCss(file));
-      const fallbacks = new Set(
-        leaves
-          .filter((leaf) => leaf.inDvhSupports && DVH.test(leaf.body))
-          .map((leaf) => leaf.selector),
-      );
+      const fallbacks = new Set<string>();
       for (const leaf of leaves) {
-        if (!VH.test(leaf.body) || DVH.test(leaf.body)) continue;
-        if (fallbacks.has(leaf.selector)) continue;
-        offenders.push(`${file} → ${leaf.selector}`);
+        if (!leaf.inDvhSupports) continue;
+        for (const match of leaf.body.matchAll(/\b(min-height|height)\s*:\s*([^;]+);/g)) {
+          if (DVH.test(match[2])) fallbacks.add(`${leaf.selector}|${match[1]}`);
+        }
+      }
+      for (const leaf of leaves) {
+        for (const prop of vhPropsOf(leaf.body)) {
+          if (fallbacks.has(`${leaf.selector}|${prop}`)) continue;
+          offenders.push(`${file} → ${leaf.selector} { ${prop}: 100vh }`);
+        }
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it('新增的玻璃 / hover / 语义文字令牌都至少被引用一次', () => {
+    const referenced = new Set<string>();
+    for (const file of STYLE_FILES) {
+      for (const match of stripComments(readCss(file)).matchAll(REFERENCE)) {
+        referenced.add(match[1]);
+      }
+    }
+    for (const token of [
+      '--glass-blur-shell',
+      '--glass-blur-card',
+      '--bg-hover-strong',
+      '--danger-text-strong',
+    ]) {
+      expect(referenced.has(token), `${token} 已定义但无人消费`).toBe(true);
+    }
   });
 });

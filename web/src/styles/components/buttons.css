@@ -96,7 +96,7 @@
 }
 
 .btn:hover {
-  background: var(--bg-hover);
+  background: var(--bg-hover-strong);
   box-shadow: var(--shadow-sm);
 }
 
@@ -154,7 +154,7 @@
 
 .btn--primary:hover,
 .btn.primary:hover {
-  background: var(--accent-gradient-soft);
+  background: var(--accent-gradient);
   box-shadow: 0 4px 16px var(--accent-glow-strong);
 }
 
@@ -174,12 +174,16 @@
 
 .btn--outline {
   background: transparent;
-  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
 .btn--danger {
   background: var(--danger-subtle);
-  color: var(--danger-text);
+  color: var(--danger-text-strong);
+}
+
+.btn--danger:hover {
+  background: var(--danger-line-15);
 }
 
 .btn--success {
@@ -217,13 +221,7 @@
   background: var(--glass-chat-abort-bg);
 }
 
-:root[data-theme="light"] .btn-kbd {
-  background: var(--glass-chat-abort-bg);
-}
 
-:root[data-theme="light"] .btn.primary .btn-kbd {
-  background: var(--glass-chat-abort-bg);
-}
 
 .btn.active {
   background: var(--accent-subtle);
@@ -294,7 +292,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background-color: var(--muted);
+  background-color: var(--border-strong);
   border-radius: var(--radius-full);
   transition: all var(--duration-slow) ease;
   box-shadow: var(--shadow-sm);
@@ -366,12 +364,10 @@
   }
 
   /* 14–18px 的小控件：用 ::after 扩大热区 */
-  .chip-remove,
   .edit-tag-pill__remove {
     position: relative;
   }
 
-  .chip-remove::after,
   .edit-tag-pill__remove::after {
     content: "";
     position: absolute;

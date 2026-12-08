@@ -326,7 +326,7 @@
   /* 右缘渐隐提示：local 遮罩随内容滚动（滚到头时盖住阴影），scroll 阴影固定在视口右缘 */
   background-image:
     linear-gradient(to left, var(--card) 0, var(--card) 14px, transparent 40px),
-    linear-gradient(to left, rgba(0, 0, 0, 0.28) 0, transparent 100%);
+    linear-gradient(to left, color-mix(in srgb, var(--text) 14%, transparent) 0, transparent 100%);
   background-repeat: no-repeat;
   background-size:
     40px 100%,

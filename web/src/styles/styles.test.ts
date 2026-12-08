@@ -80,6 +80,30 @@ describe('Task 1.1 按钮变体归位', () => {
     expect(importantBtnSelectors(readCss(AGENTS))).toEqual([]);
     expect(importantBtnSelectors(readCss(FORMS))).toEqual([]);
   });
+
+  it('全仓库没有对 input / textarea / select 的 !important 边框复位（含 @media）', () => {
+    const offenders: string[] = [];
+    const TARGET = /(?:^|,)\s*(?:input|textarea|select)(?:[^\w-]|$)/;
+    for (const file of listCssFiles()) {
+      const css = readCss(file);
+      for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const selector = match[1].trim().split('\n').pop() ?? '';
+        const body = match[2];
+        if (TARGET.test(selector) && /border(?:-top|-right|-bottom|-left)?:\s*none\s*!important/.test(body)) {
+          offenders.push(`${file}: ${selector}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('.btn--primary:hover 用不透明品牌渐变（半透明 soft 版在紫端掉到 3.4:1）', () => {
+    const rules = topLevelRules(readCss(BUTTONS));
+    const hover = rules.filter((rule) => selectorParts(rule).includes('.btn--primary:hover'));
+    expect(hover.length).toBeGreaterThan(0);
+    expect(hover.some((rule) => rule.body.includes('var(--accent-gradient)'))).toBe(true);
+    expect(hover.some((rule) => rule.body.includes('--accent-gradient-soft'))).toBe(false);
+  });
 });
 
 describe('Task 1.2 状态点与光晕修复', () => {
@@ -162,6 +186,7 @@ describe('Task 1.3 对比度令牌与文字色分离', () => {
     'ok-text',
     'warn-text',
     'danger-text',
+    'danger-text-strong',
     'info-text',
   ];
 
@@ -200,6 +225,18 @@ describe('Task 1.3 对比度令牌与文字色分离', () => {
           `${label} --primary-foreground on ${stop}`,
         ).toBeGreaterThanOrEqual(4.5);
       }
+    }
+  });
+
+  it('--muted-strong 比 --muted 更强（层级不反转）', () => {
+    for (const [label, tokens, bg] of [
+      ['dark', dark, dark.card],
+      ['light', light, '#ffffff'],
+    ] as const) {
+      expect(
+        contrastRatio(tokens['muted-strong'], bg),
+        `${label} --muted-strong 应强于 --muted`,
+      ).toBeGreaterThan(contrastRatio(tokens['muted'], bg));
     }
   });
 });

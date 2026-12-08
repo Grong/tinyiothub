@@ -159,8 +159,12 @@
   .data-table td.cell-actions {
     position: sticky;
     right: 0;
+    background: inherit;
+    box-shadow: -8px 0 12px -8px color-mix(in srgb, var(--text) 18%, transparent);
+  }
+
+  .data-table th.cell-actions {
     background: var(--card);
-    box-shadow: -8px 0 12px -8px rgba(0, 0, 0, 0.35);
   }
 
   /* 事件表：隐藏「类型」列（保留 级别 / 标题 / 消息 / 时间） */

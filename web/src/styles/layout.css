@@ -36,6 +36,7 @@
 
 @supports (height: 100dvh) {
   .shell--chat {
+    min-height: 100dvh;
     height: 100dvh;
   }
 }

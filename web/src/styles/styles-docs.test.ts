@@ -37,6 +37,8 @@ describe('Task 4.6 设计文档与代码同步', () => {
     const defined = tokensDefinedInBase();
     const offenders: string[] = [];
     const designSystem = readCss(DESIGN_SYSTEM);
+    const section = tokenReferenceSection(designSystem);
+    expect(section, `${DESIGN_SYSTEM} 缺少 §2 Token Reference`).not.toBe('');
 
     const checks: Array<{ name: string; markdown: string; pattern: RegExp }> = [
       {

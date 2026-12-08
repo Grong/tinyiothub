@@ -1698,20 +1698,8 @@ hr {
   box-shadow: var(--shadow-sm) !important;
 }
 
-/* Input fields */
-input:not([type="checkbox"]):not([type="radio"]),
-textarea,
-select {
-  border: none !important;
-  box-shadow: var(--glass-shadow-sm) !important;
-  border-radius: var(--radius-md) !important;
-}
-
-input:focus:not([type="checkbox"]):not([type="radio"]),
-textarea:focus,
-select:focus {
-  box-shadow: 0 0 0 3px var(--accent-subtle) !important;
-}
+/* Input fields: borders and focus rings live in forms.css so the
+   --border-input token is the single source of truth. */
 
 /* ===========================================
    Channel Share Toggle (BORDERLESS DESIGN)

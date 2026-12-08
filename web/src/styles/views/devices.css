@@ -326,7 +326,7 @@
   border: 1px solid var(--accent);
 }
 .status-dot--stale {
-  background: var(--muted);
+  background: var(--muted-strong);
 }
 .prop-stale {
   display: inline-flex;
@@ -1235,8 +1235,8 @@
 }
 
 .alarm-rule-badge--critical {
-  background: rgba(155,89,182,0.1);
-  color: var(--critical, #9b59b6);
+  background: var(--danger-subtle);
+  color: var(--danger-text);
 }
 
 .alarm-rule-badge--enabled {

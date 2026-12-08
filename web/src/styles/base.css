@@ -20,7 +20,7 @@
   --text-strong: #fafafa;
   --chat-text: #e4e4e7;
   --muted: #9a9aa3;
-  --muted-strong: #8b8b94;
+  --muted-strong: #b0b0b8;
   --muted-foreground: var(--muted);
 
   /* Border - Subtle but defined */
@@ -68,6 +68,7 @@
   --ok-text: #22c55e;
   --warn-text: #f59e0b;
   --danger-text: #ef4444;
+  --danger-text-strong: #f87171;
   --info-text: #3b82f6;
 
   /* Semantic aliases used across views */
@@ -207,7 +208,6 @@
   --text-muted: var(--muted);
   --text-secondary: var(--muted);
   --surface-2: var(--bg-elevated);
-  --critical: var(--danger);
   /* 落地页强调色：things.css 等视图复用，与 ui/views/home.css 的 view-home 作用域同值 */
   --home-accent-cyan: #00d4ff;
   --home-text-primary: #ffffff;
@@ -277,6 +277,7 @@
   --ok-text: #15803d;
   --warn-text: #b45309;
   --danger-text: #b91c1c;
+  --danger-text-strong: #b91c1c;
   --info-text: #1d4ed8;
 
   /* Typography — Light theme inherits same font stack */

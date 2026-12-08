@@ -118,13 +118,14 @@ Instant state changes use `0s` directly — there is no instant-duration token.
 | `--text-strong`      | `#fafafa`      | `#18181b`      | Emphasised headings             |
 | `--chat-text`        | `#e4e4e7`      | `#3f3f46`      | Chat transcripts                |
 | `--muted`            | `#9a9aa3`      | `#63636b`      | Secondary text (AA on card)     |
-| `--muted-strong`     | `#8b8b94`      | `#52525b`      | Secondary text, stronger        |
+| `--muted-strong`     | `#b0b0b8`      | `#52525b`      | Secondary text, stronger than `--muted` |
 | `--muted-foreground` | `var(--muted)` | `var(--muted)` | Alias kept for legacy consumers |
 | `--text-inverse`     | `#ffffff`      | `#ffffff`      | Text on filled dark surfaces    |
 | `--accent-text`      | `#0098FF`      | `#0066CC`      | Links and accent text (AA)      |
 | `--ok-text`          | `#22c55e`      | `#15803d`      | Success text                    |
 | `--warn-text`        | `#f59e0b`      | `#b45309`      | Warning text                    |
 | `--danger-text`      | `#ef4444`      | `#b91c1c`      | Danger text                     |
+| `--danger-text-strong` | `#f87171`    | `#b91c1c`      | Danger text on `--danger-subtle` fills |
 | `--info-text`        | `#3b82f6`      | `#1d4ed8`      | Info text                       |
 
 ### Borders & Focus (Dark / Light)
@@ -171,7 +172,11 @@ The UI adopts a deep-space IoT dashboard aesthetic inspired by Tuya: dark navy c
 | `--accent-glow-strong`   | `rgba(0, 212, 255, 0.45)`                                                                             | Intense glows, pulsing dots                          |
 | `--glass-bg`             | `rgba(26, 29, 37, 0.65)`                                                                              | Glass card backgrounds                               |
 | `--glass-border`         | `rgba(255, 255, 255, 0.08)`                                                                           | Glass edge borders                                   |
-| `--glass-blur`           | `blur(20px) saturate(180%)`                                                                           | Backdrop-filter for glass panels                     |
+| `--glass-blur`           | `blur(20px) saturate(180%)`                                                                           | Legacy glass blur; prefer `--glass-blur-shell` / `--glass-blur-card` |
+| `--glass-blur-shell`     | `blur(12px) saturate(160%)`                                                                           | Top bar, nav and overlays                            |
+| `--glass-blur-card`      | `blur(4px)`                                                                                           | Card surfaces                                        |
+| `--bg-hover-strong`      | `#2f3441` (dark) / `#e4e4e4` (light)                                                                  | Button hover fill                                    |
+| `--primary-foreground`   | `#0a0f1c` (both themes)                                                                               | Text on the brand gradient (AA at every stop)        |
 | `--bg-deep-space`        | layered radial gradients over `--bg`                                                                  | Page background: faint cyan/purple orbs              |
 
 ---
