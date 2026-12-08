@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { fetchAssistantHud, type HudSnapshot } from '../../api/assistant.js';
 
-const STATUS_LABEL: Record<string, string> = {
+export const STATUS_LABEL: Record<string, string> = {
   idle: '待命',
   working: '运行中',
   waiting_for_user: '等待你',
@@ -66,14 +66,19 @@ export class GlobalHud extends LitElement {
       overflow: hidden;
       transition: border-color 120ms ease;
     }
-    .hud-rail[data-status="working"],
-    .hud-rail[data-status="waiting_for_user"] {
+    .hud-rail[data-status='working'],
+    .hud-rail[data-status='waiting_for_user'] {
       border-color: color-mix(in srgb, var(--accent) 55%, var(--glass-border));
+    }
+    .hud-row {
+      display: flex;
+      align-items: stretch;
     }
     .hud-card {
       display: flex;
       align-items: stretch;
-      width: 100%;
+      flex: 1;
+      min-width: 0;
       min-height: 46px;
       padding: 0;
       border: 0;
@@ -103,14 +108,12 @@ export class GlobalHud extends LitElement {
       background: var(--muted);
       flex: none;
     }
-    .beacon--working,
-    .beacon--waiting_for_user {
+    .beacon--working {
       background: var(--accent);
       box-shadow: 0 0 8px var(--accent-glow-strong);
     }
-    .beacon--working::after,
-    .beacon--waiting_for_user::after {
-      content: "";
+    .beacon--working::after {
+      content: '';
       position: absolute;
       inset: -3px;
       border: 1px solid var(--accent);
@@ -118,8 +121,11 @@ export class GlobalHud extends LitElement {
       box-shadow: 0 0 10px var(--accent-glow);
       animation: hud-pulse 2s ease-out infinite;
     }
-    .beacon--waiting_for_user::after {
-      animation-duration: 3.2s;
+    .beacon--waiting,
+    .beacon--waiting_for_user {
+      background: var(--warn);
+      box-shadow: 0 0 0 1px var(--warn);
+      animation: none;
     }
     .beacon--error {
       background: var(--danger);
@@ -144,9 +150,11 @@ export class GlobalHud extends LitElement {
       color: var(--asst-ink, #e9e6df);
       white-space: nowrap;
     }
-    .hud-rail[data-status="working"] .status__value,
-    .hud-rail[data-status="waiting_for_user"] .status__value {
+    .hud-rail[data-status='working'] .status__value {
       color: var(--asst-signal, #d9a441);
+    }
+    .hud-rail[data-status='waiting_for_user'] .status__value {
+      color: var(--warn-text);
     }
     .readouts {
       display: flex;
@@ -191,6 +199,22 @@ export class GlobalHud extends LitElement {
     .readout--quiet b {
       color: var(--asst-ink-dim, #a8ada9);
     }
+    .pending-link {
+      flex: none;
+      padding: 0 14px;
+      border-right: 0;
+      border-left: 1px solid var(--asst-hairline, #282d33);
+      color: inherit;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .pending-link:hover {
+      background: var(--bg-accent);
+    }
+    .pending-link:focus-visible {
+      outline: 1px solid var(--asst-signal, #d9a441);
+      outline-offset: -2px;
+    }
     .schedule {
       display: flex;
       align-items: center;
@@ -213,7 +237,7 @@ export class GlobalHud extends LitElement {
       color: var(--asst-muted, #7c838a);
       transition: transform 140ms ease;
     }
-    .hud-card[aria-expanded="true"] .chevron {
+    .hud-card[aria-expanded='true'] .chevron {
       transform: rotate(180deg);
     }
     .detail {
@@ -282,7 +306,11 @@ export class GlobalHud extends LitElement {
       }
     }
     @media (max-width: 720px) {
+      .hud-row {
+        flex-wrap: wrap;
+      }
       .hud-card {
+        flex: 1 1 100%;
         flex-wrap: wrap;
         min-height: 0;
       }
@@ -326,6 +354,13 @@ export class GlobalHud extends LitElement {
       .readout:last-child {
         justify-content: flex-end;
         padding-right: 12px;
+      }
+      .pending-link {
+        flex: 0 0 100%;
+        justify-content: center;
+        padding: 6px 12px 7px;
+        border-left: 0;
+        border-top: 1px solid var(--asst-hairline, #282d33);
       }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -380,8 +415,20 @@ export class GlobalHud extends LitElement {
     this.expanded = !this.expanded;
   }
 
-  private statusText(status: string): string {
-    return STATUS_LABEL[status] ?? status;
+  private statusText(status: string, pending: number): string {
+    const label = STATUS_LABEL[status] ?? status;
+    return status === 'waiting_for_user' && pending > 0 ? `${label} · ${pending}` : label;
+  }
+
+  private beaconClass(status: string): string {
+    return status === 'waiting_for_user'
+      ? 'beacon beacon--waiting beacon--waiting_for_user'
+      : `beacon beacon--${status}`;
+  }
+
+  private pendingHref(snapshot: HudSnapshot): string {
+    const sessionKey = snapshot.recentEvents.find((event) => event.sessionId)?.sessionId;
+    return sessionKey ? `#/assistant/sessions/${encodeURIComponent(sessionKey)}` : '#/assistant';
   }
 
   render() {
@@ -400,46 +447,79 @@ export class GlobalHud extends LitElement {
         : html`巡检待命`;
     return html`
       <section class="hud-rail" data-status=${status} aria-label="全局状态">
-        <button
-          class="hud-card"
-          aria-expanded=${String(this.expanded)}
-          aria-label="展开全局状态"
-          @click=${() => this.toggle()}
-        >
-          <span class="status">
-            <span class="beacon beacon--${status}" aria-hidden="true"></span>
-            <span class="status__text">
-              <span class="status__label">大脑</span>
-              <span class="status__value">${this.statusText(status)}</span>
+        <div class="hud-row">
+          <button
+            class="hud-card"
+            aria-expanded=${String(this.expanded)}
+            aria-controls="hud-detail"
+            aria-labelledby="hud-status-value hud-readouts"
+            @click=${() => this.toggle()}
+          >
+            <span class="status">
+              <span class="${this.beaconClass(status)}" aria-hidden="true"></span>
+              <span class="status__text">
+                <span class="status__label">大脑</span>
+                <span class="status__value" id="hud-status-value"
+                  >${this.statusText(status, pending)}</span
+                >
+              </span>
             </span>
-          </span>
-          <span class="readouts">
-            <span class="readout"><b>${snapshot.devices.total}</b><span>设备</span></span>
-            <span class="readout ${snapshot.devices.offline > 0 ? 'readout--warn' : 'readout--quiet'}">
-              <b>${snapshot.devices.offline}</b><span>离线</span>
+            <span class="readouts" id="hud-readouts">
+              <span class="readout"><b>${snapshot.devices.total}</b><span>设备</span></span>
+              <span
+                class="readout ${snapshot.devices.offline > 0 ? 'readout--warn' : 'readout--quiet'}"
+              >
+                <b>${snapshot.devices.offline}</b><span>离线</span>
+              </span>
+              <span
+                class="readout ${snapshot.alarms.highPriority > 0 ? 'readout--warn' : 'readout--quiet'}"
+              >
+                <b>${snapshot.alarms.highPriority}</b><span>高优告警</span>
+              </span>
             </span>
-            <span class="readout ${snapshot.alarms.highPriority > 0 ? 'readout--warn' : 'readout--quiet'}">
-              <b>${snapshot.alarms.highPriority}</b><span>高优告警</span>
-            </span>
-            <span class="readout ${pending > 0 ? 'readout--alert' : 'readout--quiet'}">
-              <b>${pending}</b><span>待你</span>
-            </span>
-          </span>
-          <span class="schedule">${scheduleText}<span class="chevron" aria-hidden="true">▾</span></span>
-        </button>
-        ${this.expanded
-          ? html`<div class="detail">
-              <div class="detail__row"><span>调度</span><span>${snapshot.schedule.enabled ? `每 ${Math.round(snapshot.schedule.intervalSeconds / 60)} 分钟` : '已关闭'}</span></div>
-              <div class="detail__row"><span>下次唤醒</span><span>${formatTime(snapshot.schedule.nextWakeAt)}</span></div>
-              <div class="detail__row"><span>活动会话</span><span>${snapshot.activity.activeSessions}</span></div>
-              <div class="detail__row"><span>待处理</span><span>${snapshot.pending.questions} 问 · ${snapshot.pending.approvals} 批</span></div>
-              <div class="detail__row"><span>最近唤醒</span><span>${outcomeLabel(snapshot.schedule.lastOutcome)}</span></div>
-              <div class="detail__row"><span>Assistant 结论</span><span>${outcomeLabel(snapshot.assistant.lastOutcome)}</span></div>
-              <ul class="events">
-                ${snapshot.recentEvents.slice(0, 6).map((event) => html`<li>${eventLabel(event.eventType)}</li>`)}
-              </ul>
-            </div>`
-          : nothing}
+            <span class="schedule"
+              >${scheduleText}<span class="chevron" aria-hidden="true">▾</span></span
+            >
+          </button>
+          <a
+            class="readout pending-link ${pending > 0 ? 'readout--alert' : 'readout--quiet'}"
+            href=${this.pendingHref(snapshot)}
+          >
+            <b>${pending}</b><span>待你</span>
+          </a>
+        </div>
+        ${
+          this.expanded
+            ? html`<div class="detail" id="hud-detail">
+                <div class="detail__row">
+                  <span>调度</span
+                  ><span
+                    >${snapshot.schedule.enabled ? `每 ${Math.round(snapshot.schedule.intervalSeconds / 60)} 分钟` : '已关闭'}</span
+                  >
+                </div>
+                <div class="detail__row">
+                  <span>下次唤醒</span><span>${formatTime(snapshot.schedule.nextWakeAt)}</span>
+                </div>
+                <div class="detail__row">
+                  <span>活动会话</span><span>${snapshot.activity.activeSessions}</span>
+                </div>
+                <div class="detail__row">
+                  <span>待处理</span
+                  ><span>${snapshot.pending.questions} 问 · ${snapshot.pending.approvals} 批</span>
+                </div>
+                <div class="detail__row">
+                  <span>最近唤醒</span><span>${outcomeLabel(snapshot.schedule.lastOutcome)}</span>
+                </div>
+                <div class="detail__row">
+                  <span>Assistant 结论</span
+                  ><span>${outcomeLabel(snapshot.assistant.lastOutcome)}</span>
+                </div>
+                <ul class="events">
+                  ${snapshot.recentEvents.slice(0, 6).map((event) => html`<li>${eventLabel(event.eventType)}</li>`)}
+                </ul>
+              </div>`
+            : nothing
+        }
         ${this.error ? html`<div class="error">${this.error}</div>` : nothing}
       </section>
     `;
