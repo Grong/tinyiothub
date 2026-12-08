@@ -392,40 +392,97 @@ fn resolved_memory_layer(sources: &[ResolvedSource]) -> anyhow::Result<String> {
     Ok(out)
 }
 
+/// Prompt budget for closed source items. Older tombstones are counted in an
+/// explicit notice instead of growing the prompt without bound.
+const CLOSED_ITEMS_MAX_CHARS: usize = 2_048;
+
 fn closed_tombstones_section(sources: &[ResolvedSource]) -> String {
-    let mut out = String::new();
+    // Closed semantic events are history, not current state: the log keeps
+    // them and the active section below already carries the facts that still
+    // matter. Replaying them was the single largest prompt cost.
+    let mut lines: Vec<String> = Vec::new();
+    let mut used = 0usize;
+    let mut omitted = 0usize;
     for source in sources {
+        if source.source_id == registry::SESSION_EVENTS_SOURCE {
+            continue;
+        }
         for (item, payload) in source.work_items.iter().zip(source.payloads.iter()) {
             if item.disposition != WorkItemDisposition::Closed {
                 continue;
             }
-            if out.is_empty() {
-                out.push_str("## Closed Source Items\n\n<closed_source_items>\n");
-            }
             let payload = String::from_utf8_lossy(payload.as_bytes());
-            out.push_str(&format!(
+            let line = format!(
                 "- {} {} ({}): {}\n",
                 source.source_id, item.work_key, item.revision, payload
-            ));
+            );
+            if used + line.chars().count() > CLOSED_ITEMS_MAX_CHARS {
+                omitted += 1;
+                continue;
+            }
+            used += line.chars().count();
+            lines.push(line);
         }
     }
-    if !out.is_empty() {
-        out.push_str("</closed_source_items>");
+    if lines.is_empty() {
+        return String::new();
     }
+    let mut out = String::from("## Closed Source Items\n\n<closed_source_items>\n");
+    for line in lines {
+        out.push_str(&line);
+    }
+    if omitted > 0 {
+        out.push_str(&format!("- …另有 {omitted} 条已关闭项未列出（原文在会话日志）\n"));
+    }
+    out.push_str("</closed_source_items>");
     out
 }
 
 /// External semantic Session Events enter the full input once, fenced as
 /// untrusted data. Harness lifecycle, assistant output and cursor-owned user
 /// messages are already excluded by the Session Events adapter.
+/// Prompt budget for the current-state event list.
+const SESSION_EVENTS_MAX_CHARS: usize = 8_192;
+
+/// Plan/UI state is a *current* fact, not an event stream: only the newest
+/// event of each state type is rendered. Replaying every snapshot was 97% of
+/// the prompt's event volume (1,103 `todo/write` + 834 `agenda/update`).
+fn is_state_semantic_event(event_type: &str) -> bool {
+    event_type.starts_with("todo/") || event_type.starts_with("agenda/")
+}
+
 fn semantic_events_section(events: &[SemanticSessionEvent]) -> String {
-    if events.is_empty() {
+    let mut lines: Vec<String> = Vec::new();
+    let mut used = 0usize;
+    let mut omitted = 0usize;
+    let mut seen = std::collections::HashSet::new();
+    let mut seen_state_types = std::collections::HashSet::new();
+    for event in events.iter().rev() {
+        if is_state_semantic_event(&event.event_type) && !seen_state_types.insert(event.event_type.as_str()) {
+            continue;
+        }
+        let payload = serde_json::to_string(&event.payload).unwrap_or_else(|_| "null".to_string());
+        if !seen.insert(format!("{}|{payload}", event.event_type)) {
+            continue;
+        }
+        let line = format!("- {} ({}) {}\n", event.event_type, event.event_id, payload);
+        if used + line.chars().count() > SESSION_EVENTS_MAX_CHARS {
+            omitted += 1;
+            continue;
+        }
+        used += line.chars().count();
+        lines.push(line);
+    }
+    if lines.is_empty() {
         return String::new();
     }
+    lines.reverse();
     let mut out = String::from("## Session Events\n\n<session_events>\n");
-    for event in events {
-        let payload = serde_json::to_string(&event.payload).unwrap_or_else(|_| "null".to_string());
-        out.push_str(&format!("- {} ({}) {}\n", event.event_type, event.event_id, payload));
+    for line in lines {
+        out.push_str(&line);
+    }
+    if omitted > 0 {
+        out.push_str(&format!("- …另有 {omitted} 条较早事件未列出（原文在会话日志）\n"));
     }
     out.push_str("</session_events>");
     out
@@ -777,5 +834,110 @@ mod tests {
 
         let result = build_assistant_prompt(&config(root.path()), "ws-test", "assistant", "turn".into(), None).await;
         assert!(result.is_err());
+    }
+
+    fn semantic_event(id: &str, event_type: &str, payload: serde_json::Value) -> SemanticSessionEvent {
+        SemanticSessionEvent {
+            event_id: id.into(),
+            event_type: event_type.into(),
+            payload,
+        }
+    }
+
+    #[test]
+    fn only_the_newest_state_event_per_type_enters_the_prompt() {
+        let events = vec![
+            semantic_event("t1", "todo/write", serde_json::json!({"marker": "old-todo"})),
+            semantic_event("a1", "agenda/update", serde_json::json!({"marker": "old-agenda"})),
+            semantic_event("t2", "todo/write", serde_json::json!({"marker": "new-todo"})),
+            semantic_event("a2", "agenda/update", serde_json::json!({"marker": "new-agenda"})),
+            semantic_event("d1", "device.alarm", serde_json::json!({"marker": "keep-me"})),
+        ];
+        let section = semantic_events_section(&events);
+        assert!(section.contains("new-todo"), "{section}");
+        assert!(section.contains("new-agenda"), "{section}");
+        assert!(section.contains("keep-me"), "{section}");
+        assert!(!section.contains("old-todo"), "{section}");
+        assert!(!section.contains("old-agenda"), "{section}");
+    }
+
+    #[test]
+    fn session_events_section_is_bounded_and_reports_what_it_dropped() {
+        let events: Vec<_> = (0..200)
+            .map(|index| {
+                semantic_event(
+                    &format!("e{index}"),
+                    "device.alarm",
+                    serde_json::json!({"marker": format!("m{index}"), "filler": "x".repeat(200)}),
+                )
+            })
+            .collect();
+        let section = semantic_events_section(&events);
+        assert!(
+            section.chars().count() <= SESSION_EVENTS_MAX_CHARS + 256,
+            "section is {} chars",
+            section.chars().count()
+        );
+        assert!(section.contains("未列出"), "{section}");
+        assert!(section.contains("\"marker\":\"m199\""), "newest event must be kept");
+        assert!(!section.contains("\"marker\":\"m0\""), "oldest event must be dropped");
+    }
+
+    #[test]
+    fn identical_semantic_events_are_listed_once() {
+        let events = vec![
+            semantic_event("a", "device.alarm", serde_json::json!({"marker": "dup"})),
+            semantic_event("b", "device.alarm", serde_json::json!({"marker": "dup"})),
+        ];
+        let section = semantic_events_section(&events);
+        assert_eq!(section.matches("\"dup\"").count(), 1, "{section}");
+    }
+
+    fn closed_source(source_id: &str, payload: &str) -> ResolvedSource {
+        use crate::domains::agent::session::suppression::contract::{CanonicalBytes, PayloadRef, WorkItem};
+        ResolvedSource {
+            source_id: source_id.into(),
+            work_items: vec![WorkItem {
+                work_key: "key".into(),
+                revision: "r1".into(),
+                disposition: WorkItemDisposition::Closed,
+                payload_ref: PayloadRef {
+                    id: "key".into(),
+                    revision: "r1".into(),
+                    payload_hash: "hash".into(),
+                },
+                payload_hash: "hash".into(),
+            }],
+            state: CanonicalBytes::state(b"{}".to_vec(), "r1").expect("state"),
+            payloads: vec![CanonicalBytes::payload(payload.as_bytes().to_vec(), "r1").expect("payload")],
+        }
+    }
+
+    #[test]
+    fn closed_session_events_are_not_replayed() {
+        let sources = vec![closed_source(
+            registry::SESSION_EVENTS_SOURCE,
+            "{\"marker\":\"closed-event\"}",
+        )];
+        assert!(closed_tombstones_section(&sources).is_empty());
+    }
+
+    #[test]
+    fn closed_tombstones_are_bounded() {
+        let sources: Vec<_> = (0..50)
+            .map(|index| {
+                closed_source(
+                    "skills",
+                    &format!("{{\"marker\":\"m{index}\",\"filler\":\"{}\"}}", "x".repeat(100)),
+                )
+            })
+            .collect();
+        let section = closed_tombstones_section(&sources);
+        assert!(
+            section.chars().count() <= CLOSED_ITEMS_MAX_CHARS + 256,
+            "section is {} chars",
+            section.chars().count()
+        );
+        assert!(section.contains("未列出"), "{section}");
     }
 }
