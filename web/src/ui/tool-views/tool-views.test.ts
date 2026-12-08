@@ -289,3 +289,129 @@ describe('tool views', () => {
     expect(failed.status).toBe('failed');
   });
 });
+
+describe('tool views · 写动作回读与工具视图补全', () => {
+  function detailValues(view: { details?: { label: string; value: string }[] }): string {
+    return (view.details ?? []).map((detail) => detail.value).join(' ');
+  }
+
+  it('shows a read-back confirmed device write', () => {
+    const view = presentTool({
+      name: 'set_device',
+      viewKey: 'device.write',
+      args: { thingId: 't1', properties: { brightness: 80 } },
+      result: JSON.stringify({
+        success: true,
+        readback: { property: 'brightness', before: 0, after: 80 },
+      }),
+      status: 'ok',
+    });
+    expect(view.summary).toContain('已回读');
+    expect(detailValues(view)).toContain('80');
+    expect(view.details).toEqual(
+      expect.arrayContaining([{ label: '回读', value: '已回读确认：brightness 0 → 80' }]),
+    );
+  });
+
+  it('shows an unverified device write when the result carries no read-back', () => {
+    const view = presentTool({
+      name: 'set_device',
+      viewKey: 'device.write',
+      args: { thingId: 't1', properties: { brightness: 80 } },
+      result: JSON.stringify({ success: true }),
+      status: 'ok',
+    });
+    expect(view.summary).toContain('未回读');
+    expect(view.details).toEqual(
+      expect.arrayContaining([{ label: '回读', value: '已提交，未回读' }]),
+    );
+  });
+
+  it('shows the action target and read-back state on device.action', () => {
+    const view = presentTool({
+      name: 'call_device',
+      viewKey: 'device.action',
+      args: { thingId: 'dev-1', action: 'restart', params: { force: true } },
+      result: JSON.stringify({
+        thingId: 'dev-1',
+        actionName: 'restart',
+        status: 'executed',
+        message: '操作已下发执行',
+      }),
+      status: 'ok',
+    });
+    expect(detailValues(view)).toContain('dev-1');
+    expect(view.details).toEqual(
+      expect.arrayContaining([{ label: '回读', value: '已提交，未回读' }]),
+    );
+  });
+
+  it('names the stopped device on device.stop', () => {
+    const view = presentTool({
+      name: 'stop',
+      viewKey: 'device.stop',
+      args: { thingId: 't1' },
+      result: JSON.stringify({
+        v: 1,
+        thingId: 't1',
+        status: 'cancellation_requested',
+        reason: 'operator stop',
+        until: '2026-12-08T12:00:00Z',
+        inFlight: 1,
+      }),
+      status: 'ok',
+    });
+    expect(`${view.title} ${view.summary}`).toContain('t1');
+  });
+
+  it('lists the composite steps on composite.run', () => {
+    const view = presentTool({
+      name: 'run_composite',
+      viewKey: 'composite.run',
+      args: { compositeId: 'c1' },
+      result: JSON.stringify({
+        v: 1,
+        compositeId: 'c1',
+        status: 'completed',
+        steps: [
+          {
+            index: 0,
+            status: 'ok',
+            output: {
+              thingId: 't1',
+              actionName: 'close',
+              status: 'executed',
+              message: '操作已执行完成',
+            },
+          },
+          {
+            index: 1,
+            status: 'ok',
+            output: {
+              thingId: 't2',
+              actionName: 'retract',
+              status: 'executed',
+              message: '操作已执行完成',
+            },
+          },
+        ],
+      }),
+      status: 'ok',
+    });
+    const labels = (view.details ?? []).map((detail) => detail.label);
+    expect(labels).toEqual(expect.arrayContaining(['步骤 1', '步骤 2']));
+    expect(detailValues(view)).toContain('t1');
+  });
+
+  it('renders watch.remove through its own view instead of the generic fallback', () => {
+    const view = presentTool({
+      name: 'unwatch',
+      viewKey: 'watch.remove',
+      args: { ruleId: 'rule-1' },
+      result: JSON.stringify({ v: 1, status: 'removed', ruleId: 'rule-1' }),
+      status: 'ok',
+    });
+    expect(view.viewKey).toBe('watch.remove');
+    expect(view.title).not.toBe('unwatch');
+  });
+});

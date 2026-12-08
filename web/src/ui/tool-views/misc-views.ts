@@ -50,11 +50,23 @@ export const deviceStopView: ToolView = {
   tone: 'write',
   verb: '停止设备',
   present(input) {
+    const failed = input.status === 'failed';
+    const args = recordOf(input.args) ?? {};
+    const record = recordOf(parseJson(input.result));
+    const target = asString(record?.thingId) || asString(args.thingId) || asString(args.thing_id);
+    const inFlight = typeof record?.inFlight === 'number' ? record.inFlight : null;
+    const label = target ? `「${target}」` : '设备';
     return {
       viewKey: 'device.stop',
-      title: '停止设备操作',
-      summary: input.result ? '已停止' : '停止中…',
-      status: statusOf(input),
+      title: target ? `停止${label}的操作` : '停止设备操作',
+      summary: failed
+        ? clampText(input.error || '停止失败', 120)
+        : input.result
+          ? [`已请求停止${label}`, inFlight === null ? '' : `在途调用 ${inFlight} 个待取消`]
+              .filter(Boolean)
+              .join(' · ')
+          : '停止中…',
+      status: failed ? 'failed' : statusOf(input),
     };
   },
 };
@@ -410,6 +422,21 @@ export const watchView: ToolView = {
   },
 };
 
+const COMPOSITE_STATUS_LABEL: Record<string, string> = {
+  completed: '全部完成',
+  failed: '执行失败',
+  partial: '部分完成，回滚未完成',
+  rolled_back: '已回滚',
+  confirmation_required: '待确认',
+};
+
+const COMPOSITE_STEP_LABEL: Record<string, string> = {
+  ok: '成功',
+  failed: '失败',
+  rolled_back: '已回滚',
+  rollback_failed: '回滚失败',
+};
+
 export const compositeView: ToolView = {
   key: 'composite.list',
   card: 'list',
@@ -417,14 +444,57 @@ export const compositeView: ToolView = {
   verb: '组合查询',
   present(input) {
     const record = recordOf(parseJson(input.result));
-    const items = record ? arrayFrom(record, ['composites', 'items']) : [];
+    const run = input.viewKey === 'composite.run' || input.name === 'run_composite';
+    if (!run) {
+      const items = record ? arrayFrom(record, ['composites', 'items']) : [];
+      return {
+        viewKey: 'composite.list',
+        title: '列出动作链',
+        summary: `共 ${items.length} 条动作链`,
+        status: statusOf(input),
+      };
+    }
+    const steps = record ? arrayFrom(record, ['steps']) : [];
+    const compositeId =
+      asString(record?.compositeId) || asString((recordOf(input.args) ?? {}).compositeId);
+    const devices = Array.from(
+      new Set(
+        steps.map((item) => asString(recordOf(recordOf(item)?.output)?.thingId)).filter(Boolean),
+      ),
+    );
+    const status = asString(record?.status);
+    const summary = input.result
+      ? [
+          steps.length > 0 ? `共 ${steps.length} 步` : '',
+          COMPOSITE_STATUS_LABEL[status] ?? status,
+          devices.length > 0 ? `设备 ${devices.join('、')}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ') || '已执行'
+      : '执行中…';
+    const details = steps.slice(0, 5).map((item, index) => {
+      const step = recordOf(item);
+      const output = recordOf(step?.output);
+      const stepStatus = asString(step?.status);
+      return {
+        label: `步骤 ${index + 1}`,
+        value: [
+          asString(output?.thingId),
+          asString(output?.actionName),
+          COMPOSITE_STEP_LABEL[stepStatus] ?? stepStatus,
+          asString(step?.error),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      };
+    });
+    if (steps.length > 5) details.push({ label: '更多', value: `…等 ${steps.length} 步` });
     return {
-      viewKey: input.name === 'run_composite' ? 'composite.run' : 'composite.list',
-      title: input.name === 'run_composite' ? '执行动作链' : '列出动作链',
-      summary: input.name === 'run_composite'
-        ? input.result ? '已执行' : '执行中…'
-        : `共 ${items.length} 条动作链`,
+      viewKey: 'composite.run',
+      title: compositeId ? `执行动作链「${compositeId}」` : '执行动作链',
+      summary,
       status: statusOf(input),
+      details,
     };
   },
 };

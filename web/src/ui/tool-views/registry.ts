@@ -26,6 +26,17 @@ import {
   watchView,
 } from './misc-views.js';
 
+/** `unwatch` reuses the watch card structure; only its identity and title differ. */
+const unwatchView: ToolView = {
+  ...watchView,
+  key: 'watch.remove',
+  verb: '取消条件等待',
+  present(input) {
+    const base = watchView.present(input);
+    return base ? { ...base, viewKey: 'watch.remove', title: '取消条件等待' } : null;
+  },
+};
+
 const VIEWS: Record<string, ToolView> = {
   [deviceReadView.key]: deviceReadView,
   [deviceProfileView.key]: deviceProfileView,
@@ -47,6 +58,7 @@ const VIEWS: Record<string, ToolView> = {
   [questionView.key]: questionView,
   [subagentView.key]: subagentView,
   [watchView.key]: watchView,
+  [unwatchView.key]: unwatchView,
   [compositeView.key]: compositeView,
   'composite.run': compositeView,
 };
