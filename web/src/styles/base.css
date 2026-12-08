@@ -5,20 +5,15 @@
   --bg-elevated: #1a1d25;
   --bg-hover: #262a35;
   --bg-muted: #262a35;
+  /* 按钮 hover 专用：比 --bg-hover 更强一档（buttons.css 消费） */
+  --bg-hover-strong: #2f3441;
 
   /* Card / Surface - More contrast between levels */
   --card: #181b22;
-  --card-foreground: #f4f4f5;
   --card-highlight: rgba(255, 255, 255, 0.05);
-  --popover: #181b22;
-  --popover-foreground: #f4f4f5;
 
   /* Panel */
-  --panel: #12141a;
   --panel-strong: #1a1d25;
-  --panel-hover: #262a35;
-  --chrome: rgba(18, 20, 26, 0.95);
-  --chrome-strong: rgba(18, 20, 26, 0.98);
 
   /* Text - Slightly warmer */
   --text: #e4e4e7;
@@ -33,13 +28,11 @@
   --border-strong: #3f3f46;
   --border-hover: #52525b;
   --border-input: #6b6b76;
-  --input: #27272a;
   --ring: #0098FF;
 
   /* Accent - Punchy signature blue */
   --accent: #0098FF;
   --accent-hover: #33B0FF;
-  --accent-muted: #0098FF;
   --accent-subtle: rgba(0, 152, 255, 0.15);
   --accent-foreground: #fafafa;
   --accent-glow: rgba(0, 152, 255, 0.25);
@@ -56,20 +49,17 @@
   --secondary: #1e2028;
   --secondary-foreground: #f4f4f5;
   --accent-2: #14b8a6;
-  --accent-2-muted: rgba(20, 184, 166, 0.7);
   --accent-2-subtle: rgba(20, 184, 166, 0.15);
 
   /* Semantic - More saturated */
   --ok: #22c55e;
   --ok-muted: rgba(34, 197, 94, 0.75);
   --ok-subtle: rgba(34, 197, 94, 0.12);
-  --destructive: #ef4444;
-  --destructive-foreground: #fafafa;
   --warn: #f59e0b;
   --warn-muted: rgba(245, 158, 11, 0.75);
   --warn-subtle: rgba(245, 158, 11, 0.12);
   --danger: #ef4444;
-  --danger-muted: rgba(239, 68, 68, 0.75);
+  --danger-foreground: #fafafa;
   --danger-subtle: rgba(239, 68, 68, 0.12);
   --info: #3b82f6;
   --info-subtle: rgba(59, 130, 246, 0.12);
@@ -88,9 +78,6 @@
   --focus: rgba(0, 152, 255, 0.25);
   --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--ring);
   --focus-glow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ring), 0 0 20px var(--accent-glow);
-
-  /* Grid */
-  --grid-line: rgba(255, 255, 255, 0.04);
 
   /* Theme transition */
   --theme-switch-x: 50%;
@@ -125,12 +112,14 @@
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.03);
   --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.03);
   --shadow-xl: 0 24px 48px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.03);
-  --shadow-glow: 0 0 30px var(--accent-glow);
 
   /* Glass - Borderless glassmorphism */
   --glass-bg: rgba(26, 29, 37, 0.65);
   --glass-border: rgba(255, 255, 255, 0.08);
   --glass-blur: blur(20px) saturate(180%);
+  /* 玻璃配方只留两档：shell = 顶栏 / 导航 / 弹层，card = 卡片与小控件 */
+  --glass-blur-shell: blur(20px) saturate(180%);
+  --glass-blur-card: blur(12px) saturate(160%);
   --glass-shadow: 0 2px 16px rgba(0, 0, 0, 0.18);
   --glass-shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.12);
   --glass-shadow-hover: 0 4px 24px rgba(0, 0, 0, 0.24);
@@ -151,12 +140,11 @@
   --radius-lg: 14px;
   --radius-xl: 20px;
   --radius-full: 9999px;
-  --radius: 10px;
+  --radius: var(--radius-md);
 
   /* Transitions - Snappy but smooth */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --duration-fast: 120ms;
   --duration-normal: 200ms;
   --duration-slow: 350ms;
@@ -171,6 +159,7 @@
   --space-7: 32px;
   --space-8: 40px;
   --space-9: 60px;
+  --space-10: 80px;
 
   /* Missing surface tokens */
   --bg-subtle: rgba(255, 255, 255, 0.03);
@@ -179,30 +168,25 @@
   --overlay-backdrop: rgba(0, 0, 0, 0.5);
   --overlay-hover: rgba(0, 0, 0, 0.2);
 
-  /* Semantic fills */
-  --danger-fill-5: rgba(239, 68, 68, 0.05);
-  --danger-line-15: rgba(239, 68, 68, 0.15);
-  --muted-fill-10: rgba(107, 114, 128, 0.10);
-  --ok-fill-10: rgba(16, 185, 129, 0.10);
+  /* Semantic fills (color-mix 跟随主题基色，避免 emerald / gray 色相漂移) */
+  --danger-line-15: color-mix(in srgb, var(--danger) 15%, transparent);
+  --muted-fill-10: color-mix(in srgb, var(--muted) 10%, transparent);
+  --ok-fill-10: color-mix(in srgb, var(--ok) 10%, transparent);
+  --ok-fill-20: color-mix(in srgb, var(--ok) 20%, transparent);
 
   /* Z-index layering system */
-  --z-base: 0;
   --z-dropdown: 100;
   --z-sticky: 200;
   --z-modal-backdrop: 300;
   --z-modal: 400;
-  --z-popover: 500;
   --z-toast: 600;
   --z-tooltip: 700;
-  --z-loading: 800;
   --z-max: 9999;
 
   /* Semantic glow shadows */
-  --accent-glow-sm: 0 0 8px rgba(0, 152, 255, 0.5);
   --ok-glow-sm: 0 0 8px rgba(34, 197, 94, 0.5);
   --warn-glow-sm: 0 0 8px rgba(245, 158, 11, 0.5);
   --danger-glow-sm: 0 0 8px rgba(239, 68, 68, 0.5);
-  --info-glow-sm: 0 0 8px rgba(59, 130, 246, 0.5);
 
   /* Semantic glow colors (用于拼进 box-shadow 的颜色，不是完整阴影) */
   --ok-glow-color: rgba(34, 197, 94, 0.5);
@@ -219,6 +203,15 @@
   /* Text inverse (for dark text on light backgrounds) */
   --text-inverse: #ffffff;
 
+  /* 别名层：跨文件沿用的旧命名，值统一收敛到上面的规范令牌 */
+  --text-muted: var(--muted);
+  --text-secondary: var(--muted);
+  --surface-2: var(--bg-elevated);
+  --critical: var(--danger);
+  /* 落地页强调色：things.css 等视图复用，与 ui/views/home.css 的 view-home 作用域同值 */
+  --home-accent-cyan: #00d4ff;
+  --home-text-primary: #ffffff;
+
   color-scheme: dark;
 }
 
@@ -229,19 +222,13 @@
   --bg-elevated: #ffffff;
   --bg-hover: #f0f0f0;
   --bg-muted: #f0f0f0;
+  --bg-hover-strong: #e4e4e4;
   --bg-content: #f5f5f5;
 
   --card: #ffffff;
-  --card-foreground: #18181b;
   --card-highlight: rgba(0, 0, 0, 0.03);
-  --popover: #ffffff;
-  --popover-foreground: #18181b;
 
-  --panel: #fafafa;
   --panel-strong: #f5f5f5;
-  --panel-hover: #ebebeb;
-  --chrome: rgba(250, 250, 250, 0.95);
-  --chrome-strong: rgba(250, 250, 250, 0.98);
 
   --text: #3f3f46;
   --text-strong: #18181b;
@@ -254,11 +241,9 @@
   --border-strong: #d4d4d8;
   --border-hover: #a1a1aa;
   --border-input: #8f8f99;
-  --input: #e4e4e7;
 
   --accent: #0098FF;
   --accent-hover: #33B0FF;
-  --accent-muted: #0098FF;
   --accent-subtle: rgba(0, 152, 255, 0.12);
   --accent-foreground: #ffffff;
   --accent-glow: rgba(0, 152, 255, 0.15);
@@ -274,19 +259,16 @@
   --secondary: #f4f4f5;
   --secondary-foreground: #3f3f46;
   --accent-2: #0d9488;
-  --accent-2-muted: rgba(13, 148, 136, 0.75);
   --accent-2-subtle: rgba(13, 148, 136, 0.12);
 
   --ok: #16a34a;
   --ok-muted: rgba(22, 163, 74, 0.75);
   --ok-subtle: rgba(22, 163, 74, 0.1);
-  --destructive: #dc2626;
-  --destructive-foreground: #fafafa;
   --warn: #d97706;
   --warn-muted: rgba(217, 119, 6, 0.75);
   --warn-subtle: rgba(217, 119, 6, 0.1);
   --danger: #dc2626;
-  --danger-muted: rgba(220, 38, 38, 0.75);
+  --danger-foreground: #fafafa;
   --danger-subtle: rgba(220, 38, 38, 0.1);
   --info: #2563eb;
   --info-subtle: rgba(37, 99, 235, 0.1);
@@ -311,25 +293,21 @@
   --space-7: 32px;
   --space-8: 40px;
   --space-9: 60px;
+  --space-10: 80px;
 
   /* Z-index layering system */
-  --z-base: 0;
   --z-dropdown: 100;
   --z-sticky: 200;
   --z-modal-backdrop: 300;
   --z-modal: 400;
-  --z-popover: 500;
   --z-toast: 600;
   --z-tooltip: 700;
-  --z-loading: 800;
   --z-max: 9999;
 
   /* Semantic glow shadows — light */
-  --accent-glow-sm: 0 0 8px rgba(0, 152, 255, 0.4);
   --ok-glow-sm: 0 0 8px rgba(22, 163, 74, 0.4);
   --warn-glow-sm: 0 0 8px rgba(217, 119, 6, 0.4);
   --danger-glow-sm: 0 0 8px rgba(220, 38, 38, 0.4);
-  --info-glow-sm: 0 0 8px rgba(37, 99, 235, 0.4);
 
   /* Semantic glow colors — light */
   --ok-glow-color: rgba(22, 163, 74, 0.5);
@@ -350,12 +328,6 @@
   --overlay-backdrop: rgba(0, 0, 0, 0.5);
   --overlay-hover: rgba(0, 0, 0, 0.2);
 
-  /* Semantic fills */
-  --danger-fill-5: rgba(220, 38, 38, 0.05);
-  --danger-line-15: rgba(220, 38, 38, 0.15);
-  --muted-fill-10: rgba(113, 113, 122, 0.10);
-  --ok-fill-10: rgba(22, 163, 74, 0.10);
-
   /* Semantic aliases used across views */
   --success: var(--ok);
   --warning: var(--warn);
@@ -363,14 +335,11 @@
   --focus: rgba(0, 152, 255, 0.2);
   --focus-glow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ring), 0 0 16px var(--accent-glow);
 
-  --grid-line: rgba(0, 0, 0, 0.05);
-
   /* Light shadows */
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.04);
   --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.04);
   --shadow-xl: 0 24px 48px rgba(0, 0, 0, 0.15), 0 0 0 1px rgba(0, 0, 0, 0.04);
-  --shadow-glow: 0 0 24px var(--accent-glow);
 
   /* Glass - Borderless glassmorphism */
   --glass-bg: rgba(255, 255, 255, 0.72);
@@ -502,6 +471,12 @@ openclaw-app {
   z-index: 1;
   min-height: 100vh;
   background: transparent;
+}
+
+@supports (height: 100dvh) {
+  openclaw-app {
+    min-height: 100dvh;
+  }
 }
 
 a {

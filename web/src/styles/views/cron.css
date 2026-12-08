@@ -228,7 +228,7 @@
 }
 
 .status-badge--offline {
-  background: var(--muted-subtle, var(--secondary));
+  background: var(--secondary);
   color: var(--muted);
 }
 
@@ -239,6 +239,12 @@
   max-height: calc(100vh - 74px - 32px);
   overflow-y: auto;
   animation: slideInRight var(--duration-normal) var(--ease-out);
+}
+
+@supports (height: 100dvh) {
+  .cron-executions {
+    max-height: calc(100dvh - 74px - 32px);
+  }
 }
 
 @keyframes slideInRight {

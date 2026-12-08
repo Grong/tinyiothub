@@ -232,6 +232,12 @@
   overflow-y: auto;
 }
 
+@supports (height: 100dvh) {
+  .cron-workspace-form {
+    max-height: calc(100dvh - 74px - 32px);
+  }
+}
+
 .cron-form {
   margin-top: 16px;
   display: grid;
@@ -274,7 +280,7 @@
 }
 
 .cron-error {
-  color: var(--danger-color);
+  color: var(--danger-text);
 }
 
 .cron-required-legend {
@@ -284,7 +290,7 @@
 }
 
 .cron-required-marker {
-  color: var(--danger-color);
+  color: var(--danger-text);
   font-weight: 700;
   margin-left: 3px;
 }
@@ -486,7 +492,7 @@
   padding: var(--space-2);
   display: grid;
   gap: var(--space-2);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-md);
 }
 
 .cron-filter-dropdown__list {

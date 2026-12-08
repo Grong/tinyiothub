@@ -690,7 +690,7 @@ view-story-map {
   margin: 0;
   font-size: var(--text-xs);
   line-height: 1.75;
-  color: var(--text-2);
+  color: var(--text);
   white-space: pre-wrap;
 }
 

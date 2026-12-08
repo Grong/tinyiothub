@@ -342,7 +342,7 @@
   padding: var(--space-2) var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--bg-input);
+  background: var(--bg-elevated);
   cursor: text;
   min-height: 42px;
 }
@@ -386,23 +386,23 @@
   padding: var(--space-3) var(--space-3);
   cursor: pointer;
   transition: border-color var(--duration-fast), background var(--duration-fast);
-  background: var(--bg-secondary);
+  background: var(--bg-elevated);
 }
 
 .agent-preset-card:hover {
   border-color: var(--accent);
-  background: var(--bg-tertiary);
+  background: var(--bg-hover);
 }
 
 .agent-preset-card--active {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--bg-secondary));
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-elevated));
 }
 
 .agent-preset-card__label {
   font-weight: 500;
   font-size: var(--text-base);
-  color: var(--text-primary);
+  color: var(--text);
 }
 
 .agent-preset-card--active .agent-preset-card__label {
@@ -1352,8 +1352,8 @@ input[type="range"]::-moz-range-thumb:hover {
   max-height: 85vh;
   overflow: visible;
   box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: var(--glass-blur-shell);
+  -webkit-backdrop-filter: var(--glass-blur-shell);
   animation: slideUp var(--duration-slow) ease;
   display: flex;
   flex-direction: column;
@@ -1893,13 +1893,13 @@ select:focus {
   left: 3px;
   width: 18px;
   height: 18px;
-  background: var(--text-tertiary);
+  background: var(--muted-strong);
   border-radius: 50%;
   transition: transform var(--duration-fast), background var(--duration-fast);
 }
 
 .toggle-input:checked + .toggle-track {
-  background: rgba(var(--success-rgb, 34, 197, 94), 0.15);
+  background: color-mix(in srgb, var(--success) 15%, transparent);
 }
 
 .toggle-input:checked + .toggle-track .toggle-thumb {
@@ -2050,7 +2050,7 @@ select:focus {
 
 .task-pause-btn:hover {
   background: var(--bg-hover);
-  color: var(--text-primary);
+  color: var(--text);
 }
 
 .task-pause-btn.paused {
@@ -2098,7 +2098,7 @@ select:focus {
   border-bottom: 1px solid var(--border);
   padding: 4px 0;
   font-size: var(--text-sm);
-  color: var(--text-primary);
+  color: var(--text);
   min-width: 0;
   transition: border-color var(--duration-fast);
 }
@@ -2461,7 +2461,7 @@ select:focus {
 .markdown-body em { font-style: italic; }
 
 .markdown-body code {
-  font-family: var(--font-mono);
+  font-family: var(--mono);
   font-size: 0.9em;
   padding: 1px 4px;
   background: color-mix(in srgb, var(--muted) 20%, transparent);
@@ -2709,7 +2709,7 @@ select:focus {
   gap: var(--space-1);
   padding: 6px 14px;
   background: var(--accent);
-  color: var(--on-accent, #fff);
+  color: var(--primary-foreground);
   border: none;
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
@@ -2797,7 +2797,7 @@ select:focus {
 /* ── Approval list (heartbeat proposals) ── */
 
 .heartbeat-approval-section {
-  border-color: var(--color-warning);
+  border-color: var(--warn);
 }
 
 .approval-list {
@@ -2808,16 +2808,16 @@ select:focus {
 }
 
 .approval-item {
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 14px 16px;
-  background: var(--color-surface);
+  background: var(--card);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .approval-item:hover {
-  border-color: var(--color-warning);
-  box-shadow: 0 0 0 2px rgba(var(--color-warning-rgb, 234, 179, 8), 0.15);
+  border-color: var(--warn);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 15%, transparent);
 }
 
 .approval-header {
@@ -2839,20 +2839,20 @@ select:focus {
 }
 
 .approval-level.level-l2 {
-  background: rgba(var(--color-warning-rgb, 234, 179, 8), 0.15);
-  color: var(--color-warning);
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  color: var(--warn-text);
 }
 
 .approval-level.level-l3 {
-  background: rgba(var(--color-danger-rgb, 239, 68, 68), 0.15);
-  color: var(--color-danger);
+  background: color-mix(in srgb, var(--danger) 15%, transparent);
+  color: var(--danger-text);
 }
 
 .approval-tool {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--mono);
   font-size: var(--text-xs);
-  color: var(--color-text-secondary);
-  background: var(--color-bg-secondary);
+  color: var(--muted);
+  background: var(--bg-elevated);
   padding: 1px 6px;
   border-radius: 3px;
 }
@@ -2860,7 +2860,7 @@ select:focus {
 .approval-device {
   font-size: var(--text-sm);
   font-weight: 500;
-  color: var(--color-text);
+  color: var(--text);
 }
 
 .approval-body {
@@ -2869,7 +2869,7 @@ select:focus {
 
 .approval-summary {
   font-size: var(--text-base);
-  color: var(--color-text);
+  color: var(--text);
   margin: 0 0 6px;
   font-weight: 500;
 }
@@ -2877,7 +2877,7 @@ select:focus {
 .approval-reason,
 .approval-risk {
   font-size: var(--text-xs);
-  color: var(--color-text-muted);
+  color: var(--muted-strong);
   margin: 2px 0;
 }
 
@@ -2905,20 +2905,20 @@ select:focus {
 }
 
 .approval-btn.approve {
-  background: var(--color-primary);
+  background: var(--accent);
   color: #fff;
 }
 
 .approval-btn.reject {
   background: transparent;
-  color: var(--color-text-secondary);
-  border-color: var(--color-border);
+  color: var(--muted);
+  border-color: var(--border);
 }
 
 .approval-btn.reject:hover {
-  border-color: var(--color-danger);
-  color: var(--color-danger);
-  background: rgba(var(--color-danger-rgb, 239, 68, 68), 0.05);
+  border-color: var(--danger);
+  color: var(--danger-text);
+  background: color-mix(in srgb, var(--danger) 5%, transparent);
 }
 
 /* ===========================================
@@ -3505,7 +3505,7 @@ select:focus {
 }
 
 .hb-approval__tool {
-  font-family: var(--font-mono, "SF Mono", "Fira Code", monospace);
+  font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--text-secondary);
   background: var(--bg);
@@ -3771,7 +3771,7 @@ select:focus {
   margin: var(--space-2) 0 0;
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: var(--font-mono, "SF Mono", "Fira Code", monospace);
+  font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--text);
 }

@@ -67,6 +67,12 @@ view-home .home {
   overflow-x: hidden;
 }
 
+@supports (height: 100dvh) {
+  view-home .home {
+    min-height: 100dvh;
+  }
+}
+
 /* Ambient background */
 view-home .ambient-bg {
   position: fixed;
@@ -140,8 +146,8 @@ view-home .header {
 
 view-home .header--scrolled {
   background: rgba(2, 4, 10, 0.72);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: var(--glass-blur-shell);
+  -webkit-backdrop-filter: var(--glass-blur-shell);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   box-shadow: 0 4px 30px rgba(0, 0, 0, 0.25);
 }
@@ -282,7 +288,7 @@ view-home .hero-badge {
   color: var(--home-accent-cyan);
   margin-bottom: 24px;
   border: 1px solid rgba(0, 212, 255, 0.18);
-  backdrop-filter: blur(4px);
+  backdrop-filter: var(--glass-blur-card);
 }
 
 view-home .hero-badge-dot {
@@ -1395,8 +1401,8 @@ view-home .reveal-delay-3 { transition-delay: 0.3s; }
 :root[data-theme="light"] view-home .header--scrolled {
   background: rgba(246, 247, 249, 0.78);
   border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: var(--glass-blur-shell);
+  -webkit-backdrop-filter: var(--glass-blur-shell);
   box-shadow: 0 4px 30px rgba(0, 0, 0, 0.08);
 }
 

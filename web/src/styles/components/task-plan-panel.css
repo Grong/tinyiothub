@@ -57,7 +57,7 @@
   margin: 0;
   padding: 2px 12px 10px;
   list-style: none;
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--border);
 }
 
 .task-plan__item {

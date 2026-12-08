@@ -82,6 +82,12 @@
   overflow-y: auto;
 }
 
+@supports (height: 100dvh) {
+  .signin-page-wrapper {
+    min-height: 100dvh;
+  }
+}
+
 /* Left side - Branding */
 .signin-page-wrapper .brand-side {
   display: none;
@@ -400,6 +406,16 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   min-height: 100vh;
+}
+
+@supports (height: 100dvh) {
+  .register-page-wrapper {
+    min-height: 100dvh;
+  }
+
+  .register-page-wrapper .container {
+    min-height: 100dvh;
+  }
 }
 
 @media (max-width: 900px) {
