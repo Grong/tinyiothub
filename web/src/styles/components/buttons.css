@@ -346,3 +346,43 @@
   cursor: not-allowed;
 }
 
+/* ===========================================
+   触控命中区（≥ 44px）
+   =========================================== */
+@media (pointer: coarse) {
+  .btn,
+  .btn--sm,
+  .cell-actions .btn,
+  .modal-close,
+  .icon-button,
+  .composer-send,
+  .composer-stop,
+  .alarm-tab,
+  .level-chip2,
+  .approval-approve,
+  .approval-deny {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  /* 14–18px 的小控件：用 ::after 扩大热区 */
+  .chip-remove,
+  .edit-tag-pill__remove {
+    position: relative;
+  }
+
+  .chip-remove::after,
+  .edit-tag-pill__remove::after {
+    content: "";
+    position: absolute;
+    inset: -12px;
+  }
+
+  /* checkbox / radio：20px 起步（label 包裹需组件侧配合） */
+  input[type="checkbox"],
+  input[type="radio"] {
+    min-width: 20px;
+    min-height: 20px;
+  }
+}
+

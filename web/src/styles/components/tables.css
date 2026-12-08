@@ -148,6 +148,26 @@
     padding: 4px 8px;
     font-size: var(--text-2xs);
   }
+
+  /* 窄屏：表格保持可读宽度，由 .table-container 横向滚动 */
+  .data-table {
+    min-width: 640px;
+  }
+
+  /* 操作列吸右 + 左侧阴影，提示左侧还有内容 */
+  .data-table th.cell-actions,
+  .data-table td.cell-actions {
+    position: sticky;
+    right: 0;
+    background: var(--card);
+    box-shadow: -8px 0 12px -8px rgba(0, 0, 0, 0.35);
+  }
+
+  /* 事件表：隐藏「类型」列（保留 级别 / 标题 / 消息 / 时间） */
+  view-events .data-table th:nth-child(2),
+  view-events .data-table td:nth-child(2) {
+    display: none;
+  }
 }
 
 /* Legacy alias — models-table usage in some views */

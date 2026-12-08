@@ -12,11 +12,24 @@
     padding: 10px 14px;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    scrollbar-width: thin;
+    /* 右缘渐隐遮罩：入口被裁切时边缘变淡，提示可横向滚动 */
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent 100%);
   }
 
   .nav::-webkit-scrollbar {
-    display: none;
+    display: block;
+    height: 4px;
+  }
+
+  .nav::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .nav::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: var(--radius-full);
   }
 
   .nav-group {
@@ -99,11 +112,6 @@
     padding: 8px 10px;
     gap: 4px;
     -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-
-  .nav::-webkit-scrollbar {
-    display: none;
   }
 
   .nav-group {
@@ -124,6 +132,16 @@
 
   /* Content */
   .content-header {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 2px 4px;
+  }
+
+  .content-header .page-title {
+    font-size: var(--text-lg);
+  }
+
+  .content-header .page-sub {
     display: none;
   }
 

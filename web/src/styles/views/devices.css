@@ -58,12 +58,21 @@
   display: flex;
   gap: 4px;
   flex-shrink: 0;
-  opacity: 0;
+  opacity: 1;
   transition: opacity var(--duration-fast);
 }
 
-.device-card:hover .device-card__actions {
-  opacity: 1;
+/* 仅在有 hover 能力的设备上，未 hover / 未聚焦时隐藏卡片操作 */
+@media (hover: hover) {
+  .device-card:not(:hover):not(:focus-within) .device-card__actions {
+    opacity: 0;
+  }
+}
+
+@media (hover: none) {
+  .device-card__actions {
+    opacity: 1;
+  }
 }
 
 .device-card__action-btn {
@@ -568,6 +577,7 @@
   width: 100%;
   max-width: 960px;
   max-height: calc(100vh - 96px);
+  max-height: calc(100dvh - 96px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1023,8 +1033,10 @@
   .device-edit-dialog {
     max-width: 100%;
     max-height: 100vh;
+    max-height: 100dvh;
     border-radius: 0;
     height: 100vh;
+    height: 100dvh;
   }
 
   .edit-grid--2col {
@@ -1229,7 +1241,7 @@
 
 .alarm-rule-badge--enabled {
   background: rgba(46,204,113,0.1);
-  color: var(--success, #2ecc71);
+  color: var(--ok);
 }
 
 .alarm-rule-badge--disabled {
@@ -1540,7 +1552,7 @@
 }
 
 .toggle-switch input:checked + .toggle-switch__slider {
-  background: var(--success, #2ecc71);
+  background: var(--ok);
 }
 
 .toggle-switch input:checked + .toggle-switch__slider::before {
