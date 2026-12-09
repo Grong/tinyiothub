@@ -166,8 +166,8 @@ The UI adopts a deep-space IoT dashboard aesthetic inspired by Tuya: dark navy c
 
 | Token                    | Value                                                                                                 | Usage                                                |
 | ------------------------ | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `--accent-gradient`      | `linear-gradient(135deg, #00d4ff 0%, #0098FF 50%, #7b61ff 100%)`                                      | Primary gradients: buttons, metric bars, stat values |
-| `--accent-gradient-soft` | `linear-gradient(135deg, rgba(0,212,255,0.9) 0%, rgba(0,152,255,0.9) 60%, rgba(123,97,255,0.8) 100%)` | Hover states, softer glows                           |
+| `--accent-gradient`      | `linear-gradient(135deg, #00d4ff 0%, #0098FF 50%, #7b61ff 100%)`                                      | Hero decoration, metric bars, stat values — **not buttons** |
+| `--accent-gradient-soft` | `linear-gradient(135deg, rgba(0,212,255,0.9) 0%, rgba(0,152,255,0.9) 60%, rgba(123,97,255,0.8) 100%)` | Decorated surfaces and glows — not button fills      |
 | `--accent-glow`          | `rgba(0, 152, 255, 0.25)`                                                                             | Standard glow shadow color                           |
 | `--accent-glow-strong`   | `rgba(0, 212, 255, 0.45)`                                                                             | Intense glows, pulsing dots                          |
 | `--glass-bg`             | `rgba(26, 29, 37, 0.65)`                                                                              | Glass card backgrounds                               |
@@ -176,7 +176,7 @@ The UI adopts a deep-space IoT dashboard aesthetic inspired by Tuya: dark navy c
 | `--glass-blur-shell`     | `blur(12px) saturate(160%)`                                                                           | Top bar, nav and overlays                            |
 | `--glass-blur-card`      | `blur(4px)`                                                                                           | Card surfaces                                        |
 | `--bg-hover-strong`      | `#2f3441` (dark) / `#e4e4e4` (light)                                                                  | Button hover fill                                    |
-| `--primary-foreground`   | `#0a0f1c` (both themes)                                                                               | Text on the brand gradient (AA at every stop)        |
+| `--primary-foreground`   | `#0a0f1c` (both themes)                                                                               | Text on `--accent` / `--accent-hover` (≥6.3:1)       |
 | `--bg-deep-space`        | layered radial gradients over `--bg`                                                                  | Page background: faint cyan/purple orbs              |
 
 ---
@@ -401,12 +401,16 @@ For non-brand gradients, avoid 3-stop gradients with hard middle anchors. They o
 
 ### 5.3 Brand Gradients Must Survive Theme Switch
 
-Light theme should not drop the violet endpoint. Keep the brand gradient recognizable in both modes — both themes use the identical 3-stop brand gradient.
+Light theme should not drop the violet endpoint. Keep the brand gradient recognizable in both modes — both themes use the identical 3-stop brand gradient. The gradient is for decorated surfaces only; **buttons never use it**:
 
 ```css
-/* Dark and light (identical) */
+/* Buttons: solid theme colour, no gradient, no border, no glow */
 .btn--primary {
-  background: linear-gradient(135deg, #00d4ff 0%, #0098ff 50%, #7b61ff 100%);
+  background: var(--accent);
+  color: var(--primary-foreground);
+}
+.btn--primary:hover {
+  background: var(--accent-hover);
 }
 ```
 

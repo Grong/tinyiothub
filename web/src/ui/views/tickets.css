@@ -193,33 +193,28 @@
 .tickets-page .resolution-text { font-size: var(--text-sm); margin: 0; }
 
 .tickets-page .btn {
-  border: 1px solid var(--border);
-  background: var(--card);
-  border-radius: var(--radius-sm);
+  border: none;
+  background: var(--bg-muted);
+  border-radius: var(--radius-md);
   padding: 8px 16px;
   cursor: pointer;
   font-size: var(--text-sm);
-  font-weight: 600;
-  transition:
-    background var(--duration-fast, 120ms),
-    border-color var(--duration-fast, 120ms);
+  font-weight: 500;
+  transition: background var(--duration-fast, 120ms);
 }
 .tickets-page .btn:hover:not(:disabled) {
   background: var(--bg-hover-strong);
-  border-color: var(--border-strong);
 }
 .tickets-page .btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 .tickets-page .btn--primary {
-  background: var(--accent-gradient);
-  border-color: transparent;
+  background: var(--accent);
   color: var(--primary-foreground);
 }
 .tickets-page .btn--primary:hover:not(:disabled) {
-  background: var(--accent-gradient);
-  filter: brightness(1.06);
+  background: var(--accent-hover);
 }
 .tickets-page .btn--ghost {
   background: transparent;

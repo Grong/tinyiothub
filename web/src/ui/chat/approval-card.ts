@@ -94,24 +94,24 @@ export class ApprovalCard extends LitElement {
       }
     }
     .approval-approve {
-      border: 1px solid var(--accent);
+      border: none;
       background: var(--accent-subtle);
       color: var(--accent-text);
     }
     .card[data-danger='true'] .approval-approve {
-      border: 1px solid var(--danger);
+      border: none;
       background: var(--danger-subtle);
-      color: var(--danger-text);
+      color: var(--danger-text-strong);
     }
     .approval-deny {
-      border: 1px solid var(--border-strong);
-      background: transparent;
+      border: none;
+      background: var(--bg-muted);
       color: var(--text);
     }
     .approval-close {
-      border: 1px solid var(--border-strong);
+      border: none;
       background: transparent;
-      color: var(--text);
+      color: var(--muted);
     }
     button:disabled {
       opacity: 0.45;

@@ -64,23 +64,23 @@ export class QuestionCard extends LitElement {
     }
     .question-option {
       padding: 9px 12px;
-      border: 1px solid var(--border);
+      border: none;
       border-radius: var(--radius-md);
-      background: transparent;
+      background: var(--bg-muted);
       color: var(--text);
       cursor: pointer;
       font-size: var(--text-xs);
       line-height: 1.5;
       text-align: left;
+      transition: background var(--duration-fast) var(--ease-out);
     }
     .question-option:hover {
-      border-color: var(--asst-hairline-strong, #3a4047);
-      color: var(--asst-ink, #e9e6df);
+      background: var(--bg-hover-strong);
+      color: var(--text-strong);
     }
     .question-option[aria-pressed='true'] {
-      border-color: var(--accent);
       background: var(--accent-subtle);
-      color: var(--text);
+      color: var(--accent-text);
     }
     .question-option__desc {
       display: block;
@@ -107,8 +107,8 @@ export class QuestionCard extends LitElement {
       padding: 5px 13px;
       border: 0;
       border-radius: 6px;
-      background: var(--accent-gradient);
-      color: var(--accent-foreground);
+      background: var(--accent);
+      color: var(--primary-foreground);
       cursor: pointer;
       font-family: var(--font-body);
       font-size: var(--text-xs);

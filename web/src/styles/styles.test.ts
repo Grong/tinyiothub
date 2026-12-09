@@ -38,11 +38,15 @@ function importantBtnSelectors(css: string): string[] {
 }
 
 describe('Task 1.1 按钮变体归位', () => {
-  it('buttons.css 顶层定义 .btn--primary 且使用品牌渐变', () => {
+  it('buttons.css 顶层定义 .btn--primary：纯主题色、无渐变、无边框', () => {
     const rules = topLevelRules(readCss(BUTTONS));
     const matches = rulesWithSelector(rules, '.btn--primary');
     expect(matches.length).toBeGreaterThan(0);
-    expect(matches.some((rule) => rule.body.includes('var(--accent-gradient)'))).toBe(true);
+    expect(matches.some((rule) => /background:\s*var\(--accent\)/.test(rule.body))).toBe(true);
+    for (const rule of matches) {
+      expect(rule.body, rule.selector).not.toContain('gradient(');
+      expect(rule.body, rule.selector).not.toMatch(/border:\s*1px/);
+    }
   });
 
   it('buttons.css 顶层定义 .btn--ghost 且背景透明', () => {
@@ -97,12 +101,19 @@ describe('Task 1.1 按钮变体归位', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('.btn--primary:hover 用不透明品牌渐变（半透明 soft 版在紫端掉到 3.4:1）', () => {
+  it('.btn--primary:hover 仍用纯主题色（--accent-hover），不使用任何渐变', () => {
     const rules = topLevelRules(readCss(BUTTONS));
     const hover = rules.filter((rule) => selectorParts(rule).includes('.btn--primary:hover'));
     expect(hover.length).toBeGreaterThan(0);
-    expect(hover.some((rule) => rule.body.includes('var(--accent-gradient)'))).toBe(true);
-    expect(hover.some((rule) => rule.body.includes('--accent-gradient-soft'))).toBe(false);
+    expect(hover.some((rule) => rule.body.includes('var(--accent-hover)'))).toBe(true);
+    expect(hover.some((rule) => rule.body.includes('gradient('))).toBe(false);
+  });
+
+  it('buttons.css 里没有任何按钮使用渐变背景', () => {
+    const offenders = topLevelRules(readCss(BUTTONS))
+      .filter((rule) => /background[^;]*gradient\(/.test(rule.body))
+      .map((rule) => rule.selector);
+    expect(offenders).toEqual([]);
   });
 });
 
@@ -212,17 +223,16 @@ describe('Task 1.3 对比度令牌与文字色分离', () => {
     expectTokens(light, '#ffffff', 'light');
   });
 
-  it('主按钮文字在整条品牌渐变上达标', () => {
-    const stops = ['#00d4ff', '#0098FF', '#7b61ff'];
+  it('主按钮文字在主题色（含 hover）上达标', () => {
     for (const [label, tokens] of [
       ['dark', dark],
       ['light', light],
     ] as const) {
       expect(tokens['primary-foreground'], `${label} --primary-foreground 未定义`).toBeDefined();
-      for (const stop of stops) {
+      for (const bg of [tokens['accent'], tokens['accent-hover']]) {
         expect(
-          contrastRatio(tokens['primary-foreground'], stop),
-          `${label} --primary-foreground on ${stop}`,
+          contrastRatio(tokens['primary-foreground'], bg),
+          `${label} --primary-foreground on ${bg}`,
         ).toBeGreaterThanOrEqual(4.5);
       }
     }

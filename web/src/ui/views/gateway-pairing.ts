@@ -200,14 +200,12 @@ export class GatewayPairingDialog extends LitElement {
     }
 
     .btn.primary {
-      background: var(--accent-gradient);
+      background: var(--accent);
       color: var(--primary-foreground);
-      box-shadow: 0 2px 10px var(--accent-glow);
     }
 
     .btn.primary:hover {
-      background: var(--accent-gradient-soft);
-      box-shadow: 0 4px 16px var(--accent-glow-strong);
+      background: var(--accent-hover);
     }
 
     .btn:disabled {

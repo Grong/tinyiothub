@@ -90,19 +90,15 @@
   cursor: pointer;
   transition:
     background var(--duration-fast) var(--ease-out),
-    box-shadow var(--duration-fast) var(--ease-out),
-    transform var(--duration-fast) var(--ease-out);
-  box-shadow: var(--shadow-sm);
+    color var(--duration-fast) var(--ease-out);
 }
 
 .btn:hover {
   background: var(--bg-hover-strong);
-  box-shadow: var(--shadow-sm);
 }
 
 .btn:active {
   background: var(--secondary);
-  box-shadow: var(--shadow-sm);
 }
 
 .btn svg {
@@ -144,23 +140,28 @@
 }
 
 /* 语义 */
+/* 纯色信号蓝主按钮：无渐变、无边框、无阴影，与主题色一致 */
 .btn--primary,
 .btn.primary {
-  background: var(--accent-gradient);
+  background: var(--accent);
   color: var(--primary-foreground);
-  box-shadow: 0 2px 10px var(--accent-glow);
   border: none;
+  box-shadow: none;
 }
 
 .btn--primary:hover,
 .btn.primary:hover {
-  background: var(--accent-gradient);
-  box-shadow: 0 4px 16px var(--accent-glow-strong);
+  background: var(--accent-hover);
+  box-shadow: none;
 }
 
 .btn--secondary {
   background: var(--secondary);
   color: var(--secondary-foreground);
+}
+
+.btn--secondary:hover {
+  background: var(--bg-hover-strong);
 }
 
 .btn--ghost {
@@ -172,9 +173,16 @@
   background: var(--bg-hover);
 }
 
+/* 曾经的描边按钮：无边框，与默认按钮同一档底色，靠内容与位置区分 */
 .btn--outline {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--border-strong);
+  background: var(--bg-muted);
+  color: var(--text);
+  border: none;
+  box-shadow: none;
+}
+
+.btn--outline:hover {
+  background: var(--bg-hover-strong);
 }
 
 .btn--danger {

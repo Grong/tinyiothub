@@ -134,7 +134,7 @@ components:
 
 ### Named Rules
 
-**The One Gradient Rule.** 品牌渐变只有一条：极光青 → 信号蓝 → 星云紫（135deg）。主要按钮、度量条、统计数字、状态点共用它；不得发明第二条品牌渐变，亮色主题不得砍掉紫端点。
+**The One Gradient Rule.** 品牌渐变只有一条：极光青 → 信号蓝 → 星云紫（135deg）。它只用于 hero 装饰、度量条、统计数字与状态点；**按钮一律用纯信号蓝**，不参与渐变——按钮要的是可读、可预期、和主题色一致。不得发明第二条品牌渐变，亮色主题不得砍掉紫端点。
 
 **The Signal Conservation Rule.** 信号蓝只标记"可交互/可聚焦"——按钮、链接、选中、焦点环。装饰性着色用弱化语义色，不让信号蓝贬值。
 
@@ -184,7 +184,7 @@ components:
 
 ### Named Rules
 
-**The Borderless Levitation Rule.** 卡片、面板、按钮永不画可见 `border`；边缘由 inset 高光 + 阴影堆叠塑造。输入框是唯一例外（保留 1px 细分隔线，focus 时变为信号蓝 + 3px 光晕环）。
+**The Borderless Levitation Rule.** 卡片、面板、按钮永不画可见 `border`；边缘由 inset 高光 + 阴影堆叠塑造。按钮不加阴影也不加描边，只用底色。输入框是唯一例外（保留 1px 细分隔线，focus 时变为信号蓝 + 3px 光晕环）。
 
 **The Glow-Means-State Rule.** 光晕只在表达状态时出现：hover 加深、focus 环绕、状态点脉冲、开关导通。静态装饰元素不发光。
 
@@ -199,8 +199,9 @@ components:
 无边框、精致克制：仅颜色与光晕反馈，无位移。
 
 - **Shape:** 友好圆角 (10px)，小号 (sm) 与图标按钮同半径
-- **Primary:** 品牌渐变底 (135deg 青→蓝→紫） + 深色字 (`--primary-foreground` #0a0f1c，保渐变全段对比度) + 2px/10px 信号蓝光晕 (padding 9px 16px, 字号 13px/500)
-- **Default:** 悬停面灰底 (#262a35) + 正文色字
+- **Borderless:** 任何按钮都不画 `border`、不用 `inset` 描边；层级只靠底色深浅
+- **Primary:** 纯主题信号蓝底 (`--accent`) + 深色字 (`--primary-foreground` #0a0f1c，6.3:1) + 无渐变、无边框、无光晕；hover 用 `--accent-hover` (padding 9px 16px, 字号 13px/500)
+- **Default:** 悬停面灰底 (`--bg-muted`) + 正文色字，hover `--bg-hover-strong`，无阴影
 - **Danger / Success / Warning:** 12% 语义色填充 + 语义色文字，hover 填充加深至 15%
 - **Icon:** 36×36 方形，16px 线性图标 (stroke 1.5px, round caps)
 - **Disabled:** 50% 透明度，不另配色
