@@ -200,7 +200,7 @@ components:
 
 - **Shape:** 友好圆角 (10px)，小号 (sm) 与图标按钮同半径
 - **Borderless:** 任何按钮都不画 `border`、不用 `inset` 描边；层级只靠底色深浅
-- **Primary:** 纯主题信号蓝底 (`--accent`) + 深色字 (`--primary-foreground` #0a0f1c，6.3:1) + 无渐变、无边框、无光晕；hover 用 `--accent-hover` (padding 9px 16px, 字号 13px/500)
+- **Primary:** 实心主题蓝 (`--accent-solid`：暗 #0074D9 / 亮 #0066CC，同一信号蓝色系深一档) + 白字 (`--on-accent`，≥4.5:1) + 无渐变、无边框、无光晕；hover 用 `--accent-solid-hover` (padding 9px 16px, 字号 13px/500)。**按钮不用浅信号蓝配深色字**——强饱和底 + 深色小字会显得发污
 - **Default:** 悬停面灰底 (`--bg-muted`) + 正文色字，hover `--bg-hover-strong`，无阴影
 - **Danger / Success / Warning:** 12% 语义色填充 + 语义色文字，hover 填充加深至 15%
 - **Icon:** 36×36 方形，16px 线性图标 (stroke 1.5px, round caps)

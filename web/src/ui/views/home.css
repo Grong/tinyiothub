@@ -234,13 +234,13 @@ view-home .btn--ghost:hover {
 }
 
 view-home .btn--primary {
-  background: var(--accent);
-  color: var(--primary-foreground);
+  background: var(--accent-solid);
+  color: var(--on-accent);
   box-shadow: none;
 }
 
 view-home .btn--primary:hover {
-  background: var(--accent-hover);
+  background: var(--accent-solid-hover);
 }
 
 view-home .btn--lg {

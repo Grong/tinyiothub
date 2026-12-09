@@ -176,7 +176,10 @@ The UI adopts a deep-space IoT dashboard aesthetic inspired by Tuya: dark navy c
 | `--glass-blur-shell`     | `blur(12px) saturate(160%)`                                                                           | Top bar, nav and overlays                            |
 | `--glass-blur-card`      | `blur(4px)`                                                                                           | Card surfaces                                        |
 | `--bg-hover-strong`      | `#2f3441` (dark) / `#e4e4e4` (light)                                                                  | Button hover fill                                    |
-| `--primary-foreground`   | `#0a0f1c` (both themes)                                                                               | Text on `--accent` / `--accent-hover` (≥6.3:1)       |
+| `--primary-foreground`   | `#0a0f1c` (both themes)                                                                               | Legacy dark text on accent fills; buttons use `--on-accent` |
+| `--accent-solid`         | `#0074D9`                                                                                             | `#0066CC`                                            | Solid primary button fill (same hue, one step deeper) |
+| `--accent-solid-hover`   | `#0062B8`                                                                                             | `#0057B3`                                            | Primary button hover fill |
+| `--on-accent`            | `#ffffff`                                                                                             | `#ffffff`                                            | Text on solid primary buttons (≥4.5:1) |
 | `--bg-deep-space`        | layered radial gradients over `--bg`                                                                  | Page background: faint cyan/purple orbs              |
 
 ---
@@ -404,13 +407,13 @@ For non-brand gradients, avoid 3-stop gradients with hard middle anchors. They o
 Light theme should not drop the violet endpoint. Keep the brand gradient recognizable in both modes — both themes use the identical 3-stop brand gradient. The gradient is for decorated surfaces only; **buttons never use it**:
 
 ```css
-/* Buttons: solid theme colour, no gradient, no border, no glow */
+/* Buttons: solid theme colour, white text, no gradient, no border, no glow */
 .btn--primary {
-  background: var(--accent);
-  color: var(--primary-foreground);
+  background: var(--accent-solid);
+  color: var(--on-accent);
 }
 .btn--primary:hover {
-  background: var(--accent-hover);
+  background: var(--accent-solid-hover);
 }
 ```
 

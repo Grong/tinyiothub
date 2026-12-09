@@ -38,11 +38,12 @@ function importantBtnSelectors(css: string): string[] {
 }
 
 describe('Task 1.1 按钮变体归位', () => {
-  it('buttons.css 顶层定义 .btn--primary：纯主题色、无渐变、无边框', () => {
+  it('buttons.css 顶层定义 .btn--primary：纯主题色、白字、无渐变、无边框', () => {
     const rules = topLevelRules(readCss(BUTTONS));
     const matches = rulesWithSelector(rules, '.btn--primary');
     expect(matches.length).toBeGreaterThan(0);
-    expect(matches.some((rule) => /background:\s*var\(--accent\)/.test(rule.body))).toBe(true);
+    expect(matches.some((rule) => /background:\s*var\(--accent-solid\)/.test(rule.body))).toBe(true);
+    expect(matches.some((rule) => /color:\s*var\(--on-accent\)/.test(rule.body))).toBe(true);
     for (const rule of matches) {
       expect(rule.body, rule.selector).not.toContain('gradient(');
       expect(rule.body, rule.selector).not.toMatch(/border:\s*1px/);
@@ -105,7 +106,7 @@ describe('Task 1.1 按钮变体归位', () => {
     const rules = topLevelRules(readCss(BUTTONS));
     const hover = rules.filter((rule) => selectorParts(rule).includes('.btn--primary:hover'));
     expect(hover.length).toBeGreaterThan(0);
-    expect(hover.some((rule) => rule.body.includes('var(--accent-hover)'))).toBe(true);
+    expect(hover.some((rule) => rule.body.includes('var(--accent-solid-hover)'))).toBe(true);
     expect(hover.some((rule) => rule.body.includes('gradient('))).toBe(false);
   });
 
@@ -223,16 +224,16 @@ describe('Task 1.3 对比度令牌与文字色分离', () => {
     expectTokens(light, '#ffffff', 'light');
   });
 
-  it('主按钮文字在主题色（含 hover）上达标', () => {
+  it('主按钮白字在实心主题蓝（含 hover）上达标', () => {
     for (const [label, tokens] of [
       ['dark', dark],
       ['light', light],
     ] as const) {
-      expect(tokens['primary-foreground'], `${label} --primary-foreground 未定义`).toBeDefined();
-      for (const bg of [tokens['accent'], tokens['accent-hover']]) {
+      expect(tokens['on-accent'], `${label} --on-accent 未定义`).toBeDefined();
+      for (const bg of [tokens['accent-solid'], tokens['accent-solid-hover']]) {
         expect(
-          contrastRatio(tokens['primary-foreground'], bg),
-          `${label} --primary-foreground on ${bg}`,
+          contrastRatio(tokens['on-accent'], bg),
+          `${label} --on-accent on ${bg}`,
         ).toBeGreaterThanOrEqual(4.5);
       }
     }

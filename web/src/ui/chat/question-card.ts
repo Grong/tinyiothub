@@ -107,8 +107,8 @@ export class QuestionCard extends LitElement {
       padding: 5px 13px;
       border: 0;
       border-radius: 6px;
-      background: var(--accent);
-      color: var(--primary-foreground);
+      background: var(--accent-solid);
+      color: var(--on-accent);
       cursor: pointer;
       font-family: var(--font-body);
       font-size: var(--text-xs);

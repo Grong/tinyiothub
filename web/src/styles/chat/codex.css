@@ -1848,8 +1848,8 @@ approval-card[data-danger='true'] {
 
 .composer-send {
   border: 0;
-  background: var(--accent);
-  color: var(--primary-foreground);
+  background: var(--accent-solid);
+  color: var(--on-accent);
   font-size: var(--text-xl);
   font-weight: 600;
 }

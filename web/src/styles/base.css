@@ -41,6 +41,10 @@
   --accent-gradient-soft: linear-gradient(135deg, rgba(0, 212, 255, 0.9) 0%, rgba(0, 152, 255, 0.9) 60%, rgba(123, 97, 255, 0.8) 100%);
   --primary: #0098FF;
   --primary-foreground: #0a0f1c;
+  /* 按钮实心填充：比信号蓝深一档，保证白字 ≥4.5:1（#0074D9 上 4.7:1） */
+  --accent-solid: #0074D9;
+  --accent-solid-hover: #0062B8;
+  --on-accent: #ffffff;
 
   /* Accent text (card 上 5.7:1) */
   --accent-text: #0098FF;
@@ -252,6 +256,9 @@
   --accent-gradient-soft: linear-gradient(135deg, rgba(0, 212, 255, 0.85) 0%, rgba(0, 152, 255, 0.85) 60%, rgba(123, 97, 255, 0.7) 100%);
   --primary: #0098FF;
   --primary-foreground: #0a0f1c;
+  --accent-solid: #0066CC;
+  --accent-solid-hover: #0057B3;
+  --on-accent: #ffffff;
 
   /* Accent text (白上 5.56:1) */
   --accent-text: #0066CC;

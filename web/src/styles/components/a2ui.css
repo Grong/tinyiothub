@@ -35,7 +35,7 @@
   transition: opacity var(--duration-fast);
 }
 .a2ui-btn:hover { opacity: 0.85; }
-.a2ui-btn--primary { background: var(--accent); color: white; }
+.a2ui-btn--primary { background: var(--accent-solid); color: var(--on-accent); border: none; }
 .a2ui-btn--secondary { background: var(--bg-muted); color: var(--text); border: 1px solid var(--border); }
 .a2ui-btn--danger { background: #e74c3c; color: white; }
 

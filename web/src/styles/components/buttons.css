@@ -143,15 +143,15 @@
 /* 纯色信号蓝主按钮：无渐变、无边框、无阴影，与主题色一致 */
 .btn--primary,
 .btn.primary {
-  background: var(--accent);
-  color: var(--primary-foreground);
+  background: var(--accent-solid);
+  color: var(--on-accent);
   border: none;
   box-shadow: none;
 }
 
 .btn--primary:hover,
 .btn.primary:hover {
-  background: var(--accent-hover);
+  background: var(--accent-solid-hover);
   box-shadow: none;
 }
 

@@ -210,11 +210,11 @@
   cursor: not-allowed;
 }
 .tickets-page .btn--primary {
-  background: var(--accent);
-  color: var(--primary-foreground);
+  background: var(--accent-solid);
+  color: var(--on-accent);
 }
 .tickets-page .btn--primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--accent-solid-hover);
 }
 .tickets-page .btn--ghost {
   background: transparent;
