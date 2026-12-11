@@ -441,7 +441,7 @@ fn rig_tool_result_flattens_to_canonical_json() {
     assert_eq!(port[0].content, r#"{"content":"ok output","tool_call_id":"call_9"}"#);
 }
 
-// ── RigMinimaxAsPort round-trip ──────────────────────────────
+// ── RigModelAsPort round-trip ──────────────────────────────
 
 /// 记录收到的 CompletionRequest 并回放固定 CompletionResponse 的假 rig 模型。
 struct RecordingRigModel {
@@ -484,7 +484,7 @@ fn recording_rig_model(
     response: Vec<rig_core::message::AssistantContent>,
 ) -> (
     Arc<RecordingRigModel>,
-    crate::adapters::rig::provider::RigMinimaxAsPort<Arc<RecordingRigModel>>,
+    crate::adapters::rig::provider::RigModelAsPort<Arc<RecordingRigModel>>,
 ) {
     let model = Arc::new(RecordingRigModel {
         seen: Mutex::new(None),
@@ -499,7 +499,7 @@ fn recording_rig_model(
             reasoning_tokens: 0,
         },
     });
-    let port = crate::adapters::rig::provider::RigMinimaxAsPort::new(Arc::clone(&model));
+    let port = crate::adapters::rig::provider::RigModelAsPort::new(Arc::clone(&model));
     (model, port)
 }
 
@@ -1882,7 +1882,7 @@ async fn rig_loop_streams_tokens_and_tool_calls_from_real_sse() {
             .unwrap();
     });
 
-    let provider = super::provider::StreamingOpenAiPort::new(format!("http://{addr}/v1"), "test-key".into());
+    let provider = super::provider::StreamingOpenAiPort::new(format!("http://{addr}/v1"), "test-key".into(), "test".into());
     let tool = RecordingTool {
         calls: Arc::new(Mutex::new(Vec::new())),
     };
@@ -2184,7 +2184,11 @@ async fn remote_tokenizer_measures_the_exact_openai_request() {
         );
         std::io::Write::write_all(&mut stream, body.as_bytes()).expect("write response");
     });
-    let provider = super::provider::StreamingOpenAiPort::new("http://unused.invalid".into(), "test-key".into())
+    let provider = super::provider::StreamingOpenAiPort::new(
+            "http://unused.invalid".into(),
+            "test-key".into(),
+            "test".into(),
+        )
         .with_context_budget(1000, format!("http://{address}/tokenize"), "fixture-v1".into());
     let messages = vec![crate::port::provider::ChatMessage::system("budget")];
     let tools = vec![crate::port::tool::ToolSpec {
@@ -2732,11 +2736,14 @@ async fn production_provider_preserves_retryable_http_errors() {
         axum::routing::post(|| async { (axum::http::StatusCode::SERVICE_UNAVAILABLE, "upstream unavailable") }),
     );
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let provider = crate::provider::create_minimax_provider_with(&crate::provider::MinimaxSettings {
+    let provider = crate::provider::create_provider_with(&crate::provider::ProviderSettings {
+        name: "test".into(),
         base_url: format!("http://{addr}/v1"),
         auth_token: "test-key".into(),
         model: "test-model".into(),
         context_window: None,
+        tokenize_url: None,
+        counting_method: None,
     })
     .expect("production provider");
     let messages = vec![ChatMessage::user("go")];
@@ -2781,9 +2788,10 @@ fn usage_parses_nested_cached_tokens() {
 }
 
 #[test]
-fn with_window_overrides_the_env_fallback() {
+fn with_window_overrides_the_default() {
     let port =
-        super::provider::StreamingOpenAiPort::new("http://unused.invalid".into(), "k".into()).with_window(Some(4096));
+        super::provider::StreamingOpenAiPort::new("http://unused.invalid".into(), "k".into(), "test".into())
+            .with_window(Some(4096));
     assert_eq!(port.context_window(), Some(4096));
     let kept = port.with_window(None);
     assert_eq!(

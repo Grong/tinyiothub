@@ -452,7 +452,7 @@ impl ServiceManager {
                             Arc::new(crate::domains::event::router::ThrottleState::new(60)),
                             app_state.agent_pool.shared_memory(),
                             app_state.agent_pool.observer(),
-                            tinyiothub_agent::provider::minimax_provider_factory(),
+                            tinyiothub_agent::provider::default_provider_factory(),
                             tinyiothub_agent::config::AgentRuntimeConfig::default().model,
                             crate::domains::agent::tool::ThingToolContext {
                                 db: Some(app_state.db.clone()),
@@ -486,7 +486,7 @@ impl ServiceManager {
                         // the provider (no network call); failure fails closed
                         // to an empty capability set.
                         .with_available_capabilities(crate::domains::agent::tools::resolve_capabilities(
-                            tinyiothub_agent::provider::minimax_provider_factory()()
+                            tinyiothub_agent::provider::default_provider_factory()()
                                 .map(|provider| provider.supports_vision())
                                 .unwrap_or(false),
                             Vec::<tinyiothub_skills::registry::Capability>::new(),
@@ -601,8 +601,11 @@ impl ServiceManager {
             let agent_metrics = Arc::new(tinyiothub_agent::memory::metrics::Metrics::new());
             let memory_service = Arc::new(
                 tinyiothub_memory::service::MemoryService::new(
-                    Arc::new(crate::shared::llm_provider::MinimaxLlmProvider::new(
-                        app_state.minimax.clone(),
+                    Arc::new(crate::shared::llm_provider::LlmProviderAdapter::new(
+                        app_state
+                            .llm
+                            .as_ref()
+                            .and_then(|llm| crate::shared::config::active_provider(llm).ok()),
                     )),
                     app_state.memory_store.clone(),
                 )

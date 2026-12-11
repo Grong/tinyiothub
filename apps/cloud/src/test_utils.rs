@@ -48,9 +48,10 @@ fn ensure_test_config() -> &'static ApplicationSettings {
             std::env::set_var("TINYIOTHUB__MQTT__TOPICS__ALARM", "alarm");
             std::env::set_var("TINYIOTHUB__LOGGING__LEVEL", "info");
             std::env::set_var("TINYIOTHUB__ENVIRONMENT__NAME", "test");
-            std::env::set_var("TINYIOTHUB__MINIMAX__BASE_URL", "https://test.example.com");
-            std::env::set_var("TINYIOTHUB__MINIMAX__AUTH_TOKEN", "test-token");
-            std::env::set_var("TINYIOTHUB__MINIMAX__MODEL", "test-model");
+            std::env::set_var("TINYIOTHUB__LLM__DEFAULT", "test");
+            std::env::set_var("TINYIOTHUB__LLM__PROVIDERS__TEST__BASE_URL", "https://test.example.com/v1");
+            std::env::set_var("TINYIOTHUB__LLM__PROVIDERS__TEST__AUTH_TOKEN", "test-token");
+            std::env::set_var("TINYIOTHUB__LLM__PROVIDERS__TEST__MODEL", "test-model");
             // Use "none" memory backend in tests to avoid SQLite file lock
             // contention when multiple tests open agent memory concurrently.
             std::env::set_var("TINYIOTHUB__AGENT__MEMORY_BACKEND", "none");

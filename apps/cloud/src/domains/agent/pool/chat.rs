@@ -173,7 +173,7 @@ mod tests {
             &tinyiothub_core::config::AgentSettings::default(),
             std::sync::Arc::new(tinyiothub_agent::port::memory::NoopMemory),
             std::sync::Arc::new(tinyiothub_agent::port::observer::NoopObserver),
-            tinyiothub_agent::provider::minimax_provider_factory(),
+            tinyiothub_agent::provider::default_provider_factory(),
         )
         .expect("test AgentPool")
     }

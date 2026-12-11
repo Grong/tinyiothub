@@ -579,7 +579,7 @@ mod tests {
             &tinyiothub_core::config::AgentSettings::default(),
             Arc::new(tinyiothub_agent::port::memory::NoopMemory),
             Arc::new(tinyiothub_agent::port::observer::NoopObserver),
-            tinyiothub_agent::provider::minimax_provider_factory(),
+            tinyiothub_agent::provider::default_provider_factory(),
         )
         .expect("test AgentPool");
         let session_runtime = Arc::new(crate::domains::agent::session::SessionRuntime::new(

@@ -1,32 +1,32 @@
-//! Minimax LLM provider — implements tinyiothub_llm::LlmProvider
-//! so MemoryService can use the real LLM backend.
+//! LLM provider adapter — implements tinyiothub_llm::LlmProvider
+//! so MemoryService can use the configured model backend.
 
 use async_trait::async_trait;
 use tinyiothub_agent::port::provider::ChatMessage;
 use tinyiothub_llm::provider::{LlmCallMetadata, LlmProvider, LlmResponse};
 
-/// Wraps the agent crate's port ModelProvider to implement AI crate's
-/// LlmProvider trait. Holds its MiniMax config slice (G6 — no process-global
-/// config reads); when None, `chat` errors exactly as the former
-/// missing-`[minimax]` path did.
-pub struct MinimaxLlmProvider {
-    minimax: Option<tinyiothub_core::config::MinimaxConfig>,
+/// Wraps the agent crate's port ModelProvider to implement the llm crate's
+/// LlmProvider trait. Holds the resolved provider settings (G6 — no
+/// process-global config reads); when None, `chat` errors instead of guessing
+/// a backend.
+pub struct LlmProviderAdapter {
+    provider: Option<tinyiothub_agent::provider::ProviderSettings>,
 }
 
-impl MinimaxLlmProvider {
-    pub fn new(minimax: Option<tinyiothub_core::config::MinimaxConfig>) -> Self {
-        Self { minimax }
+impl LlmProviderAdapter {
+    pub fn new(provider: Option<tinyiothub_agent::provider::ProviderSettings>) -> Self {
+        Self { provider }
     }
 }
 
-impl Default for MinimaxLlmProvider {
+impl Default for LlmProviderAdapter {
     fn default() -> Self {
         Self::new(None)
     }
 }
 
 #[async_trait]
-impl LlmProvider for MinimaxLlmProvider {
+impl LlmProvider for LlmProviderAdapter {
     async fn chat(
         &self,
         system: Option<&str>,
@@ -35,10 +35,10 @@ impl LlmProvider for MinimaxLlmProvider {
         temperature: f32,
     ) -> anyhow::Result<LlmResponse> {
         let cfg = self
-            .minimax
+            .provider
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("[minimax] config section is required but not found"))?;
-        let provider = crate::shared::config::create_minimax_provider(cfg).map_err(|e| anyhow::anyhow!("{}", e))?;
+            .ok_or_else(|| anyhow::anyhow!("[llm] provider is not configured"))?;
+        let provider = crate::shared::config::create_provider(cfg).map_err(|e| anyhow::anyhow!("{}", e))?;
         let mut messages = Vec::with_capacity(2);
         if let Some(system) = system {
             messages.push(ChatMessage::system(system));
