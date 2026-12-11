@@ -76,7 +76,7 @@ Restart=on-failure
 RestartSec=3
 Environment=RUST_LOG=info
 Environment=TINYIOTHUB__SECURITY__JWT__SECRET=replace-with-a-random-secret
-Environment=TINYIOTHUB__MINIMAX__AUTH_TOKEN=your-token
+Environment=TINYIOTHUB__LLM__PROVIDERS__MINIMAX__AUTH_TOKEN=your-token
 
 [Install]
 WantedBy=multi-user.target
@@ -111,7 +111,10 @@ auto_migrate = true
 [security.jwt]
 secret = "replace-with-a-random-secret-at-least-32-characters"
 
-[minimax]
+[llm]
+default = "minimax"
+
+[llm.providers.minimax]
 auth_token = "your-model-provider-token"
 ```
 

@@ -63,3 +63,51 @@ pub fn create_provider(
 ) -> anyhow::Result<Box<dyn tinyiothub_agent::port::provider::ModelProvider>> {
     tinyiothub_agent::provider::create_provider_with(cfg)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_settings_example_parses() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../app_settings.example.toml");
+        let loaded: ApplicationSettings = config::Config::builder()
+            .add_source(config::File::from(std::path::Path::new(path)))
+            .build()
+            .expect("build example config")
+            .try_deserialize()
+            .expect("deserialize example config");
+        let llm = loaded.llm.expect("example must configure [llm]");
+        let (name, provider) = llm.resolve_default().expect("example default provider");
+        assert_eq!(name, "minimax");
+        assert_eq!(provider.model, "MiniMax-M2.7-highspeed");
+    }
+
+    #[test]
+    fn llm_env_override_wins() {
+        let source: config::Map<String, String> = [
+            (
+                "TINYIOTHUBLLMTEST__PROVIDERS__STRATA__BASE_URL".to_string(),
+                "http://127.0.0.1:9/v1".to_string(),
+            ),
+            ("TINYIOTHUBLLMTEST__PROVIDERS__STRATA__MODEL".to_string(), "iq3_s".to_string()),
+        ]
+        .into_iter()
+        .collect();
+        let loaded: LlmConfig = config::Config::builder()
+            .add_source(
+                config::Environment::with_prefix("TINYIOTHUBLLMTEST")
+                    .separator("__")
+                    .try_parsing(true)
+                    .source(Some(source)),
+            )
+            .build()
+            .expect("build env config")
+            .try_deserialize()
+            .expect("deserialize llm config");
+        let (name, provider) = loaded.resolve_default().expect("resolve");
+        assert_eq!(name, "strata");
+        assert_eq!(provider.base_url, "http://127.0.0.1:9/v1");
+        assert_eq!(provider.model, "iq3_s");
+    }
+}

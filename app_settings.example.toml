@@ -195,9 +195,20 @@ observer_backend = "log"
 max_messages_before_compact = 50
 enable_compaction = true
 
-[minimax]
+[llm]
+# 生效 provider 名；省略时要求 llm.providers 里恰好一个。
+default = "minimax"
+
+[llm.providers.minimax]
 base_url = "https://api.minimax.chat/v1"
 auth_token = ""
 model = "MiniMax-M2.7-highspeed"
 # 模型上下文窗口（token）。上下文派生层启用后为必填；0 会被拒绝。
 # context_window = 200000
+
+# 内网/自建 OpenAI 兼容服务示例（如 Strata）：
+# [llm.providers.strata]
+# base_url = "http://192.168.3.102:47832/v1"
+# auth_token = ""
+# model = "iq3_s"
+# context_window = 131072

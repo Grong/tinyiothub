@@ -32,12 +32,15 @@ cp app_settings.example.toml app_settings.toml
 [security.jwt]
 secret = "replace-with-a-random-secret-at-least-32-characters"
 
-[minimax]
+[llm]
+default = "minimax"
+
+[llm.providers.minimax]
 auth_token = "your-model-provider-token"
 model = "MiniMax-M2.7-highspeed"
 ```
 
-> JWT secret 少于 32 个字符或仍是示例值时，服务会拒绝启动。`[minimax]` 节必须存在，否则启动失败；`auth_token` 为空时服务可启动，但 AI 调用不可用。
+> JWT secret 少于 32 个字符或仍是示例值时，服务会拒绝启动。`[llm]` 节必须至少配置一个 provider，否则启动失败；`auth_token` 为空时服务可启动，但 AI 调用不可用。
 
 开发时可选：
 
@@ -102,7 +105,7 @@ docker build -t tinyiothub:local .
 docker run -d --name tinyiothub \
   -p 3002:3002 \
   -e TINYIOTHUB__SECURITY__JWT__SECRET='replace-with-a-random-secret-at-least-32-chars' \
-  -e TINYIOTHUB__MINIMAX__AUTH_TOKEN='your-model-provider-token' \
+  -e TINYIOTHUB__LLM__PROVIDERS__MINIMAX__AUTH_TOKEN='your-model-provider-token' \
   -v "$PWD/data:/app/data" \
   -v "$PWD/logs:/app/logs" \
   tinyiothub:local

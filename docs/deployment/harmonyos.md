@@ -105,7 +105,10 @@ auto_migrate = true
 [security.jwt]
 secret = "replace-with-a-random-secret-at-least-32-chars"
 
-[minimax]
+[llm]
+default = "minimax"
+
+[llm.providers.minimax]
 auth_token = "your-token"
 
 [harmonyos]

@@ -42,6 +42,19 @@
   `test-token`; no provider, device or credential is contacted. Synthetic gate
   evidence is enabled only by fixture server configuration.
 
+### Changed
+
+- **LLM provider configuration is now an `[llm]` table (breaking)**:
+  `[minimax]` is removed. Every deployment must move model config to
+  `[llm.providers.<name>]` and, when more than one provider is configured,
+  set `llm.default`. Each provider takes `base_url`, `auth_token`, `model`
+  plus optional `context_window`, `tokenize_url`, `counting_method`. Any
+  OpenAI-compatible chat-completions endpoint works, so a self-hosted or
+  private-network model can serve the agent loop. Environment overrides are
+  now `TINYIOTHUB__LLM__DEFAULT` and
+  `TINYIOTHUB__LLM__PROVIDERS__<NAME>__<FIELD>`; the old
+  `TINYIOTHUB__MINIMAX__*` names no longer apply.
+
 ### Compatibility
 
 | Item | Version / rule |

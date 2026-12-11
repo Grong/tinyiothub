@@ -25,9 +25,9 @@ of the following before enabling `shadow`, `canary` or `enforce`; otherwise the
 Turn fails closed with `context_budget_unavailable` and no model call:
 
 ```bash
-export TINYIOTHUB__MINIMAX__CONTEXT_WINDOW=128000
-export TINYIOTHUB__MINIMAX__TOKENIZE_URL=https://provider.example/tokenize
-export TINYIOTHUB__MINIMAX__COUNTING_METHOD=provider-tokenizer-v1
+export TINYIOTHUB__LLM__PROVIDERS__MINIMAX__CONTEXT_WINDOW=128000
+export TINYIOTHUB__LLM__PROVIDERS__MINIMAX__TOKENIZE_URL=https://provider.example/tokenize
+export TINYIOTHUB__LLM__PROVIDERS__MINIMAX__COUNTING_METHOD=provider-tokenizer-v1
 ```
 
 The tokenizer endpoint receives the exact OpenAI-compatible request JSON
