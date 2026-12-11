@@ -506,7 +506,7 @@ fn recording_rig_model(
 /// port ChatRequest（含 assistant tool_call canonical JSON）→ rig 请求结构化
 /// 还原；rig 响应 ToolCall → port ChatResponse.tool_calls。
 #[tokio::test]
-async fn rig_minimax_as_port_round_trip_tool_call() {
+async fn rig_model_as_port_round_trip_tool_call() {
     use crate::port::provider::ModelProvider;
     use rig_core::message::{AssistantContent, Message, ToolCallId, ToolFunction, UserContent};
 
@@ -611,7 +611,7 @@ async fn rig_minimax_as_port_round_trip_tool_call() {
 /// port ChatRequest（含 role=tool canonical JSON）→ rig 请求结构化 ToolResult；
 /// rig 文本响应 → port ChatResponse.text。
 #[tokio::test]
-async fn rig_minimax_as_port_round_trip_tool_result() {
+async fn rig_model_as_port_round_trip_tool_result() {
     use crate::port::provider::ModelProvider;
     use rig_core::message::{AssistantContent, Message, Reasoning, Text, UserContent};
 

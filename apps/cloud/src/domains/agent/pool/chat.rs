@@ -159,7 +159,7 @@ impl AgentPool {
 }
 
 /// "__heartbeat__" has no DB row, so the composition-layer caller pools it
-/// with AgentRuntimeConfig::default() → server-level [minimax] model.
+/// with AgentRuntimeConfig::default() → server-level [llm] provider model.
 pub fn heartbeat_agent_id(workspace_id: &str) -> String {
     format!("__heartbeat__:{}", workspace_id)
 }

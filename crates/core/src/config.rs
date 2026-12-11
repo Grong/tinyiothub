@@ -211,37 +211,6 @@ impl LlmConfig {
     }
 }
 
-/// MiniMax GLM provider configuration
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub struct MinimaxConfig {
-    pub base_url: String,
-    pub auth_token: String,
-    #[serde(default = "default_minimax_model")]
-    pub model: String,
-    /// Model context window in tokens. Optional while context derivation is
-    /// not enabled; required once it is.
-    #[serde(default)]
-    pub context_window: Option<u64>,
-}
-
-impl MinimaxConfig {
-    pub fn validate(&self) -> Result<(), ConfigError> {
-        if let Some(window) = self.context_window
-            && window == 0
-        {
-            return Err(ConfigError::ValidationError(
-                "minimax.context_window must be greater than 0".to_string(),
-            ));
-        }
-        Ok(())
-    }
-}
-
-fn default_minimax_model() -> String {
-    "MiniMax-M2.7-highspeed".to_string()
-}
-
 /// Event system configuration
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -1076,8 +1045,6 @@ pub struct ApplicationSettings {
     #[serde(default)]
     pub agent: AgentSettings,
     #[serde(default)]
-    pub minimax: Option<MinimaxConfig>,
-    #[serde(default)]
     pub llm: Option<LlmConfig>,
     #[serde(default)]
     pub seed: SeedConfig,
@@ -1107,10 +1074,6 @@ impl ApplicationSettings {
         // Validate database URL
         if self.database.url.is_empty() {
             return Err(ConfigError::ValidationError("Database URL cannot be empty".to_string()));
-        }
-
-        if let Some(minimax) = &self.minimax {
-            minimax.validate()?;
         }
 
         if let Some(llm) = &self.llm {
@@ -1161,32 +1124,6 @@ mod seed_config_tests {
     }
 }
 
-#[cfg(test)]
-mod minimax_config_tests {
-    fn minimax(context_window: Option<u64>) -> super::MinimaxConfig {
-        super::MinimaxConfig {
-            base_url: "https://example.invalid/v1".into(),
-            auth_token: "x".into(),
-            model: "m".into(),
-            context_window,
-        }
-    }
-
-    #[test]
-    fn zero_context_window_is_rejected() {
-        assert!(minimax(Some(0)).validate().is_err());
-    }
-
-    #[test]
-    fn absent_context_window_is_allowed() {
-        assert!(minimax(None).validate().is_ok());
-    }
-
-    #[test]
-    fn positive_context_window_is_allowed() {
-        assert!(minimax(Some(200_000)).validate().is_ok());
-    }
-}
 
 #[cfg(test)]
 mod llm_config_tests {

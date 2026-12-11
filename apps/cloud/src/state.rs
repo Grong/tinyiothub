@@ -197,7 +197,7 @@ pub struct AppState {
     pub system_prompts: Arc<crate::shared::config::SystemPromptsConfig>,
     /// Workspace 创建/删除时的 agent 生命周期 seam（tenant 域）
     pub agent_lifecycle: Arc<AgentPoolLifecycle>,
-    /// AI 标签建议（无 minimax 配置时 None）
+    /// AI 标签建议（无 [llm] 配置时 None）
     pub tag_suggester: Option<Arc<dyn crate::domains::tenant::TagSuggester>>,
     /// 租户 tj_* token 密钥（启动时从 config 克隆）
     pub jwt_secret: String,

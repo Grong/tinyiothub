@@ -2,7 +2,7 @@
 //! capabilities into the agent host without the agent crate depending on
 //! not-yet-extracted or downstream domains.
 //!
-//! Task 14 后：通用缝（ExternalTool* traits / default_model / minimax
+//! Task 14 后：通用缝（ExternalTool* traits / default_model / provider
 //! settings）已迁入 `tinyiothub_agent`（`tools::external` / `config` /
 //! `pool::provider`）；本文件只剩带数据/下游依赖的组合缝：
 //!

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 // ---------------------------------------------------------------------------
-// 默认模型 id 缝（组合层自 `[minimax].model` 注册；Task 14 自 host/ports.rs 迁入）
+// 默认模型 id 缝（组合层自 `[llm]` 生效 provider 的 model 注册；Task 14 自 host/ports.rs 迁入）
 // ---------------------------------------------------------------------------
 
 // CEO review T14：parking_lot::RwLock 取代 std::sync::RwLock——锁中毒
@@ -24,11 +24,11 @@ pub fn set_default_model(model: String) {
 pub fn default_model() -> String {
     DEFAULT_MODEL.read().clone().unwrap_or_else(|| {
         // T14：未注册时兜底 vendor 默认必须响亮——静默跑错模型比跑不起
-        // 更难排查。组合层应在启动时经 set_minimax_settings 注册。
+        // 更难排查。组合层应在启动时经 set_provider_registry 注册。
         tracing::warn!(
-            "default_model() called before composition layer registered a model — falling back to 'minimax-m2'"
+            "default_model() called before composition layer registered a provider — falling back to 'unconfigured'"
         );
-        "minimax-m2".into()
+        "unconfigured".into()
     })
 }
 
@@ -62,7 +62,7 @@ impl AgentConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentRuntimeConfig {
-    /// Model name (provider-specific, e.g. "minimax-m2")
+    /// Model name (provider-specific, e.g. "iq3_s")
     #[serde(default = "default_model")]
     pub model: String,
     /// Temperature (0.0 - 2.0)
@@ -136,7 +136,7 @@ impl Default for AgentRuntimeConfig {
 pub fn default_agent_config() -> serde_json::Value {
     serde_json::to_value(AgentRuntimeConfig::default()).unwrap_or_else(|_| {
         serde_json::json!({
-            "model": "minimax-m2",
+            "model": "unconfigured",
             "temperature": 0.7,
             "max_tokens": 4096,
             "top_p": 1.0,
@@ -297,7 +297,7 @@ mod tests {
         let config = default_agent_config();
         let obj = config.as_object().expect("should be an object");
 
-        assert_eq!(obj.get("model").and_then(|v| v.as_str()), Some("minimax-m2"));
+        assert_eq!(obj.get("model").and_then(|v| v.as_str()), Some("unconfigured"));
         assert_eq!(obj.get("temperature").and_then(as_f64), Some(0.7));
         assert_eq!(obj.get("maxTokens").and_then(|v| v.as_u64()), Some(4096));
         assert_eq!(obj.get("topP").and_then(as_f64), Some(1.0));
