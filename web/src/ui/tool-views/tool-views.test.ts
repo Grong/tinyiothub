@@ -184,6 +184,19 @@ describe('tool views', () => {
     expect(view.details?.[0].value).toContain('烟雾浓度');
   });
 
+  it('reports an already acknowledged alarm instead of a silent success', () => {
+    const view = presentTool({
+      name: 'alarm_acknowledge',
+      viewKey: 'alarm.action',
+      args: { id: 'alarm-003' },
+      result: JSON.stringify({ success: true, alarm_id: 'alarm-003', alreadyAcknowledged: true }),
+      status: 'ok',
+    });
+    expect(view.viewKey).toBe('alarm.action');
+    expect(view.summary).toContain('此前已确认');
+    expect(view.status).toBe('ok');
+  });
+
   it('renders action target and parameters', () => {
     const view = presentTool({
       name: 'call_device',

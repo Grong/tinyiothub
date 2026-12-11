@@ -25,16 +25,19 @@ export const alarmActionView: ToolView = {
     const failed = input.status === 'failed' || record?.success === false;
     const status = asString(record?.status || record?.outcome);
     const detail = asString(record?.message || record?.error);
+    const already = record?.alreadyAcknowledged === true;
     return {
       viewKey: 'alarm.action',
       title: input.name.includes('ack') ? '确认告警' : '处理告警',
       summary: failed
         ? clampText(input.error || detail || '操作失败', 120)
-        : status
-          ? `操作结果：${status}`
-          : input.result
-            ? '操作已提交'
-            : '执行中…',
+        : already
+          ? '此前已确认，无需重复处理'
+          : status
+            ? `操作结果：${status}`
+            : input.result
+              ? '操作已提交'
+              : '执行中…',
       status: failed ? 'failed' : statusOf(input),
       details: [
         ...(status ? [{ label: '结果', value: status }] : []),

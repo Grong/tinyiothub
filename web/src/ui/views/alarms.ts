@@ -190,6 +190,9 @@ export class AlarmsView extends LitElement {
                     <span class="status-dot" style="background: ${this.statusColor(a.status)}"></span>
                     <span class="status-badge__label">${this.statusLabel(a.status)}</span>
                   </span>
+                  ${this.claimHint(a)
+                    ? html`<div class="cell-muted cell-truncate">${this.claimHint(a)}</div>`
+                    : nothing}
                 </td>
                 <td class="cell-muted">${(a.alarmTime || a.createdAt || "").slice(0, 16)}</td>
                 <td class="cell-actions">
@@ -200,6 +203,9 @@ export class AlarmsView extends LitElement {
                   ${a.status?.toLowerCase() === "acknowledged" ? html`
                     <button class="btn btn--ghost btn--sm btn--success-text" @click=${() => this.openResolve(a)}>解决</button>
                   ` : nothing}
+                  ${a.status?.toLowerCase() === "acknowledged" && a.acknowledgedActor && !a.assigneeId
+                    ? html`<button class="btn btn--ghost btn--sm" @click=${() => this.openAck(a)}>认领</button>`
+                    : nothing}
                   ${a.status?.toLowerCase() === "resolved" ? html`<span class="inline-muted">—</span>` : nothing}
                 </td>
               </tr>
@@ -208,6 +214,17 @@ export class AlarmsView extends LitElement {
         </table>
       </div>
     `;
+  }
+
+  /** 认领/超时提示：让"谁在处理、有没有超时"在列表里直接可见。 */
+  claimHint(a: Alarm): string {
+    const claimed = a.assigneeId ? `认领：${a.assigneeId}` : "";
+    if (a.escalatedAt) return claimed ? `超时已升级 · ${claimed}` : "超时未处理，已升级";
+    if (claimed) return claimed;
+    if (a.status?.toLowerCase() === "acknowledged" && a.acknowledgedActor) {
+      return "AI 已确认，待认领";
+    }
+    return "";
   }
 
   renderPagination() {
