@@ -197,7 +197,10 @@ cp app_settings.example.toml app_settings.toml
 # 至少 32 个字符，不能用示例默认值
 secret = "replace-with-a-random-secret-at-least-32-characters"
 
-[minimax]
+[llm]
+default = "minimax"
+
+[llm.providers.minimax]
 auth_token = "your-model-provider-token"
 model = "MiniMax-M2.7-highspeed"
 ```
@@ -258,7 +261,7 @@ docker build -t tinyiothub:local .
 docker run -d --name tinyiothub \
   -p 3002:3002 \
   -e TINYIOTHUB__SECURITY__JWT__SECRET='replace-with-a-random-secret-at-least-32-chars' \
-  -e TINYIOTHUB__MINIMAX__AUTH_TOKEN='your-model-provider-token' \
+  -e TINYIOTHUB__LLM__PROVIDERS__MINIMAX__AUTH_TOKEN='your-model-provider-token' \
   -v "$PWD/data:/app/data" \
   -v "$PWD/logs:/app/logs" \
   tinyiothub:local
@@ -304,7 +307,7 @@ cargo run -p tinyiothub-cloud
 | `[mqtt.primary]` / `[mqtt.secondary]` | 网关接入 Broker |
 | `[security.jwt]` / `[security.session]` | JWT 密钥、会话有效期 |
 | `[agent]` | 记忆后端、观测后端、压缩阈值 |
-| `[minimax]` | 模型 provider 的 base URL、token、模型名 |
+| `[llm]` | 生效 provider（`default`）与 provider 表（base URL、token、模型名） |
 | `[seed]` | `demo_data` 演示数据开关（默认 `false`） |
 
 完整配置项与校验规则见 [配置说明](docs/getting-started/configuration.md) 和 [app_settings.example.toml](app_settings.example.toml)。

@@ -33,9 +33,9 @@
 - **Exact provider context budgets** for non-off suppression: the model-call
   boundary measures the complete OpenAI request and returns
   `context_too_large` or `context_budget_unavailable` without advancing the
-  baseline. Configure `TINYIOTHUB__MINIMAX__CONTEXT_WINDOW`,
-  `TINYIOTHUB__MINIMAX__TOKENIZE_URL` and
-  `TINYIOTHUB__MINIMAX__COUNTING_METHOD`; `off` remains unchanged.
+  baseline. Configure `TINYIOTHUB__LLM__PROVIDERS__<NAME>__CONTEXT_WINDOW`,
+  `TINYIOTHUB__LLM__PROVIDERS__<NAME>__TOKENIZE_URL` and
+  `TINYIOTHUB__LLM__PROVIDERS__<NAME>__COUNTING_METHOD`; `off` remains unchanged.
 - **Loopback quickstart fixture**:
   `cargo run -p tinyiothub-cloud --example suppression_quickstart` serves
   synthetic Sources on `127.0.0.1:3109` with in-memory SQLite and synthetic

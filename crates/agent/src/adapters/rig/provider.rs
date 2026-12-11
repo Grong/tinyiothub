@@ -1107,22 +1107,16 @@ impl StreamingOpenAiPort {
         }
     }
 
-    /// Override the context window from composition config.
+    /// Context window from composition config.
     pub fn with_window(mut self, window: Option<u64>) -> Self {
-        if window.is_some() {
-            self.context_window = window;
-        }
+        self.context_window = window;
         self
     }
 
     /// Provider-owned token counting endpoint, when the provider exposes one.
     pub fn with_tokenizer(mut self, tokenize_url: Option<String>, counting_method: Option<String>) -> Self {
-        if tokenize_url.is_some() {
-            self.tokenize_url = tokenize_url;
-        }
-        if counting_method.is_some() {
-            self.counting_method = counting_method;
-        }
+        self.tokenize_url = tokenize_url;
+        self.counting_method = counting_method;
         self
     }
 

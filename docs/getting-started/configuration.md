@@ -157,7 +157,7 @@ model = "MiniMax-M2.7-highspeed"
 
 # 任何 OpenAI 兼容服务都能作为一个 provider：
 # [llm.providers.strata]
-# base_url = "http://192.168.3.102:47832/v1"
+# base_url = "http://llm.internal:8080/v1"
 # auth_token = ""
 # model = "iq3_s"
 # context_window = 131072

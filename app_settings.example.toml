@@ -208,7 +208,7 @@ model = "MiniMax-M2.7-highspeed"
 
 # 内网/自建 OpenAI 兼容服务示例（如 Strata）：
 # [llm.providers.strata]
-# base_url = "http://192.168.3.102:47832/v1"
+# base_url = "http://llm.internal:8080/v1"
 # auth_token = ""
 # model = "iq3_s"
 # context_window = 131072

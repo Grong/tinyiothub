@@ -2786,14 +2786,9 @@ fn usage_parses_nested_cached_tokens() {
 }
 
 #[test]
-fn with_window_overrides_the_default() {
+fn with_window_replaces_the_configured_window() {
     let port = super::provider::StreamingOpenAiPort::new("http://unused.invalid".into(), "k".into(), "test".into())
         .with_window(Some(4096));
     assert_eq!(port.context_window(), Some(4096));
-    let kept = port.with_window(None);
-    assert_eq!(
-        kept.context_window(),
-        Some(4096),
-        "None must not clear a configured window"
-    );
+    assert_eq!(port.with_window(None).context_window(), None);
 }

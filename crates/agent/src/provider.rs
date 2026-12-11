@@ -59,18 +59,23 @@ pub fn provider_registry() -> Option<ProviderRegistry> {
     PROVIDER_REGISTRY.read().clone()
 }
 
+/// Build the concrete OpenAI-compatible port for one provider. The provider
+/// name travels as the attribution label, so logs and traces name the active
+/// provider instead of a vendor constant.
+pub fn create_port(cfg: &ProviderSettings) -> crate::adapters::rig::provider::StreamingOpenAiPort {
+    crate::adapters::rig::provider::StreamingOpenAiPort::new(
+        cfg.base_url.clone(),
+        cfg.auth_token.clone(),
+        cfg.name.clone(),
+    )
+    .with_window(cfg.context_window)
+    .with_tokenizer(cfg.tokenize_url.clone(), cfg.counting_method.clone())
+}
+
 /// Create a model provider from explicit settings (the composition layer
 /// passes its `[llm]` config slice here).
 pub fn create_provider_with(cfg: &ProviderSettings) -> anyhow::Result<Box<dyn ModelProvider>> {
-    Ok(Box::new(
-        crate::adapters::rig::provider::StreamingOpenAiPort::new(
-            cfg.base_url.clone(),
-            cfg.auth_token.clone(),
-            cfg.name.clone(),
-        )
-        .with_window(cfg.context_window)
-        .with_tokenizer(cfg.tokenize_url.clone(), cfg.counting_method.clone()),
-    ))
+    Ok(Box::new(create_port(cfg)))
 }
 
 /// Create the provider named by `llm.default` from the registered table.
@@ -130,13 +135,7 @@ mod tests {
 
     #[test]
     fn create_provider_with_carries_provider_name() {
-        let provider = create_provider_with(&settings("strata", "iq3_s")).expect("provider");
-        drop(provider);
-        let port = crate::adapters::rig::provider::StreamingOpenAiPort::new(
-            "http://127.0.0.1:1/v1".to_string(),
-            "k".to_string(),
-            "strata".to_string(),
-        );
+        let port = create_port(&settings("strata", "iq3_s"));
         assert_eq!(port.alias(), "strata");
         assert_eq!(
             port.role(),

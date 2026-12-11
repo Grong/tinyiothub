@@ -115,7 +115,9 @@ secret = "replace-with-a-random-secret-at-least-32-characters"
 default = "minimax"
 
 [llm.providers.minimax]
+base_url = "https://api.minimax.chat/v1"
 auth_token = "your-model-provider-token"
+model = "MiniMax-M2.7-highspeed"
 ```
 
 配置相对工作目录读取；`WorkingDirectory` 必须指向配置文件所在目录。

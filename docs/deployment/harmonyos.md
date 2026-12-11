@@ -109,7 +109,9 @@ secret = "replace-with-a-random-secret-at-least-32-chars"
 default = "minimax"
 
 [llm.providers.minimax]
+base_url = "https://api.minimax.chat/v1"
 auth_token = "your-token"
+model = "MiniMax-M2.7-highspeed"
 
 [harmonyos]
 enabled = true

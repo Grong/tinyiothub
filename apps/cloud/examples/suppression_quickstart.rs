@@ -1073,9 +1073,13 @@ fn configure_fixture_environment() {
         std::env::set_var("TINYIOTHUB__MQTT__TOPICS__ALARM", "alarm");
         std::env::set_var("TINYIOTHUB__LOGGING__LEVEL", "warn");
         std::env::set_var("TINYIOTHUB__ENVIRONMENT__NAME", "fixture");
-        std::env::set_var("TINYIOTHUB__MINIMAX__BASE_URL", "http://127.0.0.1:9");
-        std::env::set_var("TINYIOTHUB__MINIMAX__AUTH_TOKEN", "synthetic-fixture-token");
-        std::env::set_var("TINYIOTHUB__MINIMAX__MODEL", "fixture-model");
+        std::env::set_var("TINYIOTHUB__LLM__DEFAULT", "fixture");
+        std::env::set_var("TINYIOTHUB__LLM__PROVIDERS__FIXTURE__BASE_URL", "http://127.0.0.1:9");
+        std::env::set_var(
+            "TINYIOTHUB__LLM__PROVIDERS__FIXTURE__AUTH_TOKEN",
+            "synthetic-fixture-token",
+        );
+        std::env::set_var("TINYIOTHUB__LLM__PROVIDERS__FIXTURE__MODEL", "fixture-model");
         std::env::set_var("TINYIOTHUB__AGENT__MEMORY_BACKEND", "none");
         std::env::set_var("TINYIOTHUB__MARKETPLACE__ENABLED", "false");
         // Keep the fixture's per-workspace Harness store out of the checkout.

@@ -1135,7 +1135,7 @@ mod llm_config_tests {
     fn two_providers() -> serde_json::Value {
         serde_json::json!({
             "providers": {
-                "strata": {"base_url": "http://192.168.3.102:47832/v1", "auth_token": "k", "model": "iq3_s"},
+                "strata": {"base_url": "http://llm.internal:8080/v1", "auth_token": "k", "model": "iq3_s"},
                 "minimax": {"base_url": "https://api.minimax.chat/v1", "model": "MiniMax-M2.7-highspeed"}
             }
         })

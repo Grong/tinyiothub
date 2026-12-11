@@ -78,26 +78,23 @@ mod tests {
             .try_deserialize()
             .expect("deserialize example config");
         let llm = loaded.llm.expect("example must configure [llm]");
+        llm.validate().expect("example [llm] must pass validation");
         let (name, provider) = llm.resolve_default().expect("example default provider");
         assert_eq!(name, "minimax");
         assert_eq!(provider.model, "MiniMax-M2.7-highspeed");
     }
 
     #[test]
-    fn llm_env_override_wins() {
-        let source: config::Map<String, String> = [
-            (
-                "TINYIOTHUBLLMTEST__PROVIDERS__STRATA__BASE_URL".to_string(),
-                "http://127.0.0.1:9/v1".to_string(),
-            ),
-            (
-                "TINYIOTHUBLLMTEST__PROVIDERS__STRATA__MODEL".to_string(),
-                "iq3_s".to_string(),
-            ),
-        ]
+    fn llm_env_overrides_the_file_value() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../app_settings.example.toml");
+        let source: config::Map<String, String> = [(
+            "TINYIOTHUBLLMTEST__LLM__PROVIDERS__MINIMAX__BASE_URL".to_string(),
+            "http://127.0.0.1:9/v1".to_string(),
+        )]
         .into_iter()
         .collect();
-        let loaded: LlmConfig = config::Config::builder()
+        let merged = config::Config::builder()
+            .add_source(config::File::from(std::path::Path::new(path)))
             .add_source(
                 config::Environment::with_prefix("TINYIOTHUBLLMTEST")
                     .separator("__")
@@ -105,12 +102,18 @@ mod tests {
                     .source(Some(source)),
             )
             .build()
-            .expect("build env config")
-            .try_deserialize()
-            .expect("deserialize llm config");
-        let (name, provider) = loaded.resolve_default().expect("resolve");
-        assert_eq!(name, "strata");
-        assert_eq!(provider.base_url, "http://127.0.0.1:9/v1");
-        assert_eq!(provider.model, "iq3_s");
+            .expect("build file+env config");
+        let loaded: ApplicationSettings = merged.try_deserialize().expect("deserialize application settings");
+        let (name, provider) = loaded
+            .llm
+            .as_ref()
+            .expect("example configures [llm]")
+            .resolve_default()
+            .expect("resolve");
+        assert_eq!(name, "minimax");
+        assert_eq!(
+            provider.base_url, "http://127.0.0.1:9/v1",
+            "environment must override the file value"
+        );
     }
 }

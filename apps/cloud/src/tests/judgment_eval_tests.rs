@@ -1,6 +1,6 @@
 //! T11：判断质量 eval（手动运行，不进 CI——真 LLM 调用必 flaky）。
 //!
-//! 运行：MINIMAX_API_KEY=… MINIMAX_BASE_URL=…（可选）cargo test -p tinyiothub-cloud \
+//! 运行：LLM_API_KEY=… LLM_BASE_URL=… LLM_MODEL=…（后两者可选）cargo test -p tinyiothub-cloud \
 //!   judgment_eval -- --ignored --nocapture
 //!
 //! 验收门槛（D7 裁决）：verdict 分类准确率 ≥85%，且 needs_human 误判为
