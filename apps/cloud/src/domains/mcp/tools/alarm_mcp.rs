@@ -36,6 +36,7 @@ struct ListAlarmsInput {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AcknowledgeAlarmInput {
+    #[serde(alias = "alarmId", alias = "alarm_id")]
     id: String,
     note: Option<String>,
 }
@@ -79,7 +80,8 @@ impl ToolHandler for AlarmListHandler {
         "List alarms with optional filters (workspace, device, level, status, time range). \
          One call returns the page (`data`), `pagination.total_count`, and `summary` — \
          alarm counts by level over the same device/time filters. Use `summary` for \
-         distributions; do not issue one call per level or pageSize=1 probes to count."
+         distributions; do not issue one call per level or pageSize=1 probes to count. \
+         Each row carries `canAcknowledge` — only rows with `true` can be acknowledged."
     }
 
     fn input_schema(&self) -> InputSchema {
@@ -216,7 +218,7 @@ impl ToolHandler for AlarmListHandler {
 
         let total_pages = ((total as f64) / (page_size as f64)).ceil() as u32;
 
-        let alarms: Vec<crate::domains::alarm::dto::AlarmDto> = result.into_iter().map(|a| a.into()).collect();
+        let alarms: Vec<Value> = result.into_iter().map(alarm_item).collect();
 
         let summary = level_summary(&state.alarm_service, &criteria).await;
 
@@ -231,6 +233,18 @@ impl ToolHandler for AlarmListHandler {
             "summary": summary
         }))
     }
+}
+
+/// 列表项附带 `canAcknowledge`：只有 active 能确认。模型据此选目标，
+/// 而不是先拿 acknowledged/resolved 的 id 去撞状态机。
+fn alarm_item(alarm: crate::domains::alarm::dto::Alarm) -> Value {
+    let dto: crate::domains::alarm::dto::AlarmDto = alarm.into();
+    let can_acknowledge = dto.status == AlarmStatus::Active.as_str();
+    let mut value = serde_json::to_value(&dto).unwrap_or_default();
+    if let Some(object) = value.as_object_mut() {
+        object.insert("canAcknowledge".to_string(), Value::Bool(can_acknowledge));
+    }
+    value
 }
 
 /// 等级分布：沿用本次查询的设备/时间过滤，但忽略调用方传的 levels/statuses 与分页。
@@ -292,7 +306,11 @@ impl ToolHandler for AlarmAcknowledgeHandler {
     }
 
     fn description(&self) -> &str {
-        "Acknowledge an alarm."
+        "Acknowledge an alarm. Only `active` alarms can be acknowledged; `alarm_list` marks \
+         those rows with `canAcknowledge: true`. Acknowledging with a user identity claims the \
+         alarm for that user and starts its handling deadline; a system/API-key acknowledge only \
+         marks it as seen and leaves the claim open. Acknowledging an already acknowledged alarm \
+         is a no-op that returns `alreadyAcknowledged: true`."
     }
 
     fn input_schema(&self) -> InputSchema {
@@ -349,12 +367,18 @@ impl ToolHandler for AlarmAcknowledgeHandler {
         // 3. Workspace isolation is now verified by tenant_device_service
         // If we get here, the device belongs to the authenticated workspace
 
-        // 4. Now safe to acknowledge
-        state
+        // 4. Now safe to acknowledge. 人工（JWT）确认即认领；AI / API Key
+        // 只标记已知晓——确认人身份写真实 actor，不再套用来源类型。
+        let actor = match claims.user_id() {
+            Some(user_id) => crate::domains::alarm::AcknowledgeActor::user(user_id),
+            None => crate::domains::alarm::AcknowledgeActor::system(claims.actor_label()),
+        };
+        let actor_label = actor.label.clone();
+        let outcome = state
             .alarm_service
             .acknowledge_alarm(
                 &input.id,
-                claims.actor_identifier().to_string(),
+                actor,
                 &claims.workspace_id,
                 input.note.map(|s| s.to_string()),
             )
@@ -363,8 +387,11 @@ impl ToolHandler for AlarmAcknowledgeHandler {
                 crate::domains::alarm::AlarmError::NotFound(id) => {
                     ToolError::NotFound(format!("Alarm not found: {id}"))
                 }
+                // A forbidden transition is a conflict, not a malformed request:
+                // folding it into InvalidParams is what made the failure read
+                // "参数无效" and hid the real state.
                 crate::domains::alarm::AlarmError::InvalidStatusTransition { .. } => {
-                    ToolError::InvalidParams(e.to_string())
+                    ToolError::ApiError(409, e.to_string())
                 }
                 _ => ToolError::Internal(format!("Failed to acknowledge alarm: {e}")),
             })?;
@@ -372,7 +399,11 @@ impl ToolHandler for AlarmAcknowledgeHandler {
         Ok(serde_json::json!({
             "success": true,
             "alarm_id": input.id,
-            "acknowledged_by": claims.actor_identifier()
+            "acknowledged_by": actor_label,
+            "alreadyAcknowledged": matches!(
+                outcome,
+                crate::domains::alarm::AcknowledgeOutcome::AlreadyAcknowledged
+            )
         }))
     }
 }
@@ -623,5 +654,34 @@ mod tests {
             "a level-filtered query still needs the full distribution"
         );
         assert_eq!(summary["by_level"]["warning"], 1);
+    }
+
+    /// Models routinely name the alarm identifier `alarmId`; rejecting it
+    /// surfaces as "参数无效" and hides the real cause.
+    #[test]
+    fn acknowledge_input_accepts_alarm_id_spellings() {
+        for args in [
+            serde_json::json!({"id": "a-1"}),
+            serde_json::json!({"alarmId": "a-1"}),
+            serde_json::json!({"alarm_id": "a-1"}),
+        ] {
+            let input: AcknowledgeAlarmInput =
+                serde_json::from_value(args.clone()).unwrap_or_else(|e| panic!("{args}: {e}"));
+            assert_eq!(input.id, "a-1");
+        }
+    }
+
+    /// The list must tell the model which rows it is allowed to acknowledge.
+    #[test]
+    fn list_items_carry_can_acknowledge() {
+        let active = alarm_item(alarm(AlarmLevel::Critical, AlarmStatus::Active));
+        assert_eq!(active["canAcknowledge"], serde_json::json!(true));
+        assert_eq!(active["status"], serde_json::json!("active"));
+
+        let acknowledged = alarm_item(alarm(AlarmLevel::Critical, AlarmStatus::Acknowledged));
+        assert_eq!(acknowledged["canAcknowledge"], serde_json::json!(false));
+
+        let resolved = alarm_item(alarm(AlarmLevel::Critical, AlarmStatus::Resolved));
+        assert_eq!(resolved["canAcknowledge"], serde_json::json!(false));
     }
 }

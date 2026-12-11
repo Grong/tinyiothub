@@ -315,6 +315,8 @@ impl AppState {
             database.clone(),
             sse_manager.clone(),
         )));
+        // ③ 状态迁移广播：确认/认领/解决/抑制/超时升级实时推送。
+        alarm_service.set_sse_manager(sse_manager.clone());
 
         // SSE Token 管理器 — 生成短期令牌用于 SSE 连接认证（替代 URL 中的 JWT）
         let sse_token_manager = Arc::new(tinyiothub_authn::sse_token::SseTokenManager::default());

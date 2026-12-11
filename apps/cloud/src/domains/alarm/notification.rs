@@ -2,9 +2,46 @@
 
 use std::sync::Arc;
 
+use chrono::Utc;
 use tinyiothub_storage::Db;
 
 use super::dto::*;
+
+/// 告警状态迁移。确认/认领/解决/抑制/超时升级都要能被通知出去，
+/// 而不是只有"触发"一个方向。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlarmTransitionKind {
+    Acknowledged,
+    Claimed,
+    Resolved,
+    Suppressed,
+    Unsuppressed,
+    Escalated,
+}
+
+impl AlarmTransitionKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Acknowledged => "acknowledged",
+            Self::Claimed => "claimed",
+            Self::Resolved => "resolved",
+            Self::Suppressed => "suppressed",
+            Self::Unsuppressed => "unsuppressed",
+            Self::Escalated => "escalated",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Acknowledged => "已确认",
+            Self::Claimed => "已认领",
+            Self::Resolved => "已解决",
+            Self::Suppressed => "已抑制",
+            Self::Unsuppressed => "已解除抑制",
+            Self::Escalated => "超时未处理，已升级",
+        }
+    }
+}
 
 /// Sends notifications for a triggered alarm based on rule config.
 pub struct NotificationDispatcher {
@@ -39,15 +76,79 @@ impl NotificationDispatcher {
             alarm.alarm_time.to_rfc3339(),
         );
 
+        self.fan_out(&config.channels, &config.recipients, &title, &body, workspace_id)
+            .await;
+    }
+
+    /// 状态迁移通知：渠道配置沿用该告警的规则（与触发通知同一套）。
+    /// 无规则（事件类告警或规则已删）时没有可用的渠道配置，直接跳过。
+    /// 投递记录写 `Pending`——渠道发送器目前多为桩，不谎报 `Sent`。
+    pub async fn dispatch_transition(
+        &self,
+        alarm: &Alarm,
+        rule: Option<&AlarmRule>,
+        workspace_id: &str,
+        kind: AlarmTransitionKind,
+        actor: &str,
+    ) {
+        let Some(rule) = rule else {
+            return;
+        };
+        let config = &rule.notification_config;
+        if !config.enabled || config.channels.is_empty() {
+            return;
+        }
+
+        let title = format!("[{}] {}", alarm.alarm_level, kind.label());
+        let body = format!(
+            "设备: {}\n告警: {}\n状态: {}\n操作人: {}\n时间: {}",
+            alarm.thing_id,
+            alarm.message,
+            kind.as_str(),
+            actor,
+            Utc::now().to_rfc3339(),
+        );
+
+        self.record_pending(alarm, rule, config).await;
+        self.fan_out(&config.channels, &config.recipients, &title, &body, workspace_id)
+            .await;
+    }
+
+    async fn record_pending(&self, alarm: &Alarm, rule: &AlarmRule, config: &NotificationConfig) {
+        for channel in &config.channels {
+            let record = tinyiothub_storage::notify::NotificationRecord {
+                id: uuid::Uuid::new_v4().to_string(),
+                event_id: alarm.id.clone(),
+                rule_id: rule.id.clone(),
+                notification_method: channel.clone(),
+                recipient: config.recipients.join(","),
+                status: tinyiothub_storage::notify::NotificationStatus::Pending,
+                sent_at: None,
+                error_message: None,
+                created_at: Utc::now(),
+            };
+            if let Err(e) = self.db.store_notification_record(&record).await {
+                tracing::warn!(alarm_id = %alarm.id, error = %e, "record transition notification failed");
+            }
+        }
+    }
+
+    async fn fan_out(
+        &self,
+        channels: &[tinyiothub_core::notification_types::NotificationChannelType],
+        recipients: &[String],
+        title: &str,
+        body: &str,
+        workspace_id: &str,
+    ) {
         // Parallel dispatch to all configured channels using tokio::spawn
-        let handles: Vec<_> = config
-            .channels
+        let handles: Vec<_> = channels
             .iter()
             .map(|channel_type| {
                 let channel_type = channel_type.clone();
-                let title = title.clone();
-                let body = body.clone();
-                let recipients = config.recipients.clone();
+                let title = title.to_string();
+                let body = body.to_string();
+                let recipients = recipients.to_vec();
                 let db = self.db.clone();
                 let ws_id = workspace_id.to_string();
                 tokio::spawn(async move {

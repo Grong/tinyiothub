@@ -217,12 +217,35 @@ impl ServiceManager {
         let notification_dispatcher = Arc::new(crate::domains::alarm::notification::NotificationDispatcher::new(
             app_state.db.clone(),
         ));
+        app_state
+            .alarm_service
+            .set_notification_dispatcher(notification_dispatcher.clone());
         let alarm_handler = Arc::new(crate::domains::alarm::AlarmEventHandler::new(
             app_state.alarm_service.clone(),
             notification_dispatcher,
         ));
         app_state.event_bus.register_handler(alarm_handler);
         info!("✅ AlarmEventHandler registered");
+
+        // 确认超时巡检：已确认但超过处理时限的告警升级一次（开票 + 通知）。
+        {
+            let alarm_service = app_state.alarm_service.clone();
+            let mut shutdown = self.shutdown_tx.subscribe();
+            let handle = tokio::spawn(async move {
+                let mut ticker = tokio::time::interval(std::time::Duration::from_secs(60));
+                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                loop {
+                    tokio::select! {
+                        _ = ticker.tick() => {
+                            alarm_service.escalate_breached_acknowledgements().await;
+                        }
+                        _ = shutdown.recv() => break,
+                    }
+                }
+                Ok(())
+            });
+            self.service_handles.write().await.push(handle);
+        }
 
         // 注册实时状态事件处理器 - 状态类事件 upsert 到 events 当前态视图
         // (occurrence_count 累加 + 去重; eng-review T2)

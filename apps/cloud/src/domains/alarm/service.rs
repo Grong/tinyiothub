@@ -12,8 +12,55 @@ use tinyiothub_core::models::event::AlarmEvent;
 use tinyiothub_storage::Db;
 use tinyiothub_storage::cache::ThingCache;
 
-use crate::domains::alarm::{dto::*, notification::NotificationDispatcher};
+use crate::domains::alarm::{
+    dto::*,
+    notification::{AlarmTransitionKind, NotificationDispatcher},
+};
+use crate::domains::event::sse_manager::SseConnectionManager;
 use crate::domains::event::{aggregates::NotificationChannelType, entities::Event, value_objects::EventType};
+use crate::domains::notify::channels::sse_channel::SseMessage;
+
+/// 告警确认的结果：重复确认是幂等的，调用方据此如实回报，
+/// 而不是把"已经确认过"变成一次状态机错误。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AcknowledgeOutcome {
+    Acknowledged,
+    AlreadyAcknowledged,
+}
+
+/// 确认告警的 actor。人工确认带 `user_id` 并因此认领告警；
+/// AI / API Key 只有标签（`agent:main`、`api_key:xxx`），不占认领位。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AcknowledgeActor {
+    pub user_id: Option<String>,
+    pub label: String,
+}
+
+impl AcknowledgeActor {
+    pub fn user(user_id: impl Into<String>) -> Self {
+        let user_id = user_id.into();
+        Self {
+            label: user_id.clone(),
+            user_id: Some(user_id),
+        }
+    }
+
+    pub fn system(label: impl Into<String>) -> Self {
+        Self {
+            user_id: None,
+            label: label.into(),
+        }
+    }
+}
+
+/// 认领后的处理时限：按等级固定，不引入配置项。
+pub fn acknowledge_sla(level: &AlarmLevel) -> Duration {
+    match level {
+        AlarmLevel::Critical | AlarmLevel::Error => Duration::minutes(15),
+        AlarmLevel::Warning => Duration::hours(1),
+        AlarmLevel::Info => Duration::hours(4),
+    }
+}
 
 /// 报警业务服务
 pub struct AlarmService {
@@ -24,6 +71,10 @@ pub struct AlarmService {
     /// T4：alarm → ticket 单向端口（Critical/Error 直达工单）。未注入时直达
     /// 路径降级为只建 judgment（仍走 AI 分诊）。
     escalation: Mutex<Option<Arc<dyn crate::domains::ticket::AlarmEscalation>>>,
+    /// 状态迁移的 SSE 广播（确认/解决/抑制/超时升级）。未注入时跳过。
+    sse: Mutex<Option<Arc<SseConnectionManager>>>,
+    /// 状态迁移的渠道通知；与触发通知共用同一个 dispatcher。
+    notifier: Mutex<Option<Arc<NotificationDispatcher>>>,
 }
 
 impl AlarmService {
@@ -35,6 +86,8 @@ impl AlarmService {
             event_publisher: Mutex::new(None),
             device_cache: std::sync::OnceLock::new(),
             escalation: Mutex::new(None),
+            sse: Mutex::new(None),
+            notifier: Mutex::new(None),
         }
     }
 
@@ -44,6 +97,16 @@ impl AlarmService {
 
     pub fn set_escalation(&self, escalation: Arc<dyn crate::domains::ticket::AlarmEscalation>) {
         *self.escalation.lock().unwrap() = Some(escalation);
+    }
+
+    /// 状态迁移广播句柄（③）。未注入时状态变化仍落库，只是不推送。
+    pub fn set_sse_manager(&self, sse: Arc<SseConnectionManager>) {
+        *self.sse.lock().unwrap() = Some(sse);
+    }
+
+    /// 状态迁移通知 dispatcher（③）。与触发通知共用同一实例。
+    pub fn set_notification_dispatcher(&self, notifier: Arc<NotificationDispatcher>) {
+        *self.notifier.lock().unwrap() = Some(notifier);
     }
 
     pub fn set_device_cache(&self, dc: Arc<ThingCache>) {
@@ -376,29 +439,136 @@ impl AlarmService {
         }
     }
 
+    /// 确认告警。人工确认即认领（`assignee_id` + 处理时限）；AI / API Key
+    /// 确认只标记已知晓，不占认领位，时限仍照走——没人接手就会超时升级。
     pub async fn acknowledge_alarm(
         &self,
         alarm_id: &str,
-        user_id: String,
+        actor: AcknowledgeActor,
         workspace_id: &str,
         note: Option<String>,
-    ) -> AlarmResult<()> {
-        let mut alarm = self
-            .db
-            .find_alarm_by_id(alarm_id, Some(workspace_id))
-            .await?
-            .ok_or_else(|| AlarmError::NotFound(alarm_id.to_string()))?;
+    ) -> AlarmResult<AcknowledgeOutcome> {
+        let mut alarm = self.find_scoped_alarm(alarm_id, workspace_id).await?;
+        let now = Utc::now();
 
-        if !AlarmSpecifications::can_acknowledge(&alarm) {
-            return Err(AlarmError::InvalidStatusTransition {
-                from: alarm.status.as_str().to_string(),
-                to: AlarmStatus::Acknowledged.as_str().to_string(),
-            });
+        match alarm.status {
+            AlarmStatus::Acknowledged => {
+                // 已确认且无人认领时，人工确认把这次确认升级为认领。
+                let Some(user_id) = actor.user_id.clone().filter(|_| alarm.acknowledged_actor.is_some()) else {
+                    return Ok(AcknowledgeOutcome::AlreadyAcknowledged);
+                };
+                let note = note.or_else(|| alarm.acknowledgement.as_ref().and_then(|ack| ack.note.clone()));
+                alarm.acknowledgement = Some(Acknowledgement::new(user_id.clone(), note));
+                alarm.acknowledged_actor = None;
+                alarm.assignee_id = Some(user_id);
+                alarm.ack_deadline_at = Some(now + acknowledge_sla(&alarm.alarm_level));
+                self.db.update_alarm(&alarm).await?;
+                self.notify_transition(&alarm, AlarmTransitionKind::Claimed, &actor.label)
+                    .await;
+                return Ok(AcknowledgeOutcome::Acknowledged);
+            }
+            AlarmStatus::Active => {}
+            _ => {
+                return Err(AlarmError::InvalidStatusTransition {
+                    from: alarm.status.as_str().to_string(),
+                    to: AlarmStatus::Acknowledged.as_str().to_string(),
+                });
+            }
         }
 
-        alarm.acknowledge(user_id, note)?;
+        alarm.acknowledgement = Some(Acknowledgement::new(actor.label.clone(), note));
+        alarm.assignee_id = actor.user_id.clone();
+        alarm.acknowledged_actor = actor.user_id.is_none().then(|| actor.label.clone());
+        alarm.ack_deadline_at = Some(now + acknowledge_sla(&alarm.alarm_level));
+        alarm.escalated_at = None;
         self.db.update_alarm(&alarm).await?;
-        Ok(())
+        self.notify_transition(&alarm, AlarmTransitionKind::Acknowledged, &actor.label)
+            .await;
+        Ok(AcknowledgeOutcome::Acknowledged)
+    }
+
+    /// 已确认但超过处理时限的告警：标记升级、开票、通知。只升级一次。
+    /// 由组合层的巡检循环周期调用；返回本次升级的条数。
+    pub async fn escalate_breached_acknowledgements(&self) -> usize {
+        let now = Utc::now();
+        let breaches = match self.db.find_ack_deadline_breaches(now, 100).await {
+            Ok(rows) => rows,
+            Err(e) => {
+                tracing::error!(error = %e, "load acknowledge deadline breaches failed");
+                return 0;
+            }
+        };
+
+        let mut escalated = 0;
+        for mut alarm in breaches {
+            alarm.escalated_at = Some(now);
+            if let Err(e) = self.db.update_alarm(&alarm).await {
+                tracing::warn!(alarm_id = %alarm.id, error = %e, "mark alarm escalated failed");
+                continue;
+            }
+
+            let sink = self.escalation.lock().unwrap().clone();
+            if let Some(sink) = sink
+                && sink.escalate_alarm(&alarm).await.is_none()
+            {
+                tracing::warn!(alarm_id = %alarm.id, "escalating acknowledged alarm produced no ticket");
+            }
+
+            self.notify_transition(&alarm, AlarmTransitionKind::Escalated, "ack_sla")
+                .await;
+            escalated += 1;
+        }
+
+        if escalated > 0 {
+            tracing::info!(escalated, "acknowledge SLA breaches escalated");
+        }
+        escalated
+    }
+
+    /// 状态迁移的两条出口：SSE 实时推送（真实）+ 规则渠道（与触发同一套）。
+    async fn notify_transition(&self, alarm: &Alarm, kind: AlarmTransitionKind, actor: &str) {
+        let Some(workspace_id) = alarm.workspace_id.clone() else {
+            return;
+        };
+
+        let sse = self.sse.lock().unwrap().clone();
+        if let Some(sse) = sse {
+            let message = SseMessage::new(
+                format!("alarm_{}", kind.as_str()),
+                serde_json::json!({
+                    "workspaceId": workspace_id,
+                    "alarmId": alarm.id,
+                    "thingId": alarm.thing_id,
+                    "level": alarm.alarm_level.as_str(),
+                    "status": alarm.status.as_str(),
+                    "transition": kind.as_str(),
+                    "actor": actor,
+                }),
+            );
+            sse.broadcast_message(message).await;
+        }
+
+        let notifier = self.notifier.lock().unwrap().clone();
+        let Some(notifier) = notifier else {
+            return;
+        };
+        let rule = match &alarm.rule_id {
+            Some(rule_id) => self.db.find_alarm_rule_by_id(rule_id).await.ok().flatten(),
+            None => None,
+        };
+        notifier
+            .dispatch_transition(alarm, rule.as_ref(), &workspace_id, kind, actor)
+            .await;
+    }
+
+    /// Workspace-scoped alarm lookup for the lifecycle writers. Reads already
+    /// resolve legacy rows (workspace_id NULL) through the owning thing; writes
+    /// must use the same rule, otherwise an alarm is listed but cannot be
+    /// transitioned.
+    async fn find_scoped_alarm(&self, alarm_id: &str, workspace_id: &str) -> AlarmResult<Alarm> {
+        self.get_alarm_by_id(alarm_id, Some(workspace_id))
+            .await?
+            .ok_or_else(|| AlarmError::NotFound(alarm_id.to_string()))
     }
 
     pub async fn resolve_alarm(
@@ -409,11 +579,7 @@ impl AlarmService {
         resolution_type: ResolutionType,
         note: Option<String>,
     ) -> AlarmResult<()> {
-        let mut alarm = self
-            .db
-            .find_alarm_by_id(alarm_id, Some(workspace_id))
-            .await?
-            .ok_or_else(|| AlarmError::NotFound(alarm_id.to_string()))?;
+        let mut alarm = self.find_scoped_alarm(alarm_id, workspace_id).await?;
 
         if !AlarmSpecifications::can_resolve(&alarm) {
             return Err(AlarmError::InvalidStatusTransition {
@@ -422,19 +588,18 @@ impl AlarmService {
             });
         }
 
+        let actor = user_id.clone();
         alarm.resolve(user_id, resolution_type, note)?;
         self.db.update_alarm(&alarm).await?;
+        self.notify_transition(&alarm, AlarmTransitionKind::Resolved, &actor)
+            .await;
         Ok(())
     }
 
     /// 抑制报警（AI 判噪声的终态；仅 Active → Suppressed）。
     /// 无人工 actor——suppress 的调用方是 judgment subscriber（T5）。
     pub async fn suppress_alarm(&self, alarm_id: &str, workspace_id: &str) -> AlarmResult<()> {
-        let mut alarm = self
-            .db
-            .find_alarm_by_id(alarm_id, Some(workspace_id))
-            .await?
-            .ok_or_else(|| AlarmError::NotFound(alarm_id.to_string()))?;
+        let mut alarm = self.find_scoped_alarm(alarm_id, workspace_id).await?;
 
         if alarm.status != AlarmStatus::Active {
             return Err(AlarmError::InvalidStatusTransition {
@@ -445,17 +610,15 @@ impl AlarmService {
 
         alarm.suppress()?;
         self.db.update_alarm(&alarm).await?;
+        self.notify_transition(&alarm, AlarmTransitionKind::Suppressed, "ai_judgment")
+            .await;
         Ok(())
     }
 
     /// 解除抑制（F-C/T-17：✕ 反馈「判错了」的恢复路径；仅 Suppressed → Active）。
     /// 调用方：judgment feedback handler（误判噪声的人工纠正）。
     pub async fn unsuppress_alarm(&self, alarm_id: &str, workspace_id: &str) -> AlarmResult<()> {
-        let mut alarm = self
-            .db
-            .find_alarm_by_id(alarm_id, Some(workspace_id))
-            .await?
-            .ok_or_else(|| AlarmError::NotFound(alarm_id.to_string()))?;
+        let mut alarm = self.find_scoped_alarm(alarm_id, workspace_id).await?;
 
         if alarm.status != AlarmStatus::Suppressed {
             return Err(AlarmError::InvalidStatusTransition {
@@ -466,6 +629,8 @@ impl AlarmService {
 
         alarm.unsuppress()?;
         self.db.update_alarm(&alarm).await?;
+        self.notify_transition(&alarm, AlarmTransitionKind::Unsuppressed, "judgment_feedback")
+            .await;
         Ok(())
     }
 
@@ -477,9 +642,10 @@ impl AlarmService {
     ) -> AlarmResult<usize> {
         let mut count = 0;
         for alarm_id in alarm_ids {
-            if let Ok(()) = self
-                .acknowledge_alarm(&alarm_id, user_id.clone(), workspace_id, None)
+            if self
+                .acknowledge_alarm(&alarm_id, AcknowledgeActor::user(user_id.clone()), workspace_id, None)
                 .await
+                .is_ok()
             {
                 count += 1;
             }
@@ -2472,6 +2638,7 @@ mod integration_tests {
             is_resolved BOOLEAN NOT NULL DEFAULT false,
             resolved_by TEXT, resolved_at TEXT, resolved_note TEXT,
             resolution_type TEXT, is_suppressed BOOLEAN NOT NULL DEFAULT false, workspace_id TEXT,
+            assignee_id TEXT, ack_deadline_at TEXT, escalated_at TEXT, acknowledged_actor TEXT,
             created_at TEXT NOT NULL DEFAULT (datetime('now')),
             FOREIGN KEY (thing_id) REFERENCES things(id) ON DELETE CASCADE,
             FOREIGN KEY (property_id) REFERENCES thing_properties(id) ON DELETE SET NULL,
@@ -2892,5 +3059,368 @@ mod integration_tests {
             .await
             .unwrap();
         assert_eq!(count, 1, "Should not create duplicate alarm for same device+rule");
+    }
+
+    /// thing_alarms.acknowledged_by / resolved_by 外键指向 users，测试要先有这个 actor。
+    async fn seed_actor(pool: &sqlx::SqlitePool) -> String {
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ('agent-actor', 'agent-actor', 'x')")
+            .execute(pool)
+            .await
+            .unwrap();
+        "agent-actor".to_string()
+    }
+
+    /// 建一条挂在 ws-default-001 下的告警（things 外键 + 状态按需要写入）。
+    async fn seed_alarm(db: &Db, thing_id: &str, level: AlarmLevel, status: AlarmStatus) -> Alarm {
+        sqlx::query(
+            "INSERT INTO things (id, name, workspace_id, created_at, updated_at) \
+             VALUES (?, ?, 'ws-default-001', '2026-01-01', '2026-01-01')",
+        )
+        .bind(thing_id)
+        .bind(thing_id)
+        .execute(db.pool())
+        .await
+        .unwrap();
+
+        let mut alarm = Alarm::new(
+            thing_id.to_string(),
+            None,
+            None,
+            AlarmType::PropertyThreshold,
+            level,
+            format!("{thing_id} alarm"),
+            None,
+            None,
+            Some("ws-default-001".to_string()),
+        );
+        alarm.status = status;
+        db.insert_alarm(&alarm).await.unwrap();
+        alarm
+    }
+
+    /// Legacy rows (workspace_id NULL) are readable through the thing-based
+    /// fallback; writing must use the same resolution or the AI sees an alarm
+    /// in `alarm_list` that it can never acknowledge.
+    #[tokio::test]
+    async fn test_acknowledge_legacy_alarm_resolves_workspace_from_thing() {
+        let (pool, db) = tinyiothub_storage::test_helpers::fixture_pool_with_db().await;
+        let db = Arc::new(db);
+        tinyiothub_storage::seed::seed_system(&db).await.unwrap();
+        let actor = seed_actor(&pool).await;
+        sqlx::query(
+            "INSERT INTO things (id, name, workspace_id, created_at, updated_at) \
+             VALUES ('dev-legacy','Legacy Dev','ws-default-001','2026-01-01','2026-01-01')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let alarm = Alarm::new(
+            "dev-legacy".to_string(),
+            None,
+            None,
+            AlarmType::PropertyThreshold,
+            AlarmLevel::Warning,
+            "legacy row".to_string(),
+            None,
+            None,
+            None,
+        );
+        db.insert_alarm(&alarm).await.unwrap();
+
+        let service = AlarmService::new(db.clone());
+        service
+            .acknowledge_alarm(&alarm.id, AcknowledgeActor::user(actor.clone()), "ws-default-001", None)
+            .await
+            .expect("legacy alarm must be acknowledgeable through its thing's workspace");
+
+        let stored = db.find_alarm_by_id(&alarm.id, None).await.unwrap().unwrap();
+        assert_eq!(stored.status, AlarmStatus::Acknowledged);
+    }
+
+    /// A repeated acknowledge is a no-op, not an error: the model retries after
+    /// an interrupted turn and must not get "无效的报警状态转换".
+    #[tokio::test]
+    async fn test_reacknowledge_is_idempotent() {
+        let (pool, db) = tinyiothub_storage::test_helpers::fixture_pool_with_db().await;
+        let db = Arc::new(db);
+        tinyiothub_storage::seed::seed_system(&db).await.unwrap();
+        let actor = seed_actor(&pool).await;
+        sqlx::query(
+            "INSERT INTO things (id, name, workspace_id, created_at, updated_at) \
+             VALUES ('dev-ack','Ack Dev','ws-default-001','2026-01-01','2026-01-01')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let alarm = Alarm::new(
+            "dev-ack".to_string(),
+            None,
+            None,
+            AlarmType::PropertyThreshold,
+            AlarmLevel::Warning,
+            "ack twice".to_string(),
+            None,
+            None,
+            Some("ws-default-001".to_string()),
+        );
+        db.insert_alarm(&alarm).await.unwrap();
+
+        let service = AlarmService::new(db.clone());
+        let first = service
+            .acknowledge_alarm(&alarm.id, AcknowledgeActor::user(actor.clone()), "ws-default-001", None)
+            .await
+            .expect("first acknowledge");
+        assert_eq!(first, AcknowledgeOutcome::Acknowledged);
+
+        let second = service
+            .acknowledge_alarm(&alarm.id, AcknowledgeActor::user(actor.clone()), "ws-default-001", None)
+            .await
+            .expect("second acknowledge is a no-op");
+        assert_eq!(second, AcknowledgeOutcome::AlreadyAcknowledged);
+    }
+
+    /// 人工确认 = 认领：写入 assignee + 该等级的处理时限。
+    #[tokio::test]
+    async fn test_user_acknowledge_claims_alarm_and_sets_deadline() {
+        let (pool, db) = tinyiothub_storage::test_helpers::fixture_pool_with_db().await;
+        let db = Arc::new(db);
+        tinyiothub_storage::seed::seed_system(&db).await.unwrap();
+        let actor = seed_actor(&pool).await;
+        let alarm = seed_alarm(db.as_ref(), "dev-claim", AlarmLevel::Critical, AlarmStatus::Active).await;
+
+        let service = AlarmService::new(db.clone());
+        let before = Utc::now();
+        service
+            .acknowledge_alarm(&alarm.id, AcknowledgeActor::user(actor.clone()), "ws-default-001", None)
+            .await
+            .expect("acknowledge");
+
+        let stored = db.find_alarm_by_id(&alarm.id, None).await.unwrap().unwrap();
+        assert_eq!(stored.assignee_id.as_deref(), Some(actor.as_str()));
+        assert_eq!(stored.acknowledged_actor, None);
+        let deadline = stored.ack_deadline_at.expect("acknowledge sets a deadline");
+        let expected = before + acknowledge_sla(&AlarmLevel::Critical);
+        assert!(
+            deadline >= expected && deadline < expected + Duration::seconds(5),
+            "deadline {deadline} must sit within 5s of {expected}"
+        );
+    }
+
+    /// AI / API Key 确认只标记已知晓：不认领，但时限照走——没人接手就会升级。
+    #[tokio::test]
+    async fn test_system_acknowledge_does_not_claim() {
+        let (pool, db) = tinyiothub_storage::test_helpers::fixture_pool_with_db().await;
+        let db = Arc::new(db);
+        tinyiothub_storage::seed::seed_system(&db).await.unwrap();
+        let alarm = seed_alarm(db.as_ref(), "dev-ai-ack", AlarmLevel::Warning, AlarmStatus::Active).await;
+
+        let service = AlarmService::new(db.clone());
+        service
+            .acknowledge_alarm(
+                &alarm.id,
+                AcknowledgeActor::system("agent:main"),
+                "ws-default-001",
+                None,
+            )
+            .await
+            .expect("acknowledge");
+
+        let stored = db.find_alarm_by_id(&alarm.id, None).await.unwrap().unwrap();
+        assert_eq!(stored.assignee_id, None, "AI acknowledge must not take the claim");
+        assert_eq!(stored.acknowledged_actor.as_deref(), Some("agent:main"));
+        assert_eq!(
+            stored.acknowledgement.as_ref().map(|a| a.acknowledged_by.as_str()),
+            Some("agent:main")
+        );
+        assert!(stored.ack_deadline_at.is_some());
+
+        // users 外键：非用户 actor 不能写进 acknowledged_by。
+        let acknowledged_by: Option<String> =
+            sqlx::query_scalar("SELECT acknowledged_by FROM thing_alarms WHERE id = ?")
+                .bind(&alarm.id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(acknowledged_by, None);
+    }
+
+    /// AI 已确认、无人认领时，人工确认把这次确认升级为认领。
+    #[tokio::test]
+    async fn test_human_acknowledge_claims_after_system_acknowledgement() {
+        let (pool, db) = tinyiothub_storage::test_helpers::fixture_pool_with_db().await;
+        let db = Arc::new(db);
+        tinyiothub_storage::seed::seed_system(&db).await.unwrap();
+        let actor = seed_actor(&pool).await;
+        let alarm = seed_alarm(db.as_ref(), "dev-handover", AlarmLevel::Error, AlarmStatus::Active).await;
+
+        let service = AlarmService::new(db.clone());
+        service
+            .acknowledge_alarm(
+                &alarm.id,
+                AcknowledgeActor::system("agent:main"),
+                "ws-default-001",
+                None,
+            )
+            .await
+            .expect("system acknowledge");
+        let outcome = service
+            .acknowledge_alarm(
+                &alarm.id,
+                AcknowledgeActor::user(actor.clone()),
+                "ws-default-001",
+                Some("我来处理".to_string()),
+            )
+            .await
+            .expect("human claim");
+
+        assert_eq!(outcome, AcknowledgeOutcome::Acknowledged);
+        let stored = db.find_alarm_by_id(&alarm.id, None).await.unwrap().unwrap();
+        assert_eq!(stored.assignee_id.as_deref(), Some(actor.as_str()));
+        assert_eq!(stored.acknowledged_actor, None);
+        assert_eq!(
+            stored.acknowledgement.as_ref().and_then(|a| a.note.as_deref()),
+            Some("我来处理")
+        );
+    }
+
+    /// 超时巡检：升级一次、标记 escalated_at，第二次不再升级。
+    #[tokio::test]
+    async fn test_breached_acknowledgement_escalates_once() {
+        let (pool, db) = tinyiothub_storage::test_helpers::fixture_pool_with_db().await;
+        let db = Arc::new(db);
+        tinyiothub_storage::seed::seed_system(&db).await.unwrap();
+        let actor = seed_actor(&pool).await;
+
+        let mut alarm = seed_alarm(
+            db.as_ref(),
+            "dev-breach",
+            AlarmLevel::Warning,
+            AlarmStatus::Acknowledged,
+        )
+        .await;
+        alarm.acknowledgement = Some(Acknowledgement::new(actor.clone(), None));
+        alarm.assignee_id = Some(actor.clone());
+        alarm.ack_deadline_at = Some(Utc::now() - Duration::minutes(1));
+        db.update_alarm(&alarm).await.unwrap();
+
+        let service = AlarmService::new(db.clone());
+        assert_eq!(service.escalate_breached_acknowledgements().await, 1);
+        let stored = db.find_alarm_by_id(&alarm.id, None).await.unwrap().unwrap();
+        assert!(stored.escalated_at.is_some());
+        assert_eq!(stored.assignee_id.as_deref(), Some(actor.as_str()));
+        assert_eq!(service.escalate_breached_acknowledgements().await, 0, "只升级一次");
+    }
+
+    /// ③ 状态迁移写投递记录（渠道发送器是桩，如实记 Pending）。
+    #[tokio::test]
+    async fn test_acknowledge_records_transition_notification() {
+        let (pool, db) = tinyiothub_storage::test_helpers::fixture_pool_with_db().await;
+        let db = Arc::new(db);
+        tinyiothub_storage::seed::seed_system(&db).await.unwrap();
+        let actor = seed_actor(&pool).await;
+
+        let rule = AlarmRule::new(
+            "高温确认通知".to_string(),
+            None,
+            None,
+            None,
+            RuleType::Threshold,
+            AlarmCondition::Threshold {
+                operator: ComparisonOperator::GreaterThan,
+                value: 80.0,
+                recovery_threshold: None,
+            },
+            AlarmLevel::Warning,
+            NotificationConfig {
+                enabled: true,
+                channels: vec![NotificationChannelType::Webhook],
+                recipients: vec!["ops@example.com".to_string()],
+                ..Default::default()
+            },
+            "ws-default-001".to_string(),
+        )
+        .expect("rule");
+        db.create_alarm_rule(&rule).await.unwrap();
+
+        sqlx::query(
+            "INSERT INTO things (id, name, workspace_id, created_at, updated_at) \
+             VALUES ('dev-notify','dev-notify','ws-default-001','2026-01-01','2026-01-01')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mut alarm = Alarm::new(
+            "dev-notify".to_string(),
+            None,
+            Some(rule.id.clone()),
+            AlarmType::PropertyThreshold,
+            AlarmLevel::Warning,
+            "notify me".to_string(),
+            None,
+            None,
+            Some("ws-default-001".to_string()),
+        );
+        alarm.status = AlarmStatus::Active;
+        db.insert_alarm(&alarm).await.unwrap();
+
+        let service = AlarmService::new(db.clone());
+        service.set_notification_dispatcher(Arc::new(NotificationDispatcher::new(db.clone())));
+        service
+            .acknowledge_alarm(&alarm.id, AcknowledgeActor::user(actor), "ws-default-001", None)
+            .await
+            .expect("acknowledge");
+
+        let (method, status): (String, String) =
+            sqlx::query_as("SELECT notification_method, status FROM notification_history WHERE event_id = ?")
+                .bind(&alarm.id)
+                .fetch_one(&pool)
+                .await
+                .expect("transition notification recorded");
+        assert_eq!(method.to_lowercase(), "webhook");
+        assert_eq!(status.to_lowercase(), "pending");
+    }
+
+    /// A resolved alarm cannot be acknowledged; the error stays a state
+    /// transition (never masquerades as invalid arguments).
+    #[tokio::test]
+    async fn test_acknowledge_resolved_alarm_is_a_transition_error() {
+        let (pool, db) = tinyiothub_storage::test_helpers::fixture_pool_with_db().await;
+        let db = Arc::new(db);
+        tinyiothub_storage::seed::seed_system(&db).await.unwrap();
+        let actor = seed_actor(&pool).await;
+        sqlx::query(
+            "INSERT INTO things (id, name, workspace_id, created_at, updated_at) \
+             VALUES ('dev-res','Res Dev','ws-default-001','2026-01-01','2026-01-01')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut alarm = Alarm::new(
+            "dev-res".to_string(),
+            None,
+            None,
+            AlarmType::PropertyThreshold,
+            AlarmLevel::Critical,
+            "already resolved".to_string(),
+            None,
+            None,
+            Some("ws-default-001".to_string()),
+        );
+        alarm.resolution = Some(Resolution::new(actor.clone(), ResolutionType::Fixed, None));
+        alarm.status = AlarmStatus::Resolved;
+        db.insert_alarm(&alarm).await.unwrap();
+
+        let service = AlarmService::new(db.clone());
+        let error = service
+            .acknowledge_alarm(&alarm.id, AcknowledgeActor::user(actor.clone()), "ws-default-001", None)
+            .await
+            .expect_err("resolved alarm must not be acknowledged");
+        assert!(
+            matches!(error, AlarmError::InvalidStatusTransition { .. }),
+            "got {error:?}"
+        );
     }
 }

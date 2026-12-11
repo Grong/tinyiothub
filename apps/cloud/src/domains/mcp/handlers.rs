@@ -43,6 +43,20 @@ impl McpAuthContext {
         }
     }
 
+    /// 真实调用者身份：JWT 是用户 id，heartbeat 是 agent id，API Key 是
+    /// `api_key:<id>`。写入审计字段时用它，而不是来源类型。
+    pub fn actor_label(&self) -> String {
+        match self.api_key_id.as_str() {
+            "jwt" | "heartbeat" => self.api_key_name.clone(),
+            other => format!("api_key:{other}"),
+        }
+    }
+
+    /// JWT 用户 id；系统任务与 API Key 没有用户身份。
+    pub fn user_id(&self) -> Option<String> {
+        (self.api_key_id == "jwt").then(|| self.api_key_name.clone())
+    }
+
     /// Create context for JWT-authenticated user requests
     pub fn for_jwt(workspace_id: String, user_id: String) -> Self {
         Self {
@@ -454,6 +468,26 @@ mod tests {
 
     use super::*;
     use crate::domains::mcp::tool_registry::ToolHandler;
+
+    /// 审计字段要写真实调用者，而不是来源类型（AI 确认曾一律记成 heartbeat）。
+    #[test]
+    fn actor_label_reports_the_real_caller() {
+        let jwt = McpAuthContext::for_jwt("ws".into(), "user-42".into());
+        assert_eq!(jwt.actor_label(), "user-42");
+        assert_eq!(jwt.user_id().as_deref(), Some("user-42"));
+
+        let agent = McpAuthContext::for_heartbeat("ws".into(), "agent:main".into());
+        assert_eq!(agent.actor_label(), "agent:main");
+        assert_eq!(agent.user_id(), None, "系统任务没有用户身份");
+
+        let api_key = McpAuthContext {
+            workspace_id: "ws".into(),
+            api_key_id: "key-7".into(),
+            api_key_name: "deploy".into(),
+        };
+        assert_eq!(api_key.actor_label(), "api_key:key-7");
+        assert_eq!(api_key.user_id(), None);
+    }
 
     #[allow(dead_code)]
     struct DummyHandler;
