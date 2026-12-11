@@ -75,8 +75,7 @@ pub fn create_provider_with(cfg: &ProviderSettings) -> anyhow::Result<Box<dyn Mo
 
 /// Create the provider named by `llm.default` from the registered table.
 pub fn create_default_provider() -> anyhow::Result<Box<dyn ModelProvider>> {
-    let registry = provider_registry()
-        .ok_or_else(|| anyhow::anyhow!("[llm] provider registry is not registered"))?;
+    let registry = provider_registry().ok_or_else(|| anyhow::anyhow!("[llm] provider registry is not registered"))?;
     let cfg = registry.default_provider().cloned().ok_or_else(|| {
         anyhow::anyhow!(
             "llm.default '{}' does not match any registered provider",

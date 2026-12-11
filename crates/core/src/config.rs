@@ -1124,7 +1124,6 @@ mod seed_config_tests {
     }
 }
 
-
 #[cfg(test)]
 mod llm_config_tests {
     use super::LlmConfig;

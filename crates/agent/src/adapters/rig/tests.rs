@@ -1882,7 +1882,8 @@ async fn rig_loop_streams_tokens_and_tool_calls_from_real_sse() {
             .unwrap();
     });
 
-    let provider = super::provider::StreamingOpenAiPort::new(format!("http://{addr}/v1"), "test-key".into(), "test".into());
+    let provider =
+        super::provider::StreamingOpenAiPort::new(format!("http://{addr}/v1"), "test-key".into(), "test".into());
     let tool = RecordingTool {
         calls: Arc::new(Mutex::new(Vec::new())),
     };
@@ -2184,12 +2185,9 @@ async fn remote_tokenizer_measures_the_exact_openai_request() {
         );
         std::io::Write::write_all(&mut stream, body.as_bytes()).expect("write response");
     });
-    let provider = super::provider::StreamingOpenAiPort::new(
-            "http://unused.invalid".into(),
-            "test-key".into(),
-            "test".into(),
-        )
-        .with_context_budget(1000, format!("http://{address}/tokenize"), "fixture-v1".into());
+    let provider =
+        super::provider::StreamingOpenAiPort::new("http://unused.invalid".into(), "test-key".into(), "test".into())
+            .with_context_budget(1000, format!("http://{address}/tokenize"), "fixture-v1".into());
     let messages = vec![crate::port::provider::ChatMessage::system("budget")];
     let tools = vec![crate::port::tool::ToolSpec {
         name: "read_device".into(),
@@ -2789,9 +2787,8 @@ fn usage_parses_nested_cached_tokens() {
 
 #[test]
 fn with_window_overrides_the_default() {
-    let port =
-        super::provider::StreamingOpenAiPort::new("http://unused.invalid".into(), "k".into(), "test".into())
-            .with_window(Some(4096));
+    let port = super::provider::StreamingOpenAiPort::new("http://unused.invalid".into(), "k".into(), "test".into())
+        .with_window(Some(4096));
     assert_eq!(port.context_window(), Some(4096));
     let kept = port.with_window(None);
     assert_eq!(

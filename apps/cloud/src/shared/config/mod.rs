@@ -90,7 +90,10 @@ mod tests {
                 "TINYIOTHUBLLMTEST__PROVIDERS__STRATA__BASE_URL".to_string(),
                 "http://127.0.0.1:9/v1".to_string(),
             ),
-            ("TINYIOTHUBLLMTEST__PROVIDERS__STRATA__MODEL".to_string(), "iq3_s".to_string()),
+            (
+                "TINYIOTHUBLLMTEST__PROVIDERS__STRATA__MODEL".to_string(),
+                "iq3_s".to_string(),
+            ),
         ]
         .into_iter()
         .collect();

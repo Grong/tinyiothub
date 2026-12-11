@@ -358,8 +358,8 @@ impl AppState {
             .llm
             .clone()
             .expect("[llm] section is required - set llm.default and at least one llm.providers entry");
-        let active_provider = crate::shared::config::active_provider(&llm_config)
-            .expect("[llm] config is validated at load time");
+        let active_provider =
+            crate::shared::config::active_provider(&llm_config).expect("[llm] config is validated at load time");
         // Register the agent crate's provider table (the agent crate no longer
         // reads cloud's global config directly — P4-Task22).
         tinyiothub_agent::provider::set_provider_registry(tinyiothub_agent::provider::ProviderRegistry {
@@ -516,8 +516,7 @@ impl AppState {
             db_pool: database.pool().clone(),
         });
         let tag_suggester: Option<Arc<dyn crate::domains::tenant::TagSuggester>> = settings.llm.as_ref().map(|llm| {
-            let provider =
-                crate::shared::config::active_provider(llm).expect("[llm] config is validated at load time");
+            let provider = crate::shared::config::active_provider(llm).expect("[llm] config is validated at load time");
             Arc::new(LlmTagSuggester { provider }) as Arc<dyn crate::domains::tenant::TagSuggester>
         });
         let jwt_secret = settings.security.jwt.secret.clone();

@@ -69,8 +69,7 @@ async fn judgment_eval_verdict_accuracy() {
             "eval".to_string(),
             tinyiothub_agent::provider::ProviderSettings {
                 name: "eval".to_string(),
-                base_url: std::env::var("LLM_BASE_URL")
-                    .unwrap_or_else(|_| "https://api.minimaxi.com/v1".to_string()),
+                base_url: std::env::var("LLM_BASE_URL").unwrap_or_else(|_| "https://api.minimaxi.com/v1".to_string()),
                 auth_token: api_key,
                 model: std::env::var("LLM_MODEL").unwrap_or_else(|_| "MiniMax-M2.5".to_string()),
                 context_window: None,

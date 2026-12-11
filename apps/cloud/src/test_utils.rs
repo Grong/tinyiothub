@@ -49,7 +49,10 @@ fn ensure_test_config() -> &'static ApplicationSettings {
             std::env::set_var("TINYIOTHUB__LOGGING__LEVEL", "info");
             std::env::set_var("TINYIOTHUB__ENVIRONMENT__NAME", "test");
             std::env::set_var("TINYIOTHUB__LLM__DEFAULT", "test");
-            std::env::set_var("TINYIOTHUB__LLM__PROVIDERS__TEST__BASE_URL", "https://test.example.com/v1");
+            std::env::set_var(
+                "TINYIOTHUB__LLM__PROVIDERS__TEST__BASE_URL",
+                "https://test.example.com/v1",
+            );
             std::env::set_var("TINYIOTHUB__LLM__PROVIDERS__TEST__AUTH_TOKEN", "test-token");
             std::env::set_var("TINYIOTHUB__LLM__PROVIDERS__TEST__MODEL", "test-model");
             // Use "none" memory backend in tests to avoid SQLite file lock
