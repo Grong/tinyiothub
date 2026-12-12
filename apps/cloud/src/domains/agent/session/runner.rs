@@ -589,7 +589,7 @@ impl SessionRunner {
                                     )
                                 });
                                 if unresolved {
-                                    settle_agenda(&mut agenda);
+                                    settle_started_agenda(&mut agenda);
                                     let _ = events_for_agenda
                                         .emit(session_event(
                                             &agenda_context,
@@ -942,12 +942,16 @@ fn todo_result_all_completed(output: &str) -> bool {
             })
 }
 
-fn settle_agenda(agenda: &mut [AgendaItem]) {
+/// A completed todo list proves the work the model actually started is done.
+///
+/// It never proves untouched agenda items ran: the model may replace the
+/// agenda-seeded todos with its own plan (an alarm wake in the middle of a
+/// routine inspection does exactly that), and a blanket settle would then
+/// report the skipped inspections as completed. Items stay `Pending` unless a
+/// skill was loaded (`InProgress`) or `complete_skill` settled them.
+fn settle_started_agenda(agenda: &mut [AgendaItem]) {
     for item in agenda {
-        if !matches!(
-            item.status,
-            AgendaStatus::Completed | AgendaStatus::Skipped | AgendaStatus::Blocked
-        ) {
+        if item.status == AgendaStatus::InProgress {
             item.status = AgendaStatus::Completed;
         }
     }
@@ -1288,7 +1292,7 @@ mod tests {
     }
 
     #[test]
-    fn settling_completes_pending_and_in_progress_skills() {
+    fn completed_todo_list_settles_only_started_skills() {
         let mut agenda = vec![
             AgendaItem {
                 key: "inspection".into(),
@@ -1306,8 +1310,12 @@ mod tests {
                 status: AgendaStatus::Skipped,
             },
         ];
-        super::settle_agenda(&mut agenda);
-        assert_eq!(agenda[0].status, AgendaStatus::Completed);
+        super::settle_started_agenda(&mut agenda);
+        assert_eq!(
+            agenda[0].status,
+            AgendaStatus::Pending,
+            "an untouched skill must stay pending, not be reported as done"
+        );
         assert_eq!(agenda[1].status, AgendaStatus::Completed);
         assert_eq!(agenda[2].status, AgendaStatus::Skipped);
     }
