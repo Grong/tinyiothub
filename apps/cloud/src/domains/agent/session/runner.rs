@@ -705,14 +705,16 @@ impl SessionRunner {
                     }
                 }
                 close_step!();
-                (tool_calls, model_calls, usage.to_json(), failed, agenda)
+                (tool_calls, model_calls, step_index, usage.to_json(), failed, agenda)
             }
         });
 
         let cancel_token = cancel.as_ref().map(|cancellation| cancellation.token.clone());
         let result = agent.turn_streamed(message, event_tx, cancel_token).await;
-        let (tool_calls, model_calls, usage, forward_failed, mut agenda) =
-            forward.await.unwrap_or((0, 0, serde_json::Value::Null, 1, Vec::new()));
+        let (tool_calls, model_calls, steps, usage, forward_failed, mut agenda) =
+            forward
+                .await
+                .unwrap_or((0, 0, 0, serde_json::Value::Null, 1, Vec::new()));
         health.failed += forward_failed;
 
         let outcome = match result {
@@ -817,6 +819,7 @@ impl SessionRunner {
                             "text": &text,
                             "toolCalls": tool_calls,
                             "modelCalls": model_calls,
+                            "steps": steps,
                             "usage": &usage,
                             "incomplete": !pending.is_empty() || !agenda.iter().all(|item| matches!(item.status, AgendaStatus::Completed | AgendaStatus::Skipped | AgendaStatus::Blocked)),
                             "pendingTodos": pending.iter().map(|todo| &todo.content).collect::<Vec<_>>(),
@@ -838,6 +841,7 @@ impl SessionRunner {
                     "outcome": if cancellation.is_some() { "cancelled" } else { "failed" },
                     "toolCalls": tool_calls,
                     "modelCalls": model_calls,
+                    "steps": steps,
                     "usage": &usage
                 });
                 if let Some(cancellation) = cancellation {
@@ -1540,5 +1544,6 @@ mod tests {
         assert_eq!(payload["context"]["tokens"]["tools"], 340);
         assert_eq!(payload["context"]["tokens"]["messages"], 0);
         assert_eq!(payload["context"]["estimated"], true);
+        assert_eq!(payload["steps"], 1, "one model output opens exactly one step");
     }
 }
