@@ -150,8 +150,9 @@ H0 可观测 ──► H1 上下文经济 ──► H2 循环纪律 ──► H4
 1. **计划门放进 ToolGuard**：不新增 hook——guard 是唯一能看到"本轮第几次调用、是否已出现 `todo_write`"的地方。`plan_required` 由组合层写入 `ToolGuardPolicy`（无端口改动）；启用且第 4 次调用前没有 ≥2 项 `todo_write` 时 `Skip` 并提示先写计划。简单单步任务（1 个技能、无 Turn Brief）不启用。
 2. **重复守卫前移**：`REPEAT_THRESHOLDS` 从 `[3,5,8]` 改为 `[2,3,6]`；第 2 次 Skip 时附上"上次结果摘要（前 200 字）"，第 3 次要求"改变策略或说明阻塞"，第 6 次硬停。**不重新引入轮次级预算**（尊重 2026-11-11 移除 execution budgets 的决定）。
 3. **结论门**：每批工具结果后要求一条 `finding`（≤100 字）再允许下一批。实现为软约束：连续 3 批无正文输出才注入提醒，避免打断正常流。
-4. **结束门审计**：已有 incomplete finalize gate，但仍有 6 个 partial。补一个测试锁定"有 pending todo 时 finalize 必须标 partial 并写原因"，并检查 agenda 未结算的路径。
-5. **不做工具并发**：`ToolCallIdSlot` 是单个 `Arc<Mutex<Option<String>>>`，并发兄弟调用会互相覆盖 durable `tool_call_id`（`loop_.rs:294-299`），且 `tool_concurrency` 是整轮统一旋钮。每调用 id 路由是前置条件，本方案不含——延迟优化留到后续单独立项。
+4. **结束门审计（2026-12-12 已修）**：实测发现 `todo_write` 全完成会把**未加载**的 Agenda 项一律标 completed——告警唤醒打断巡检时，5 项全部被假完成，`pendingAgenda` 为空。已改为只结算 `InProgress` 项，未开始的保持 pending，轮次落 `partial`。
+5. **唤醒分型（2026-12-12 已修）**：事件/告警唤醒自带事件 brief（告警用 `alarm-management` + `troubleshooting`，watch/thing_event 用 `troubleshooting`），定时唤醒继续用工作区巡检 brief；brief 与 agenda 同源，事件轮次不再声称巡检完成，巡检留给下一次定时唤醒。
+6. **不做工具并发**：`ToolCallIdSlot` 是单个 `Arc<Mutex<Option<String>>>`，并发兄弟调用会互相覆盖 durable `tool_call_id`（`loop_.rs:294-299`），且 `tool_concurrency` 是整轮统一旋钮。每调用 id 路由是前置条件，本方案不含——延迟优化留到后续单独立项。
 
 验收：完成轮次模型调用 P50 ≤ 12、P90 ≤ 18；工具调用 P50 ≤ 30；守卫触发率 < 1%。
 
