@@ -1,6 +1,6 @@
 # Harness H0 可观测实施计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development (recommended) or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development (recommended) or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 让每一轮都能回答"模型调用了几次、系统信封的 9518 个 token 分别花在哪一段"，为 H1 的删减提供数据。
 
@@ -39,7 +39,7 @@
 - Consumes: 既有 `step_index`（forward 闭包内 `u32`，`open_step!` 递增）。
 - Produces: `turn/end` payload 新键 `steps: u32`；`modelCalls` 语义固定为"`Usage` 事件数（含重试）"。
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 在 `turn_end_carries_envelope_context` 末尾加：
 
@@ -47,21 +47,21 @@
 assert_eq!(payload["steps"], 1, "one model output opens exactly one step");
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `cargo test -p tinyiothub-cloud turn_end_carries_envelope_context -- --nocapture`
 Expected: FAIL — `payload["steps"]` is `Null`
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 forward 闭包返回值改为 `(tool_calls, model_calls, step_index, usage.to_json(), failed, agenda)`；解构改为 `let (tool_calls, model_calls, steps, usage, forward_failed, mut agenda) = forward.await.unwrap_or((0, 0, 0, serde_json::Value::Null, 1, Vec::new()));`；两个 `turn/end` payload 在 `"modelCalls"` 后加 `"steps": steps,`。
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `cargo test -p tinyiothub-cloud turn_end_carries_envelope_context -- --nocapture`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/cloud/src/domains/agent/session/runner.rs
@@ -84,7 +84,7 @@ git commit -m "feat(harness): record step count beside model calls on turn end"
 - Produces: `SystemPromptBuilder::build_with_report(&self, ctx: &PromptContext<'_>) -> anyhow::Result<(String, Vec<SectionTokens>)>`；`build()` 改为委托它并丢弃报告。
 - Produces: `envelope_of(preamble: &str, specs: &[ToolSpec], sections: Vec<SectionTokens>) -> EnvelopeReport`；`system_tokens` 仍按整段 preamble 估算，`sections` 原样带入。
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 在 `port/prompt.rs` 的 tests 里加：
 
@@ -103,21 +103,21 @@ fn build_reports_each_non_empty_section() {
 }
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `cargo test -p tinyiothub-agent build_reports_each_non_empty_section -- --nocapture`
 Expected: FAIL — `build_with_report` not found
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `build_with_report` 逐 section 调 `build(ctx)`，内容 `trim_end` 后为空则跳过；否则 `push_str` + `"\n\n"`，并 `push(SectionTokens { name: section.name().to_string(), tokens: crate::context::estimate_tokens(&part) })`。`build()` 返回 `build_with_report(ctx)?.0`。`envelope_of` 增加第三个参数并填入 `sections`；`rig_loop_factory` 里把 `cfg.prompt_builder.build(...)` 换成 `build_with_report(...)`，把报告传给 `envelope_of`。
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `cargo test -p tinyiothub-agent build_reports_each_non_empty_section -- --nocapture`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/agent/src/context/mod.rs crates/agent/src/port/prompt.rs crates/agent/src/adapters/rig/loop_.rs
@@ -141,25 +141,25 @@ git commit -m "feat(agent): report system prompt sections from the prompt builde
 - Produces: `PromptPackage { system_prompt: String, turn_input: String, sections: Vec<SectionTokens> }`。
 - Produces: `AgentLoopConfig.envelope_sections: Vec<SectionTokens>`；`pool.create` 用 `prompt.sections.clone()` 填充。
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 在 `assistant.rs` tests 加一个不依赖 DB 的断言：用 `SystemPromptBuilder::empty()` + 两个静态段组装，断言 `sections` 名字与顺序（复用 Task 2 的 builder 报告，不重复造轮子）。
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `cargo test -p tinyiothub-cloud prompt_package_carries_sections -- --nocapture`
 Expected: FAIL — 字段不存在
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `PromptPackage` 加字段；`build_assistant_prompt_with_sources` 与 `with_resolved_sources` 用 `build_with_report` 拿报告填入；所有字面量补 `sections: Vec::new()`；`pool.create` 传入；`rig_loop_factory` 里 `let sections = if cfg.envelope_sections.is_empty() { report_sections } else { cfg.envelope_sections };`。
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `cargo test -p tinyiothub-cloud prompt_package_carries_sections -- --nocapture`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/cloud/src/domains/agent/prompt/assistant.rs apps/cloud/src/domains/agent/pool/pool.rs apps/cloud/src/domains/agent/session/chat crates/agent/src/port/runtime.rs crates/agent/src/adapters/rig/loop_.rs
@@ -178,7 +178,7 @@ git commit -m "feat(harness): carry prompt sections into the agent envelope"
 - Consumes: Task 2 的 `EnvelopeReport.sections`。
 - Produces: `turn/end.context.tokens.sections` = `[{ "name": "...", "tokens": N }, ...]`；既有 `system/tools/messages` 三键不变。
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 `EnvelopeLoop::envelope_report` 里加 `sections: vec![SectionTokens { name: "harness".into(), tokens: 900 }]`，测试加：
 
@@ -187,21 +187,21 @@ assert_eq!(payload["context"]["tokens"]["sections"][0]["name"], "harness");
 assert_eq!(payload["context"]["tokens"]["sections"][0]["tokens"], 900);
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `cargo test -p tinyiothub-cloud turn_end_carries_envelope_context -- --nocapture`
 Expected: FAIL — `sections` 为 `Null`
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `context_payload` 增加 `"sections": envelope.sections.iter().map(|s| json!({"name": s.name, "tokens": s.tokens})).collect::<Vec<_>>()`。
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `cargo test -p tinyiothub-cloud turn_end_carries_envelope_context -- --nocapture`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/cloud/src/domains/agent/session/runner.rs
@@ -231,3 +231,14 @@ Expected: `steps` 有数；`sections` 里 `harness` 约 2000、`workspace` 约 1
 git add docs/superpowers/specs/2026-12-12-harness-intelligence-design.md
 git commit -m "docs(harness): record the measured envelope breakdown"
 ```
+
+
+## 执行记录（2026-12-12）
+
+- Task 1–4 已实现并提交；Task 5 等内网 provider 恢复后执行。
+- 测试：
+  - `cargo test -p agent --lib report` → 4 passed（含 `build_reports_each_non_empty_section`、`caller_supplied_report_wins_over_one_static_section`）
+  - `cargo test -p tinyiothub-cloud turn_end_carries_envelope_context` → 1 passed
+- Ruling: Task 3 没有给 `AgentLoopConfig` 加 `envelope_sections`，改为 `SystemPromptBuilder::from_static_with_sections` 携带调用方报告。理由：`AgentLoopConfig` 有 12 处字面量构造（测试与示例），而 builder 本来就是 prompt 组装的接缝，端口配置不动。代价：绕过 `pool.create` 直接构造 `AgentLoopConfig` 的调用方只会得到一段 `static` 分段。
+- Ruling: `apply_subagent_assignment` 会往 system_prompt 追加固定段落，因此同步追加 `subagent_assignment` 分段，保持报告不计漏。代价：信封多一行。
+- Ruling: `SystemPromptBuilder::build()` 改为委托 `build_with_report()`，行为不变，只有一条组装路径。代价：无。
