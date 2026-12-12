@@ -59,7 +59,7 @@ docker build -t tinyiothub:local .
 docker run -d --name tinyiothub \
   -p 3002:3002 \
   -e TINYIOTHUB__SECURITY__JWT__SECRET='replace-with-a-random-secret-at-least-32-chars' \
-  -e TINYIOTHUB__MINIMAX__AUTH_TOKEN='your-model-provider-token' \
+  -e TINYIOTHUB__LLM__PROVIDERS__MINIMAX__AUTH_TOKEN='your-model-provider-token' \
   -v "$PWD/data:/app/data" \
   -v "$PWD/logs:/app/logs" \
   tinyiothub:local
@@ -87,7 +87,7 @@ git clone https://github.com/Grong/tinyiothub.git
 cd tinyiothub
 
 cp app_settings.example.toml app_settings.toml
-# 编辑 app_settings.toml：security.jwt.secret、minimax.auth_token
+# 编辑 app_settings.toml：security.jwt.secret、[llm.providers.<name>].auth_token
 ```
 
 ### 3. 构建

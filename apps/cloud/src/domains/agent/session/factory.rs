@@ -429,7 +429,7 @@ mod tests {
             Arc::new(tinyiothub_agent::port::memory::NoopMemory),
             Arc::new(tinyiothub_agent::port::observer::NoopObserver),
             scripted_provider_factory(),
-            "minimax-m2".to_string(),
+            "test-model".to_string(),
             ThingToolContext {
                 pending_actions: Some(Arc::new(dashmap::DashMap::new())),
                 ..Default::default()

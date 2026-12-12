@@ -126,9 +126,9 @@ pub struct MyService {
 
 `File::with_name("app_settings")` 相对**进程工作目录**。从 `apps/cloud/` 启动不会读到仓库根目录的配置。统一从仓库根目录 `cargo run -p tinyiothub-cloud`，或在部署目录放配置。
 
-### `[minimax]` 是必需的
+### `[llm]` 是必需的
 
-`AppState::new` 在创建模型 provider 时会 `expect` `[minimax]` 存在。缺少该节会启动失败；`auth_token` 为空则服务可启动但模型不可用。
+`AppState::new` 在创建模型 provider 时会 `expect` `[llm]` 存在，并解析 `llm.default`。缺少该节会启动失败；`auth_token` 为空则服务可启动但模型不可用。多个 provider 时 `default` 必填。
 
 ### 示例文件不是生产配置
 
@@ -148,7 +148,7 @@ Harness 的运行参数不完全在 `app_settings.toml`：
 
 | 参数 | 位置 |
 |---|---|
-| 模型 provider | `[minimax]` |
+| 模型 provider | `[llm]` |
 | 记忆 / 压缩 | `[agent]` |
 | 定时间隔 / 提示词 / suppression | workspace 的 `agent/schedule` API |
 | 权限模式 / 动作白名单 | workspace 的 `agent/policy` API |

@@ -76,7 +76,7 @@ Restart=on-failure
 RestartSec=3
 Environment=RUST_LOG=info
 Environment=TINYIOTHUB__SECURITY__JWT__SECRET=replace-with-a-random-secret
-Environment=TINYIOTHUB__MINIMAX__AUTH_TOKEN=your-token
+Environment=TINYIOTHUB__LLM__PROVIDERS__MINIMAX__AUTH_TOKEN=your-token
 
 [Install]
 WantedBy=multi-user.target
@@ -111,8 +111,13 @@ auto_migrate = true
 [security.jwt]
 secret = "replace-with-a-random-secret-at-least-32-characters"
 
-[minimax]
+[llm]
+default = "minimax"
+
+[llm.providers.minimax]
+base_url = "https://api.minimax.chat/v1"
 auth_token = "your-model-provider-token"
+model = "MiniMax-M2.7-highspeed"
 ```
 
 配置相对工作目录读取；`WorkingDirectory` 必须指向配置文件所在目录。

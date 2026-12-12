@@ -134,35 +134,81 @@ fn default_max_messages_before_compact() -> usize {
     50
 }
 
-/// MiniMax GLM provider configuration
+/// One OpenAI-compatible chat-completions endpoint.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub struct MinimaxConfig {
+pub struct LlmProviderConfig {
     pub base_url: String,
+    #[serde(default)]
     pub auth_token: String,
-    #[serde(default = "default_minimax_model")]
     pub model: String,
-    /// Model context window in tokens. Optional while context derivation is
-    /// not enabled; required once it is.
     #[serde(default)]
     pub context_window: Option<u64>,
+    #[serde(default)]
+    pub tokenize_url: Option<String>,
+    #[serde(default)]
+    pub counting_method: Option<String>,
 }
 
-impl MinimaxConfig {
-    pub fn validate(&self) -> Result<(), ConfigError> {
-        if let Some(window) = self.context_window
-            && window == 0
-        {
+/// The provider table; `default` names the provider that serves every call.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct LlmConfig {
+    #[serde(default)]
+    pub default: Option<String>,
+    #[serde(default)]
+    pub providers: std::collections::BTreeMap<String, LlmProviderConfig>,
+}
+
+impl LlmConfig {
+    /// The provider that serves every model call, with its configured name.
+    pub fn resolve_default(&self) -> Result<(&str, &LlmProviderConfig), ConfigError> {
+        if let Some(name) = &self.default {
+            return self
+                .providers
+                .get_key_value(name.as_str())
+                .map(|(key, provider)| (key.as_str(), provider))
+                .ok_or_else(|| {
+                    ConfigError::ValidationError(format!(
+                        "llm.default '{name}' does not match any provider in llm.providers"
+                    ))
+                });
+        }
+        let mut providers = self.providers.iter();
+        let Some((name, provider)) = providers.next() else {
             return Err(ConfigError::ValidationError(
-                "minimax.context_window must be greater than 0".to_string(),
+                "llm.providers must define at least one provider".to_string(),
             ));
+        };
+        if providers.next().is_some() {
+            return Err(ConfigError::ValidationError(
+                "llm.default is required when llm.providers has more than one provider".to_string(),
+            ));
+        }
+        Ok((name.as_str(), provider))
+    }
+
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        self.resolve_default()?;
+        for (name, provider) in &self.providers {
+            if provider.base_url.trim().is_empty() {
+                return Err(ConfigError::ValidationError(format!(
+                    "llm.providers.{name}.base_url must not be empty"
+                )));
+            }
+            if provider.model.trim().is_empty() {
+                return Err(ConfigError::ValidationError(format!(
+                    "llm.providers.{name}.model must not be empty"
+                )));
+            }
+            if provider.context_window == Some(0) {
+                return Err(ConfigError::ValidationError(format!(
+                    "llm.providers.{name}.context_window must be greater than 0"
+                )));
+            }
         }
         Ok(())
     }
-}
-
-fn default_minimax_model() -> String {
-    "MiniMax-M2.7-highspeed".to_string()
 }
 
 /// Event system configuration
@@ -999,7 +1045,7 @@ pub struct ApplicationSettings {
     #[serde(default)]
     pub agent: AgentSettings,
     #[serde(default)]
-    pub minimax: Option<MinimaxConfig>,
+    pub llm: Option<LlmConfig>,
     #[serde(default)]
     pub seed: SeedConfig,
 }
@@ -1030,8 +1076,8 @@ impl ApplicationSettings {
             return Err(ConfigError::ValidationError("Database URL cannot be empty".to_string()));
         }
 
-        if let Some(minimax) = &self.minimax {
-            minimax.validate()?;
+        if let Some(llm) = &self.llm {
+            llm.validate()?;
         }
 
         Ok(())
@@ -1079,28 +1125,81 @@ mod seed_config_tests {
 }
 
 #[cfg(test)]
-mod minimax_config_tests {
-    fn minimax(context_window: Option<u64>) -> super::MinimaxConfig {
-        super::MinimaxConfig {
-            base_url: "https://example.invalid/v1".into(),
-            auth_token: "x".into(),
-            model: "m".into(),
-            context_window,
-        }
+mod llm_config_tests {
+    use super::LlmConfig;
+
+    fn llm(value: serde_json::Value) -> LlmConfig {
+        serde_json::from_value(value).expect("llm config")
+    }
+
+    fn two_providers() -> serde_json::Value {
+        serde_json::json!({
+            "providers": {
+                "strata": {"base_url": "http://llm.internal:8080/v1", "auth_token": "k", "model": "iq3_s"},
+                "minimax": {"base_url": "https://api.minimax.chat/v1", "model": "MiniMax-M2.7-highspeed"}
+            }
+        })
     }
 
     #[test]
-    fn zero_context_window_is_rejected() {
-        assert!(minimax(Some(0)).validate().is_err());
+    fn llm_default_names_the_active_provider() {
+        let mut value = two_providers();
+        value["default"] = serde_json::json!("strata");
+        let cfg = llm(value);
+        let (name, provider) = cfg.resolve_default().expect("resolve");
+        assert_eq!(name, "strata");
+        assert_eq!(provider.model, "iq3_s");
+        assert_eq!(provider.auth_token, "k");
     }
 
     #[test]
-    fn absent_context_window_is_allowed() {
-        assert!(minimax(None).validate().is_ok());
+    fn llm_single_provider_needs_no_default() {
+        let cfg = llm(serde_json::json!({
+            "providers": {"only": {"base_url": "http://127.0.0.1:8080/v1", "model": "m"}}
+        }));
+        let (name, _) = cfg.resolve_default().expect("resolve");
+        assert_eq!(name, "only");
     }
 
     #[test]
-    fn positive_context_window_is_allowed() {
-        assert!(minimax(Some(200_000)).validate().is_ok());
+    fn llm_multiple_providers_require_explicit_default() {
+        let error = llm(two_providers()).resolve_default().expect_err("must be rejected");
+        assert!(error.to_string().contains("llm.default is required"), "{error}");
+    }
+
+    #[test]
+    fn llm_unknown_default_is_rejected() {
+        let mut value = two_providers();
+        value["default"] = serde_json::json!("nope");
+        let error = llm(value).resolve_default().expect_err("must be rejected");
+        assert!(error.to_string().contains("nope"), "{error}");
+    }
+
+    #[test]
+    fn llm_empty_provider_table_is_rejected() {
+        let cfg = llm(serde_json::json!({"providers": {}}));
+        let error = cfg.resolve_default().expect_err("must be rejected");
+        assert!(error.to_string().contains("at least one provider"), "{error}");
+    }
+
+    #[test]
+    fn llm_zero_context_window_is_rejected() {
+        let cfg = llm(serde_json::json!({
+            "providers": {"strata": {"base_url": "http://127.0.0.1:8080/v1", "model": "iq3_s", "context_window": 0}}
+        }));
+        let error = cfg.validate().expect_err("must be rejected");
+        assert!(error.to_string().contains("context_window"), "{error}");
+    }
+
+    #[test]
+    fn llm_optional_fields_default_to_none() {
+        let cfg = llm(serde_json::json!({
+            "providers": {"only": {"base_url": "http://127.0.0.1:8080/v1", "model": "m"}}
+        }));
+        let (_, provider) = cfg.resolve_default().expect("resolve");
+        assert_eq!(provider.auth_token, "");
+        assert!(provider.tokenize_url.is_none());
+        assert!(provider.counting_method.is_none());
+        assert!(provider.context_window.is_none());
     }
 }

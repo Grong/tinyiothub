@@ -87,7 +87,7 @@ docker build -t tinyiothub:local .
 docker run -d --name tinyiothub \
   -p 3002:3002 \
   -e TINYIOTHUB__SECURITY__JWT__SECRET='replace-with-a-random-secret-at-least-32-chars' \
-  -e TINYIOTHUB__MINIMAX__AUTH_TOKEN='your-model-provider-token' \
+  -e TINYIOTHUB__LLM__PROVIDERS__MINIMAX__AUTH_TOKEN='your-model-provider-token' \
   -e RUST_LOG=info \
   -v "$PWD/data:/app/data" \
   -v "$PWD/logs:/app/logs" \
@@ -113,7 +113,7 @@ docker run -d --name tinyiothub \
 TINYIOTHUB__SERVER__PORT=3002
 TINYIOTHUB__DATABASE__URL=/app/data/tinyiothub.db
 TINYIOTHUB__SECURITY__JWT__SECRET=...
-TINYIOTHUB__MINIMAX__AUTH_TOKEN=...
+TINYIOTHUB__LLM__PROVIDERS__MINIMAX__AUTH_TOKEN=...
 TINYIOTHUB__MQTT__PRIMARY__HOST=...
 TINYIOTHUB__MQTT__PRIMARY__USERNAME=...
 TINYIOTHUB__MQTT__PRIMARY__PASSWORD=...
@@ -176,7 +176,7 @@ docker compose logs --tail=100 tinyiothub-api
 看 `docker logs tinyiothub-api`。常见原因：
 
 - JWT secret 少于 32 字符或仍是示例值；
-- `[minimax]` 配置缺失；
+- `[llm]` 配置缺失；
 - 数据库文件权限不对（容器内用户 UID/GID 与挂载目录不匹配）；
 - 同一数据库已有另一个进程持有实例锁。
 

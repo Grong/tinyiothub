@@ -581,7 +581,7 @@ async fn suggest_tags(
         }
     }
 
-    // The suggester is None when no minimax config is present (checked by
+    // The suggester is None when no [llm] config is present (checked by
     // the composition layer at FromRef extraction, same freshness as the
     // former per-request `config::get()`).
     let Some(ref suggester) = state.tag_suggester else {

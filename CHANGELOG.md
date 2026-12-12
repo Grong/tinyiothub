@@ -33,14 +33,27 @@
 - **Exact provider context budgets** for non-off suppression: the model-call
   boundary measures the complete OpenAI request and returns
   `context_too_large` or `context_budget_unavailable` without advancing the
-  baseline. Configure `TINYIOTHUB__MINIMAX__CONTEXT_WINDOW`,
-  `TINYIOTHUB__MINIMAX__TOKENIZE_URL` and
-  `TINYIOTHUB__MINIMAX__COUNTING_METHOD`; `off` remains unchanged.
+  baseline. Configure `TINYIOTHUB__LLM__PROVIDERS__<NAME>__CONTEXT_WINDOW`,
+  `TINYIOTHUB__LLM__PROVIDERS__<NAME>__TOKENIZE_URL` and
+  `TINYIOTHUB__LLM__PROVIDERS__<NAME>__COUNTING_METHOD`; `off` remains unchanged.
 - **Loopback quickstart fixture**:
   `cargo run -p tinyiothub-cloud --example suppression_quickstart` serves
   synthetic Sources on `127.0.0.1:3109` with in-memory SQLite and synthetic
   `test-token`; no provider, device or credential is contacted. Synthetic gate
   evidence is enabled only by fixture server configuration.
+
+### Changed
+
+- **LLM provider configuration is now an `[llm]` table (breaking)**:
+  `[minimax]` is removed. Every deployment must move model config to
+  `[llm.providers.<name>]` and, when more than one provider is configured,
+  set `llm.default`. Each provider takes `base_url`, `auth_token`, `model`
+  plus optional `context_window`, `tokenize_url`, `counting_method`. Any
+  OpenAI-compatible chat-completions endpoint works, so a self-hosted or
+  private-network model can serve the agent loop. Environment overrides are
+  now `TINYIOTHUB__LLM__DEFAULT` and
+  `TINYIOTHUB__LLM__PROVIDERS__<NAME>__<FIELD>`; the old
+  `TINYIOTHUB__MINIMAX__*` names no longer apply.
 
 ### Compatibility
 

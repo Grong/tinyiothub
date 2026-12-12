@@ -38,17 +38,82 @@ pub fn load_configuration() -> Result<ApplicationSettings, ConfigError> {
     Ok(app_settings)
 }
 
-/// Create a MiniMax model provider using the configured base_url and auth_token.
-///
-/// Takes the `[minimax]` config slice from the caller (G6 — injected, not global).
-/// The engine provider construction lives in the rig adapter (via the agent crate).
-pub fn create_minimax_provider(
-    cfg: &MinimaxConfig,
-) -> anyhow::Result<Box<dyn tinyiothub_agent::port::provider::ModelProvider>> {
-    tinyiothub_agent::provider::create_minimax_provider_with(&tinyiothub_agent::provider::MinimaxSettings {
+/// Map one `[llm.providers.<name>]` entry to the agent crate's provider settings.
+pub fn provider_settings(name: &str, cfg: &LlmProviderConfig) -> tinyiothub_agent::provider::ProviderSettings {
+    tinyiothub_agent::provider::ProviderSettings {
+        name: name.to_string(),
         base_url: cfg.base_url.clone(),
         auth_token: cfg.auth_token.clone(),
         model: cfg.model.clone(),
         context_window: cfg.context_window,
-    })
+        tokenize_url: cfg.tokenize_url.clone(),
+        counting_method: cfg.counting_method.clone(),
+    }
+}
+
+/// The provider that serves every model call (`llm.default`).
+pub fn active_provider(llm: &LlmConfig) -> Result<tinyiothub_agent::provider::ProviderSettings, ConfigError> {
+    llm.resolve_default().map(|(name, cfg)| provider_settings(name, cfg))
+}
+
+/// Create a model provider from resolved settings. The engine provider
+/// construction lives in the rig adapter (via the agent crate).
+pub fn create_provider(
+    cfg: &tinyiothub_agent::provider::ProviderSettings,
+) -> anyhow::Result<Box<dyn tinyiothub_agent::port::provider::ModelProvider>> {
+    tinyiothub_agent::provider::create_provider_with(cfg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_settings_example_parses() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../app_settings.example.toml");
+        let loaded: ApplicationSettings = config::Config::builder()
+            .add_source(config::File::from(std::path::Path::new(path)))
+            .build()
+            .expect("build example config")
+            .try_deserialize()
+            .expect("deserialize example config");
+        let llm = loaded.llm.expect("example must configure [llm]");
+        llm.validate().expect("example [llm] must pass validation");
+        let (name, provider) = llm.resolve_default().expect("example default provider");
+        assert_eq!(name, "minimax");
+        assert_eq!(provider.model, "MiniMax-M2.7-highspeed");
+    }
+
+    #[test]
+    fn llm_env_overrides_the_file_value() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../app_settings.example.toml");
+        let source: config::Map<String, String> = [(
+            "TINYIOTHUBLLMTEST__LLM__PROVIDERS__MINIMAX__BASE_URL".to_string(),
+            "http://127.0.0.1:9/v1".to_string(),
+        )]
+        .into_iter()
+        .collect();
+        let merged = config::Config::builder()
+            .add_source(config::File::from(std::path::Path::new(path)))
+            .add_source(
+                config::Environment::with_prefix("TINYIOTHUBLLMTEST")
+                    .separator("__")
+                    .try_parsing(true)
+                    .source(Some(source)),
+            )
+            .build()
+            .expect("build file+env config");
+        let loaded: ApplicationSettings = merged.try_deserialize().expect("deserialize application settings");
+        let (name, provider) = loaded
+            .llm
+            .as_ref()
+            .expect("example configures [llm]")
+            .resolve_default()
+            .expect("resolve");
+        assert_eq!(name, "minimax");
+        assert_eq!(
+            provider.base_url, "http://127.0.0.1:9/v1",
+            "environment must override the file value"
+        );
+    }
 }
