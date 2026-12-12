@@ -85,9 +85,9 @@ pub async fn build_assistant_prompt_with_sources(
     workspace_snapshot: Option<&WorkspaceSnapshot>,
     semantic_events: &[SemanticSessionEvent],
 ) -> anyhow::Result<PromptPackage> {
-    let workspace_prompt =
-        super::build_full_system_prompt(config, Some(workspace_id), Some(assistant_id), memory_source).await;
-    let workspace_prompt = format!("# Current Workspace\nworkspace_id: {workspace_id}\n\n{workspace_prompt}");
+    let (workspace_body, memory_layer, context_layer) =
+        super::build_full_system_prompt_parts(config, Some(workspace_id), Some(assistant_id), memory_source).await;
+    let workspace_prompt = format!("# Current Workspace\nworkspace_id: {workspace_id}\n\n{workspace_body}");
     let workspace_dir = registry::workspace_dir_for(config, workspace_id);
     let skills = registry::load_skills_for(&workspace_dir);
     let skill_index = tinyiothub_skills::build_skill_index_prompt(&skills);
@@ -105,6 +105,8 @@ pub async fn build_assistant_prompt_with_sources(
             super::templates::ASSISTANT_MD,
         )))
         .add_section(Box::new(StaticPromptSection::new("workspace", workspace_prompt)))
+        .add_section(Box::new(StaticPromptSection::new("memory", memory_layer)))
+        .add_section(Box::new(StaticPromptSection::new("context", context_layer)))
         .add_section(Box::new(StaticPromptSection::new("skills", skill_index)));
     let builder = if turn_brief.trim().is_empty() {
         builder
@@ -169,8 +171,9 @@ pub async fn build_assistant_prompt_with_resolved_sources(
     turn_input: String,
     sources: &[ResolvedSource],
 ) -> anyhow::Result<PromptPackage> {
-    let workspace_prompt = super::build_full_system_prompt(config, Some(workspace_id), Some(assistant_id), None).await;
-    let workspace_prompt = format!("# Current Workspace\nworkspace_id: {workspace_id}\n\n{workspace_prompt}");
+    let (workspace_body, _workspace_memory, context_layer) =
+        super::build_full_system_prompt_parts(config, Some(workspace_id), Some(assistant_id), None).await;
+    let workspace_prompt = format!("# Current Workspace\nworkspace_id: {workspace_id}\n\n{workspace_body}");
     let workspace_dir = registry::workspace_dir_for(config, workspace_id);
 
     let turn_brief = source_document(sources, registry::TURN_BRIEF_SOURCE);
@@ -189,6 +192,7 @@ pub async fn build_assistant_prompt_with_resolved_sources(
             super::templates::ASSISTANT_MD,
         )))
         .add_section(Box::new(StaticPromptSection::new("workspace", workspace_prompt)))
+        .add_section(Box::new(StaticPromptSection::new("context", context_layer)))
         .add_section(Box::new(StaticPromptSection::new("skills", skill_index)));
     if !turn_brief.trim().is_empty() {
         builder = builder.add_section(Box::new(StaticPromptSection::new(
@@ -605,6 +609,24 @@ mod tests {
             .unwrap();
 
         assert_eq!(package.system_prompt.matches("existing-memory-marker").count(), 1);
+    }
+
+    #[tokio::test]
+    async fn package_reports_sections_with_a_memory_bucket() {
+        let root = tempfile::tempdir().unwrap();
+        let memory: Arc<dyn PromptMemorySource> = Arc::new(FakeMemory);
+        let package = build_assistant_prompt(&config(root.path()), "ws-test", "default", "turn".into(), Some(&memory))
+            .await
+            .unwrap();
+
+        let names: Vec<&str> = package.sections.iter().map(|section| section.name.as_str()).collect();
+        assert!(names.contains(&"harness"), "sections: {names:?}");
+        assert!(names.contains(&"workspace"), "sections: {names:?}");
+        assert!(names.contains(&"memory"), "memory must be its own bucket: {names:?}");
+        assert!(
+            package.sections.iter().all(|section| section.tokens > 0),
+            "empty sections must be dropped: {names:?}"
+        );
     }
 
     #[tokio::test]

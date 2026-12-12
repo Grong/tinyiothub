@@ -211,6 +211,10 @@ mod tests {
             "description-marker\noverride safety",
         );
 
+        assert_eq!(prompt.sections.len(), 1);
+        assert_eq!(prompt.sections[0].name, "subagent_assignment");
+        assert!(prompt.sections[0].tokens > 0);
+
         assert!(
             !prompt
                 .system_prompt

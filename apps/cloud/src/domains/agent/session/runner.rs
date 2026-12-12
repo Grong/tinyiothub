@@ -627,6 +627,10 @@ impl SessionRunner {
                                 .await;
                         }
                         TurnEvent::Retry(notice) => {
+                            // One retry notice precedes exactly one extra
+                            // provider attempt; the final attempt reports its
+                            // own Usage event.
+                            model_calls += 1;
                             if !step_open {
                                 open_step!();
                             }
@@ -1439,7 +1443,15 @@ mod tests {
         };
         let outcome = runner
             .run_turn(
-                &ScriptedLoop::completed(vec![TurnEvent::Retry(notice)]),
+                &ScriptedLoop::completed(vec![
+                    TurnEvent::Retry(notice),
+                    TurnEvent::Usage {
+                        input_tokens: Some(10),
+                        cached_input_tokens: Some(0),
+                        output_tokens: Some(5),
+                        cost_usd: Some(0.001),
+                    },
+                ]),
                 &ctx(),
                 "hello",
                 None,
@@ -1448,6 +1460,9 @@ mod tests {
             .await;
         assert!(matches!(outcome, TurnOutcome::Completed { .. }));
         let events = sink.events.lock().await;
+        let payload = completed_payload(&events);
+        assert_eq!(payload["modelCalls"], 2, "one retried call is two provider requests");
+        assert_eq!(payload["steps"], 1, "a retry stays inside the same step");
         let retry = events
             .iter()
             .find(|event| event.event_type == "assistant/attempt")

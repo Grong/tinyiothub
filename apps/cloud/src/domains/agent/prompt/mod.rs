@@ -39,12 +39,12 @@ pub trait PromptMemorySource: Send + Sync {
 /// 7. [Persona]     — user persona override or default from config
 /// 8. [Dynamic]     — PROFILE.md or active agent memories (NEW)
 /// 9. [Context]     — dynamic context (device snapshots, etc.)
-pub async fn build_full_system_prompt(
+pub async fn build_full_system_prompt_parts(
     system_prompts: &tinyiothub_core::config::SystemPromptsConfig,
     workspace_id: Option<&str>,
     agent_id: Option<&str>,
     memory_source: Option<&std::sync::Arc<dyn PromptMemorySource>>,
-) -> String {
+) -> (String, String, String) {
     let workspace_dir = get_workspace_dir(system_prompts, workspace_id);
 
     // Layer 1-6: Load from workspace files
@@ -71,6 +71,21 @@ pub async fn build_full_system_prompt(
         String::new()
     };
 
+    (workspace_prompt, memory_layer, context_layer)
+}
+
+/// Join the three prompt layers into one string.
+///
+/// Kept for callers that only need the text; section metering uses
+/// [`build_full_system_prompt_parts`] so memory gets its own bucket.
+pub async fn build_full_system_prompt(
+    system_prompts: &tinyiothub_core::config::SystemPromptsConfig,
+    workspace_id: Option<&str>,
+    agent_id: Option<&str>,
+    memory_source: Option<&std::sync::Arc<dyn PromptMemorySource>>,
+) -> String {
+    let (workspace_prompt, memory_layer, context_layer) =
+        build_full_system_prompt_parts(system_prompts, workspace_id, agent_id, memory_source).await;
     let full_prompt = format!("{}{}{}", workspace_prompt, memory_layer, context_layer);
     tracing::info!(
         "[SYSTEM_PROMPT] {} ... (truncated, total {} chars)",
