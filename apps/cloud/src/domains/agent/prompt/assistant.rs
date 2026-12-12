@@ -435,7 +435,7 @@ fn closed_tombstones_section(sources: &[ResolvedSource]) -> String {
 /// untrusted data. Harness lifecycle, assistant output and cursor-owned user
 /// messages are already excluded by the Session Events adapter.
 /// Prompt budget for the current-state event list.
-const SESSION_EVENTS_MAX_CHARS: usize = 8_192;
+const SESSION_EVENTS_MAX_CHARS: usize = 4_096;
 
 /// Plan/UI state is a *current* fact, not an event stream: only the newest
 /// event of each state type is rendered. Replaying every snapshot was 97% of

@@ -1,6 +1,7 @@
 //! E2 turn 开头工作区快照渲染（spec §4 / T5）。
 //!
-//! 硬预算：**6144 UTF-8 字节**（AGH ≤6KB 参照）。按 health worst-first
+//! 硬预算：**4096 UTF-8 字节**（AGH ≤6KB 参照；2026-12 实测 6144 段的
+//! 1600 tokens 超出收益，压到 4096）。按 health worst-first
 //! 逐行组装，超限即停并显式标注省略台数；空快照整段省略（不炸 run）。
 //! token 数只做估算（中文 chars/1.5），实测基线由单测固定。
 
@@ -8,7 +9,7 @@ use tinyiothub_core::agent_runs::SnapshotMetrics;
 use tinyiothub_runtime::watch::live_state::{DeviceSnapshot, Health, WorkspaceSnapshot};
 
 /// 快照硬上限（UTF-8 字节）。
-pub const SNAPSHOT_MAX_BYTES: usize = 6144;
+pub const SNAPSHOT_MAX_BYTES: usize = 4096;
 /// 单设备最多列出的属性数。
 const MAX_VALUES: usize = 8;
 /// 单属性值最大字符数。
