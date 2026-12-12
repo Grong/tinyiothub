@@ -138,3 +138,17 @@ git commit -m "perf(prompt): shrink workspace templates to their token budget"
 每个任务都要有预算测试（沿用 `estimate_tokens`）。Task 3、6、7 先量单工具 schema 与输出再改，避免砍掉选工具需要的语义。
 
 验收：信封 ≤9.5k（system ≤6k + tools ≤3.6k），再逐步到 8.5k。
+
+### 封顶实测（2026-12-12 19:54，同一模型、同一工作区）
+
+| 段 | 封顶前 | 封顶后 | Δ |
+|---|---|---|---|
+| `session_events` | 2641 | 1305 | −1336 |
+| `workspace_snapshot` | 1600 | 1171 | −429 |
+| system 合计 | 8476 | **6710** | −1766 |
+| tools | 5260 | 5260 | 0 |
+| 信封合计 | 13736 | **11970** | −1766 |
+
+结论：`SESSION_EVENTS_MAX_CHARS` 8192→4096 与 `SNAPSHOT_MAX_BYTES` 6144→4096 都按预期生效（上一轮测量误用了旧进程，已用 `lsof` 找到并重启后才取到真实数字）。
+
+工具 schema 现在是信封最大单块（5260，占 44%）。下一步先做一个"每工具 schema token"测量，再按数据裁剪，避免盲砍描述导致工具选错。

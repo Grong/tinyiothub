@@ -46,7 +46,7 @@
 
 该轮 5 次模型调用、5 个 step、6 次工具调用（`todo_write`×2、`list_devices`、`alarm_list`、`read_device`、`query_events`），结论正确，还发现一条 11 月遗留的过期离线标签。`list_devices` 单次结果 19KB。
 
-契约瘦身已验证：`harness` 从 2039 → 766。**H1 优先级据此改写**：最大块不再是契约，而是 `session_events`（2641）、工具 schema（5260）、快照（1600）。
+契约瘦身已验证：`harness` 从 2039 → 766。封顶后同模型实测：`session_events` 2641→1305、快照 1600→1171、system 8476→**6710**、信封 13736→**11970**；工具 schema（5260，占 44%）成为最大单块。**H1 优先级据此改写**：最大块不再是契约，而是 `session_events`（2641）、工具 schema（5260）、快照（1600）。
 
 三个结构性原因：
 
