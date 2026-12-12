@@ -979,6 +979,11 @@ fn context_payload(envelope: tinyiothub_agent::context::EnvelopeReport) -> serde
             "system": envelope.system_tokens,
             "tools": envelope.tools_tokens,
             "messages": envelope.seeded_tokens,
+            "sections": envelope
+                .sections
+                .iter()
+                .map(|section| json!({ "name": section.name, "tokens": section.tokens }))
+                .collect::<Vec<_>>(),
         },
         "estimated": true,
     })
@@ -1529,6 +1534,10 @@ mod tests {
                 system_tokens: 1200,
                 tools_tokens: 340,
                 seeded_tokens: 0,
+                sections: vec![tinyiothub_agent::context::SectionTokens {
+                    name: "harness".into(),
+                    tokens: 900,
+                }],
             })
         }
     }
@@ -1544,6 +1553,8 @@ mod tests {
         assert_eq!(payload["context"]["tokens"]["tools"], 340);
         assert_eq!(payload["context"]["tokens"]["messages"], 0);
         assert_eq!(payload["context"]["estimated"], true);
+        assert_eq!(payload["context"]["tokens"]["sections"][0]["name"], "harness");
+        assert_eq!(payload["context"]["tokens"]["sections"][0]["tokens"], 900);
         assert_eq!(payload["steps"], 1, "one model output opens exactly one step");
     }
 }

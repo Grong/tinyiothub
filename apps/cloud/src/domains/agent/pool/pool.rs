@@ -232,7 +232,7 @@ impl AgentPool {
             config,
             tools,
             session_tools_enabled,
-            SystemPromptBuilder::from_static(prompt.system_prompt.clone()),
+            SystemPromptBuilder::from_static_with_sections(prompt.system_prompt.clone(), prompt.sections.clone()),
             Some(hasher.finish()),
         )
     }
@@ -470,6 +470,7 @@ mod tests {
         let prompt = PromptPackage {
             system_prompt: "test-prompt".into(),
             turn_input: String::new(),
+            sections: Vec::new(),
         };
         let a1 = pool
             .create("a1", "ws-test", &config, vec![], false, &prompt)
@@ -492,10 +493,12 @@ mod tests {
         let prompt_a = PromptPackage {
             system_prompt: "prompt-a".into(),
             turn_input: String::new(),
+            sections: Vec::new(),
         };
         let prompt_b = PromptPackage {
             system_prompt: "prompt-b".into(),
             turn_input: String::new(),
+            sections: Vec::new(),
         };
         let first = pool.create("a1", "ws-test", &config, vec![], false, &prompt_a).unwrap();
         let second = pool.create("a1", "ws-test", &config, vec![], false, &prompt_b).unwrap();

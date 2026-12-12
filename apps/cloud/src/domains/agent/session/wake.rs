@@ -2622,6 +2622,7 @@ mod tests {
         crate::domains::agent::prompt::assistant::PromptPackage {
             system_prompt: "test-prompt".into(),
             turn_input: String::new(),
+            sections: Vec::new(),
         }
     }
 

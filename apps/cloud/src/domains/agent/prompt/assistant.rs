@@ -58,6 +58,8 @@ const HARNESS_CONTRACT: &str = "## Harness Contract\n\n\
 pub struct PromptPackage {
     pub system_prompt: String,
     pub turn_input: String,
+    /// Per-section token sizes produced while assembling `system_prompt`.
+    pub sections: Vec<tinyiothub_agent::context::SectionTokens>,
 }
 
 pub async fn build_assistant_prompt(
@@ -141,7 +143,7 @@ pub async fn build_assistant_prompt_with_sources(
     let builder = builder
         .add_section(Box::new(DateTimeSection))
         .add_section(Box::new(ChannelMediaSection));
-    let system_prompt = builder.build(&PromptContext {
+    let (system_prompt, sections) = builder.build_with_report(&PromptContext {
         workspace_dir: &workspace_dir,
         agent_workspace_dir: &workspace_dir,
         model_name: "",
@@ -154,6 +156,7 @@ pub async fn build_assistant_prompt_with_sources(
     Ok(PromptPackage {
         system_prompt,
         turn_input,
+        sections,
     })
 }
 
@@ -217,10 +220,10 @@ pub async fn build_assistant_prompt_with_resolved_sources(
     if !closed.is_empty() {
         builder = builder.add_section(Box::new(StaticPromptSection::new("closed_source_items", closed)));
     }
-    let system_prompt = builder
+    let (system_prompt, sections) = builder
         .add_section(Box::new(DateTimeSection))
         .add_section(Box::new(ChannelMediaSection))
-        .build(&PromptContext {
+        .build_with_report(&PromptContext {
             workspace_dir: &workspace_dir,
             agent_workspace_dir: &workspace_dir,
             model_name: "",
@@ -233,6 +236,7 @@ pub async fn build_assistant_prompt_with_resolved_sources(
     Ok(PromptPackage {
         system_prompt,
         turn_input,
+        sections,
     })
 }
 

@@ -31,7 +31,11 @@ const MAX_SEEDED_HISTORY_MESSAGES: usize = 120;
 /// Turn-invariant envelope sizes: the system prompt plus every model-visible
 /// tool schema. Per-call growth (tool results produced during the turn) is not
 /// part of this report.
-pub(crate) fn envelope_of(preamble: &str, specs: &[crate::port::tool::ToolSpec]) -> crate::context::EnvelopeReport {
+pub(crate) fn envelope_of(
+    preamble: &str,
+    specs: &[crate::port::tool::ToolSpec],
+    sections: Vec<crate::context::SectionTokens>,
+) -> crate::context::EnvelopeReport {
     use crate::context::estimate_tokens;
     let tools_tokens = specs
         .iter()
@@ -44,6 +48,7 @@ pub(crate) fn envelope_of(preamble: &str, specs: &[crate::port::tool::ToolSpec])
         system_tokens: estimate_tokens(preamble),
         tools_tokens,
         seeded_tokens: 0,
+        sections,
     }
 }
 
@@ -629,10 +634,9 @@ impl AgentLoop for RigAgentLoop {
     }
 
     fn envelope_report(&self) -> Option<crate::context::EnvelopeReport> {
-        Some(crate::context::EnvelopeReport {
-            seeded_tokens: self.seeded_tokens.load(std::sync::atomic::Ordering::Relaxed),
-            ..self.envelope
-        })
+        let mut report = self.envelope.clone();
+        report.seeded_tokens = self.seeded_tokens.load(std::sync::atomic::Ordering::Relaxed);
+        Some(report)
     }
 }
 
@@ -679,14 +683,16 @@ pub fn rig_loop_factory(cfg: AgentLoopConfig) -> anyhow::Result<AgentLoopHandle>
         .collect();
 
     let envelope_specs = tool_specs.clone();
-    let preamble = cfg.prompt_builder.build(&crate::port::prompt::PromptContext {
-        workspace_dir: &cfg.workspace_dir,
-        agent_workspace_dir: &cfg.workspace_dir,
-        model_name: &cfg.model_name,
-        tool_specs,
-        security_summary: cfg.security_summary.clone(),
-    })?;
-    let envelope = envelope_of(&preamble, &envelope_specs);
+    let (preamble, sections) = cfg
+        .prompt_builder
+        .build_with_report(&crate::port::prompt::PromptContext {
+            workspace_dir: &cfg.workspace_dir,
+            agent_workspace_dir: &cfg.workspace_dir,
+            model_name: &cfg.model_name,
+            tool_specs,
+            security_summary: cfg.security_summary.clone(),
+        })?;
+    let envelope = envelope_of(&preamble, &envelope_specs, sections);
 
     let memory = if cfg.conversation_memory {
         Some(Arc::new(PortMemoryAsConversation::new(Arc::clone(&cfg.memory))))
@@ -855,7 +861,7 @@ mod tests {
             description: "读取设备".into(),
             parameters: serde_json::json!({"type": "object"}),
         };
-        let report = envelope_of("system prompt 中文", &[spec]);
+        let report = envelope_of("system prompt 中文", &[spec], vec![]);
         assert!(report.system_tokens > 0);
         assert!(report.tools_tokens > 0);
         assert_eq!(report.seeded_tokens, 0);

@@ -594,6 +594,7 @@ mod tests {
             crate::domains::agent::prompt::assistant::PromptPackage {
                 system_prompt: String::new(),
                 turn_input: "hi".into(),
+                sections: Vec::new(),
             },
             "r1",
             "ws_mine",
@@ -621,6 +622,7 @@ mod tests {
         let prompt = crate::domains::agent::prompt::assistant::PromptPackage {
             system_prompt: "stable-prompt".into(),
             turn_input: "input".into(),
+            sections: Vec::new(),
         };
         let cached = pool
             .create("agent_main", "ws-test", &config, vec![], false, &prompt)
@@ -658,11 +660,13 @@ mod tests {
         let prompt_a = crate::domains::agent::prompt::assistant::PromptPackage {
             system_prompt: "prompt-a".into(),
             turn_input: "input".into(),
+            sections: Vec::new(),
         };
         let prompt_same = prompt_a.clone();
         let prompt_b = crate::domains::agent::prompt::assistant::PromptPackage {
             system_prompt: "prompt-b".into(),
             turn_input: "input".into(),
+            sections: Vec::new(),
         };
 
         let first = ensure_agent(&pool, "agent_main", "ws-test", &config, false, &prompt_a)
@@ -748,6 +752,7 @@ mod tests {
         let prompt = crate::domains::agent::prompt::assistant::PromptPackage {
             system_prompt: "unique-system-prompt".into(),
             turn_input: "new-input".into(),
+            sections: Vec::new(),
         };
         let mut rx = send_message(
             &agent,
