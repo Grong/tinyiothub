@@ -122,21 +122,19 @@ git commit -m "perf(prompt): shrink workspace templates to their token budget"
 
 ---
 
-### Task 3–7（待 Task 5 实测数据）
+### Task 3–8（按 2026-12-12 实测重排）
 
-以下任务依赖真实一轮的分段数据（H0 Task 5，等内网 provider 恢复），暂不开工：
+实测信封 13736 tokens（system 8476 + tools 5260）。按收益排序：
 
-- 快照 `SNAPSHOT_MAX_BYTES` 6144 → 4096。
-- 记忆预算独立常量 `MEMORY_PROMPT_TOKEN_BUDGET = 600`（不动 suppression 复用的 `MEMORY_MAX_TOKENS`）。
-- `list_devices` 紧凑投影、`get_device_profile` 的 `include_docs`（默认 false）。
-- 每轮工具结果累计预算 8k tokens。
-- 同 `(tool, args)` 重复调用短路（轮内、写后清空）。
+| 任务 | 现状 | 目标 | 手段 |
+|---|---|---|---|
+| Task 3 工具 schema 瘦身 | 5260 | ≤3600 | 描述压到"一句话 + 关键参数"，删示例；名字与参数不动 |
+| Task 4 `session_events` 封顶 | 2641 | ≤1300 | `SESSION_EVENTS_MAX_CHARS` 8192 → 4096，保留"另有 N 条未列出" |
+| Task 5 快照瘦身 | 1600 | ≤1100 | `SNAPSHOT_MAX_BYTES` 6144 → 4096，异常优先排序不变 |
+| Task 6 `list_devices` 投影 | 19KB/次 | ≤2KB | 默认紧凑投影（id/name/status/zone/告警数），详情走档案 |
+| Task 7 `get_device_profile` | 11.4KB/次 | ≤4KB | `include_docs` 默认 false |
+| Task 8 记忆预算 | 本轮无 memory 段 | ≤600 | 独立常量，不动 suppression 复用的 4096 |
 
-## 执行记录（2026-12-12）
+每个任务都要有预算测试（沿用 `estimate_tokens`）。Task 3、6、7 先量单工具 schema 与输出再改，避免砍掉选工具需要的语义。
 
-- Task 1 完成：`HARNESS_CONTRACT` 2039 → **766 tokens**（−62%）。16 个生命周期 marker、技能串行、审批与安全规则全部保留；新增 `harness_contract_fits_its_token_budget`（≤1000）。
-- Task 2 完成：五个 workspace 模板合计 1041 → **310 tokens**（−70%）。新增 `workspace_templates_fit_their_token_budget`（≤600）。
-- 验证：`cargo test -p tinyiothub-cloud --lib prompt::` → 59 passed。
-- Ruling: 未逐次观察 RED。每次整包重建约 10–20 分钟；改前数值用与生产同源的 `estimate_tokens` 规则在脚本里量得（2039 / 1041），预算测试现在是常驻上限。代价：若某次改动让预算刚好卡线，测试能拦住；不能替代"先红后绿"的过程证据。
-- Ruling: 模板采用"缩内容"而不是"合并文件"。六个文件名是工作区可覆盖、scaffold 与 API 都会写的契约，改名/合并需要迁移每个已有工作区。代价：仍有六段标题开销（约 30 tokens），但目录结构不变。
-- 备注：已有工作区若复制过旧模板，旧文件优先，瘦身不回溯；本工作区没有这些副本，模板立即生效。
+验收：信封 ≤9.5k（system ≤6k + tools ≤3.6k），再逐步到 8.5k。

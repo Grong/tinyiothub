@@ -26,6 +26,28 @@
 | 工具结果体积 | `list_devices` 11.8KB、`get_device_profile` 11.4KB、`read_device` 2.5KB | 上下文被原始数据淹没 |
 | usage 上报 | 12-07 起 11/111 轮非零，其余 `inputTokens: 0` | 成本与质量不可度量 |
 
+### 实测信封（2026-12-12 19:39，`qwen4-35b-a3b-gsq-rco-iq3_s`，一轮完成的巡检唤醒）
+
+| 段 | tokens |
+|---|---|
+| `session_events` | 2641 |
+| `workspace_snapshot` | 1600 |
+| `workspace` | 1076 |
+| `turn_brief` | 1015 |
+| `harness` | 766 |
+| `skills` | 650 |
+| `assistant` | 435 |
+| `safety` | 145 |
+| `channel_media` | 95 |
+| `datetime` | 51 |
+| **system 合计** | **8476** |
+| **tools** | **5260** |
+| **信封合计** | **13736** |
+
+该轮 5 次模型调用、5 个 step、6 次工具调用（`todo_write`×2、`list_devices`、`alarm_list`、`read_device`、`query_events`），结论正确，还发现一条 11 月遗留的过期离线标签。`list_devices` 单次结果 19KB。
+
+契约瘦身已验证：`harness` 从 2039 → 766。**H1 优先级据此改写**：最大块不再是契约，而是 `session_events`（2641）、工具 schema（5260）、快照（1600）。
+
 三个结构性原因：
 
 1. **信封太重**：系统提示 9.5k + 工具 schema 5.3k，每轮 26 次调用重复支付；131k 窗口里真正留给"证据"的空间被挤压。
