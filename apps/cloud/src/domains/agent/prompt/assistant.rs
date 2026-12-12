@@ -70,15 +70,47 @@ pub async fn build_assistant_prompt_with_sources(
     workspace_snapshot: Option<&WorkspaceSnapshot>,
     semantic_events: &[SemanticSessionEvent],
 ) -> anyhow::Result<PromptPackage> {
+    build_assistant_prompt_with_sources_and_brief(
+        config,
+        workspace_id,
+        assistant_id,
+        turn_input,
+        memory_source,
+        workspace_snapshot,
+        semantic_events,
+        None,
+    )
+    .await
+}
+
+/// Same as [`build_assistant_prompt_with_sources`], with a Turn Brief override.
+///
+/// Event wakes pass a brief that matches the wake; the agenda is parsed from
+/// the same text (see `session::wake::event_wake_brief`), so prompt and agenda
+/// cannot drift apart.
+#[allow(clippy::too_many_arguments)]
+pub async fn build_assistant_prompt_with_sources_and_brief(
+    config: &tinyiothub_core::config::SystemPromptsConfig,
+    workspace_id: &str,
+    assistant_id: &str,
+    turn_input: String,
+    memory_source: Option<&Arc<dyn PromptMemorySource>>,
+    workspace_snapshot: Option<&WorkspaceSnapshot>,
+    semantic_events: &[SemanticSessionEvent],
+    brief_override: Option<&str>,
+) -> anyhow::Result<PromptPackage> {
     let (workspace_body, memory_layer, context_layer) =
         super::build_full_system_prompt_parts(config, Some(workspace_id), Some(assistant_id), memory_source).await;
     let workspace_prompt = format!("# Current Workspace\nworkspace_id: {workspace_id}\n\n{workspace_body}");
     let workspace_dir = registry::workspace_dir_for(config, workspace_id);
     let skills = registry::load_skills_for(&workspace_dir);
     let skill_index = tinyiothub_skills::build_skill_index_prompt(&skills);
-    let turn_brief = registry::read_workspace_file(&workspace_dir, "TURN_BRIEF.md")
-        .map_err(|error| anyhow::anyhow!("{}: {}", error.code, error.what))?
-        .unwrap_or_default();
+    let turn_brief = match brief_override {
+        Some(brief) => brief.to_string(),
+        None => registry::read_workspace_file(&workspace_dir, "TURN_BRIEF.md")
+            .map_err(|error| anyhow::anyhow!("{}: {}", error.code, error.what))?
+            .unwrap_or_default(),
+    };
     let short_term = registry::read_workspace_file(&workspace_dir, "SHORT_TERM.md")
         .map_err(|error| anyhow::anyhow!("{}: {}", error.code, error.what))?
         .unwrap_or_default();

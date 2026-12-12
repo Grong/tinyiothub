@@ -62,9 +62,15 @@ pub fn parse_turn_brief(brief: &str, skills: &[LoadedSkill]) -> Vec<AgendaItem> 
 }
 
 /// Read the workspace brief and resolve its skill agenda.
-pub async fn load_turn_agenda(workspace_id: &str) -> Option<Vec<AgendaItem>> {
+///
+/// `brief_override` wins over the workspace file: event wakes carry a brief
+/// that matches the wake instead of the routine inspection round.
+pub async fn load_turn_agenda(workspace_id: &str, brief_override: Option<&str>) -> Option<Vec<AgendaItem>> {
     let directory = paths::workspace_dir(workspace_id);
-    let brief = tokio::fs::read_to_string(directory.join("TURN_BRIEF.md")).await.ok()?;
+    let brief = match brief_override {
+        Some(brief) => brief.to_string(),
+        None => tokio::fs::read_to_string(directory.join("TURN_BRIEF.md")).await.ok()?,
+    };
     let skills = load_workspace_skills(&directory);
     let agenda = parse_turn_brief(&brief, &skills);
     (!agenda.is_empty()).then_some(agenda)
@@ -85,6 +91,27 @@ mod tests {
             trigger: None,
             body: String::new(),
         }
+    }
+
+    #[test]
+    fn event_brief_excludes_the_routine_round() {
+        let skills = [
+            skill("inspection", "设备巡检"),
+            skill("video-inspection", "视频巡检"),
+            skill("alarm-management", "告警管理"),
+            skill("troubleshooting", "故障诊断"),
+            skill("energy-saving", "节能分析"),
+        ];
+        let alarm = parse_turn_brief(crate::domains::agent::session::wake::event_wake_brief("alarm"), &skills);
+        assert_eq!(
+            alarm.iter().map(|item| item.key.as_str()).collect::<Vec<_>>(),
+            ["alarm-management", "troubleshooting"]
+        );
+        let watch = parse_turn_brief(crate::domains::agent::session::wake::event_wake_brief("watch"), &skills);
+        assert_eq!(
+            watch.iter().map(|item| item.key.as_str()).collect::<Vec<_>>(),
+            ["troubleshooting"]
+        );
     }
 
     #[test]

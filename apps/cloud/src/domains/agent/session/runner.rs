@@ -297,7 +297,9 @@ impl SessionRunner {
             health.failed += 1;
         }
         let envelope = agent.envelope_report();
-        let agenda = load_turn_agenda(&context.workspace_id).await.unwrap_or_default();
+        let agenda = load_turn_agenda(&context.workspace_id, context.turn_brief.as_deref())
+            .await
+            .unwrap_or_default();
         if let Some(sequencer) = &self.skills {
             sequencer.begin(
                 &context.session_key,

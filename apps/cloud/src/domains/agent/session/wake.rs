@@ -398,6 +398,7 @@ impl WakeRunner {
         semantic_events: &[SemanticSessionEvent],
         observation: Option<&SuppressionObservation>,
         continuation: bool,
+        brief_override: Option<&str>,
     ) -> anyhow::Result<crate::domains::agent::prompt::assistant::PromptPackage> {
         let turn_input = if continuation {
             Self::with_continuation_rules(turn_input)
@@ -420,7 +421,7 @@ impl WakeRunner {
             Some(provider) => provider.workspace_snapshot(workspace_id).await,
             None => None,
         };
-        crate::domains::agent::prompt::assistant::build_assistant_prompt_with_sources(
+        crate::domains::agent::prompt::assistant::build_assistant_prompt_with_sources_and_brief(
             &self.system_prompts,
             workspace_id,
             assistant_id,
@@ -428,6 +429,7 @@ impl WakeRunner {
             self.memory_source.as_ref(),
             snapshot.as_ref(),
             semantic_events,
+            brief_override,
         )
         .await
     }
@@ -1016,6 +1018,7 @@ impl WakeRunner {
                     &semantic_events,
                     Some(&observation),
                     true,
+                    None,
                 )
                 .await
             {
@@ -1530,6 +1533,7 @@ impl WakeRunner {
                 &semantic_events,
                 observation.as_ref(),
                 true,
+                None,
             )
             .await
         {
@@ -1707,6 +1711,7 @@ impl WakeRunner {
                 &semantic_events,
                 None,
                 false,
+                Some(event_wake_brief(wake.trigger.as_str())),
             )
             .await
         {
@@ -2461,6 +2466,31 @@ impl WakeExecutor for WakeRunner {
 /// 构造 wake Turn 的上下文。scheduled / event 两个入口共用，确保 schedule
 /// 的 `permission_mode` 一定进入 `TurnContext`（`PermissionGuardTool` 读它做
 /// 工具层写拒绝）。
+/// Event wakes carry their own brief.
+///
+/// The workspace brief schedules the routine inspection round. Mixing it into
+/// an alarm turn made the model abandon one or the other and then report both
+/// as done; the brief and the agenda are now the same text for this wake.
+const EVENT_ALARM_BRIEF: &str = "# 本轮任务说明\n\n\
+1. 使用 `alarm-management` 技能处理本轮唤醒的告警：判断严重程度、核对证据、给出处置建议。\n\
+2. 使用 `troubleshooting` 技能定位根因或确认误报；证据不足时说明还缺什么，不编造原因。\n\n\
+## 本轮边界\n\n\
+- 只处理本次唤醒的事件，不重新执行整轮巡检。\n\
+- 常规巡检与环境分析任务由下一次定时唤醒执行；未完成的项不要标记为完成。\n";
+
+const EVENT_STATE_BRIEF: &str = "# 本轮任务说明\n\n\
+1. 使用 `troubleshooting` 技能判断本次设备值守命中：核对当前读数与事件，给出是否需要处置的结论。\n\n\
+## 本轮边界\n\n\
+- 只处理本次命中的设备与事件，不重新执行整轮巡检。\n\
+- 常规巡检与环境分析任务由下一次定时唤醒执行；未完成的项不要标记为完成。\n";
+
+pub(crate) fn event_wake_brief(trigger: &str) -> &'static str {
+    match trigger {
+        "watch" | "thing_event" => EVENT_STATE_BRIEF,
+        _ => EVENT_ALARM_BRIEF,
+    }
+}
+
 fn wake_context(
     origin: &SessionOrigin<'_>,
     session_key: String,
@@ -2475,6 +2505,9 @@ fn wake_context(
         0,
     )
     .with_permission_mode(permission_mode);
+    if origin.kind == "event" {
+        context = context.with_turn_brief(event_wake_brief(origin.trigger));
+    }
     if let Some(turn_id) = turn_id {
         context.turn_id = turn_id;
     }
@@ -2809,7 +2842,7 @@ mod tests {
         });
 
         let package = wake
-            .wake_prompt("ws", "assistant", "turn".into(), &[], None, true)
+            .wake_prompt("ws", "assistant", "turn".into(), &[], None, true, None)
             .await
             .unwrap();
         assert!(package.system_prompt.contains("configured-workspace-marker"));
@@ -2872,6 +2905,7 @@ mod tests {
                 &capture.events,
                 None,
                 true,
+                None,
             )
             .await
             .unwrap();
@@ -3069,6 +3103,38 @@ mod tests {
             .unwrap()
             .expect("schedule ensured");
         assert!(!row.enabled, "legacy off must persist as paused");
+    }
+
+    #[test]
+    fn event_wake_context_carries_the_event_brief() {
+        let origin = SessionOrigin {
+            workspace_id: "ws",
+            assistant_id: "assistant",
+            kind: "event",
+            trigger: "alarm",
+            source_id: None,
+            planned_wake_at: None,
+            suppression: None,
+            force_full_reason: None,
+            prepared: None,
+        };
+        let context = wake_context(&origin, "agent:ws:assistant/main".into(), PermissionMode::Ask, None);
+        assert!(
+            context
+                .turn_brief
+                .as_deref()
+                .is_some_and(|brief| brief.contains("alarm-management")),
+            "event wakes must carry the event brief"
+        );
+        let scheduled = SessionOrigin {
+            kind: "scheduled",
+            ..origin
+        };
+        let scheduled = wake_context(&scheduled, "agent:ws:assistant/main".into(), PermissionMode::Ask, None);
+        assert!(
+            scheduled.turn_brief.is_none(),
+            "scheduled wakes keep the workspace brief"
+        );
     }
 
     #[test]

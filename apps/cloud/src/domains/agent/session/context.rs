@@ -25,6 +25,9 @@ pub struct TurnContext {
     pub depth: u8,
     /// 本 Turn 的权限模式；由 Session 行注入，子代理继承父 Turn。
     pub permission_mode: PermissionMode,
+    /// Per-Turn Turn Brief override. Event wakes replace the workspace brief so
+    /// the agenda matches the wake instead of the routine inspection round.
+    pub turn_brief: Option<String>,
 }
 
 impl TurnContext {
@@ -37,11 +40,18 @@ impl TurnContext {
             depth,
             turn_id: Uuid::new_v4().to_string(),
             permission_mode: PermissionMode::Ask,
+            turn_brief: None,
         }
     }
 
     pub fn with_permission_mode(mut self, mode: PermissionMode) -> Self {
         self.permission_mode = mode;
+        self
+    }
+
+    /// Replace the workspace Turn Brief for this turn only.
+    pub fn with_turn_brief(mut self, brief: impl Into<String>) -> Self {
+        self.turn_brief = Some(brief.into());
         self
     }
 }
