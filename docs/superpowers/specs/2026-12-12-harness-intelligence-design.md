@@ -88,7 +88,7 @@ H0 可观测 ──► H1 上下文经济 ──► H2 循环纪律 ──► H4
 
 1. **统一模型调用计数**：`turn/end.modelCalls`（按 `Usage` 事件）与 `step/start` 口径不一致（25.7 vs 23.0）。定一个规范计数（建议：向 provider 发起的请求数），另一路只做对账；所有验收指标都用这一个数。
 2. **确认 usage 语义**：`crates/agent/src/adapters/rig/provider.rs:1200` 已发送 `stream_options.include_usage`，12-07 起已有 11 轮非零。补的是"非零才算有数"的判定与回填说明，不是从零接线。
-3. **信封分段**：`turn/end.context.tokens` 现在只有 `system / tools / messages` 三个桶。把 `system` 拆成 `harness / assistant / workspace / skills / memory / snapshot / events / datetime` 八段，写入同一个 payload（不新增事件类型，不破坏前端单源）。先量化，再决定删哪段。
+3. **信封分段**：`turn/end.context.tokens` 现在只有 `system / tools / messages` 三个桶。按 builder 实际段名记录：`harness / assistant / workspace / skills / turn_brief / short_term / resolved_memory / workspace_snapshot / session_events / closed_source_items / datetime / channel_media`（空段不记）。写入同一个 payload，不新增事件类型，不破坏前端单源。先量化，再决定删哪段。
 4. **验收**：任一轮次都能回答"这次调用 9518 的 system 里，哪段占多少"。
 
 落点：`crates/agent/src/adapters/rig/loop_.rs`（EnvelopeReport）、`apps/cloud/src/domains/agent/session/runner.rs`（turn/end 写入）。

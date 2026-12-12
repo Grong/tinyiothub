@@ -242,3 +242,11 @@ git commit -m "docs(harness): record the measured envelope breakdown"
 - Ruling: Task 3 没有给 `AgentLoopConfig` 加 `envelope_sections`，改为 `SystemPromptBuilder::from_static_with_sections` 携带调用方报告。理由：`AgentLoopConfig` 有 12 处字面量构造（测试与示例），而 builder 本来就是 prompt 组装的接缝，端口配置不动。代价：绕过 `pool.create` 直接构造 `AgentLoopConfig` 的调用方只会得到一段 `static` 分段。
 - Ruling: `apply_subagent_assignment` 会往 system_prompt 追加固定段落，因此同步追加 `subagent_assignment` 分段，保持报告不计漏。代价：信封多一行。
 - Ruling: `SystemPromptBuilder::build()` 改为委托 `build_with_report()`，行为不变，只有一条组装路径。代价：无。
+
+### 终审处置（原 H0 评审）
+
+- Important：重试不可见。`modelCalls` 现在在 `TurnEvent::Retry` 分支也 +1（一次重试通知 = 一次额外 provider 请求），并补测试断言 `modelCalls=2 / steps=1`。已修。
+- Important：主路径没有 `memory` 分段。`build_full_system_prompt` 拆出 `build_full_system_prompt_parts`，`workspace` / `memory` / `context` 各自成段；新增 `package_reports_sections_with_a_memory_bucket` 测试。已修。
+- Minor：补齐真实组装的 sections 断言（memory 分段测试 + `subagent_assignment` 分段断言）。已修。
+- Minor：失败轮次没有 context —— 复核不成立：`runner.rs:873` 已在 Err 分支写入 `payload["context"]`。不改。
+- Minor：caller-supplied report 可能与 prompt 漂移 —— 本阶段不加 `debug_assert`（分段之和与整段估算允许十几个 token 的取整差，断言容易误报）。记为 deferred。
