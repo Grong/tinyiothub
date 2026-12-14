@@ -591,7 +591,40 @@ impl SessionRunner {
                                     )
                                 });
                                 if unresolved {
-                                    settle_started_agenda(&mut agenda);
+                                    let settled = settle_started_agenda(&mut agenda);
+                                    // The agenda already records the settled skill as
+                                    // completed. Emit the same completion the timeline
+                                    // and the story lanes key off, so a finished skill
+                                    // never renders as loaded-but-unsettled.
+                                    for (key, label) in &settled {
+                                        let summary = "本轮 todo 全部完成，技能自动结算";
+                                        if let Some(sequencer) = &skills_for_agenda
+                                            && sequencer
+                                                .active(&context.session_key)
+                                                .is_some_and(|entry| &entry.key == key)
+                                        {
+                                            let _ = sequencer.finish(
+                                                &context.session_key,
+                                                SkillOutcome::Completed,
+                                                summary,
+                                            );
+                                        }
+                                        let _ = events_for_agenda
+                                            .emit(session_event(
+                                                &agenda_context,
+                                                "skill/completed",
+                                                json!({
+                                                    "skillId": key,
+                                                    "name": key,
+                                                    "title": label,
+                                                    "status": "completed",
+                                                    "summary": summary,
+                                                    "nextSkill": null,
+                                                    "auto": true,
+                                                }),
+                                            ))
+                                            .await;
+                                    }
                                     let _ = events_for_agenda
                                         .emit(session_event(
                                             &agenda_context,
@@ -951,12 +984,15 @@ fn todo_result_all_completed(output: &str) -> bool {
 /// routine inspection does exactly that), and a blanket settle would then
 /// report the skipped inspections as completed. Items stay `Pending` unless a
 /// skill was loaded (`InProgress`) or `complete_skill` settled them.
-fn settle_started_agenda(agenda: &mut [AgendaItem]) {
+fn settle_started_agenda(agenda: &mut [AgendaItem]) -> Vec<(String, String)> {
+    let mut settled = Vec::new();
     for item in agenda {
         if item.status == AgendaStatus::InProgress {
             item.status = AgendaStatus::Completed;
+            settled.push((item.key.clone(), item.label.clone()));
         }
     }
+    settled
 }
 
 fn agenda_todos(agenda: &[AgendaItem]) -> Vec<Todo> {
@@ -1312,7 +1348,12 @@ mod tests {
                 status: AgendaStatus::Skipped,
             },
         ];
-        super::settle_started_agenda(&mut agenda);
+        let settled = super::settle_started_agenda(&mut agenda);
+        assert_eq!(
+            settled,
+            vec![("alarm".to_string(), "告警".to_string())],
+            "only the skill the model actually started is settled"
+        );
         assert_eq!(
             agenda[0].status,
             AgendaStatus::Pending,
