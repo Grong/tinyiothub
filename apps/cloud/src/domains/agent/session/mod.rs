@@ -60,7 +60,7 @@ pub use skills_seed::{
 };
 pub use subagent::{SubagentReport, SubagentRequest, SubagentRunner, SubagentSlot, SubagentStatus};
 pub use todos::TodoStore;
-pub use tool_guard::{APPROVAL_TIMEOUT, PermissionGuardTool};
+pub use tool_guard::{APPROVAL_TIMEOUT, PermissionGuardTool, SkillGateTool};
 pub use trigger::{TRIGGER_TICK_INTERVAL, TriggerRouter};
 pub use types::*;
 pub use wake::{WakeExecutor, WakeOutcome, WakeReport, WakeRunner, assistant_agent_id, build_wake_message};

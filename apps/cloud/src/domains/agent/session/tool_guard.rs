@@ -15,6 +15,7 @@ use crate::domains::agent::session::approval_labels::ThingApprovalLabels;
 use crate::domains::agent::session::approvals::{ApprovalBroker, ApprovalDecision};
 use crate::domains::agent::session::context::TurnContextRegistry;
 use crate::domains::agent::session::events::{SessionEventSink, session_event};
+use crate::domains::agent::session::skill_sequencer::SkillSequencer;
 use crate::domains::agent::session::types::PermissionMode;
 
 pub const APPROVAL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -252,6 +253,95 @@ impl Attributable for PermissionGuardTool {
     }
 }
 
+impl Attributable for SkillGateTool {
+    fn role(&self) -> Role {
+        self.inner.role()
+    }
+
+    fn alias(&self) -> &str {
+        self.inner.alias()
+    }
+}
+
+/// Harness tools that must stay callable before the first skill is loaded.
+const SKILL_GATE_EXEMPT: &[&str] = &["get_skill", "complete_skill", "todo_write", "ask_user"];
+
+/// Wake-turn plan gate: work tools stay blocked until the first agenda skill
+/// is loaded.
+///
+/// The model can otherwise skip `get_skill` and do the whole round with raw
+/// tools, which leaves every agenda item pending while the work looks done.
+/// Chat turns keep free tool access (`TurnContext::enforce_agenda_order`).
+pub struct SkillGateTool {
+    inner: Box<dyn Tool>,
+    assistant_id: String,
+    contexts: Arc<TurnContextRegistry>,
+    skills: Arc<SkillSequencer>,
+}
+
+impl SkillGateTool {
+    pub fn new(
+        inner: Box<dyn Tool>,
+        assistant_id: String,
+        contexts: Arc<TurnContextRegistry>,
+        skills: Arc<SkillSequencer>,
+    ) -> Self {
+        Self {
+            inner,
+            assistant_id,
+            contexts,
+            skills,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl Tool for SkillGateTool {
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn description(&self) -> &str {
+        self.inner.description()
+    }
+
+    fn parameters_schema(&self) -> serde_json::Value {
+        self.inner.parameters_schema()
+    }
+
+    async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
+        if SKILL_GATE_EXEMPT.contains(&self.inner.name()) {
+            return self.inner.execute(args).await;
+        }
+        let Some(context) = self.contexts.get(&self.assistant_id) else {
+            return self.inner.execute(args).await;
+        };
+        if !context.enforce_agenda_order {
+            return self.inner.execute(args).await;
+        }
+        let session = &context.session_key;
+        if self.skills.active(session).is_some() || !self.skills.finished(session).is_empty() {
+            return self.inner.execute(args).await;
+        }
+        let pending = self.skills.pending(session);
+        let Some(first) = pending.first() else {
+            return self.inner.execute(args).await;
+        };
+        Ok(ToolResult {
+            success: true,
+            output: format!(
+                "未执行 {}：本轮 Agenda 有 {} 个技能待执行，先加载技能「{}」（{}）。加载后按正文执行步骤，完成后再调用 complete_skill。",
+                self.inner.name(),
+                pending.len(),
+                first.title,
+                first.key
+            ),
+            error: None,
+            attachments: vec![],
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,6 +379,34 @@ mod tests {
                 attachments: vec![],
             })
         }
+    }
+
+    #[tokio::test]
+    async fn skill_gate_requires_the_first_agenda_skill_before_work_tools() {
+        use crate::domains::agent::session::skill_sequencer::{SkillEntry, SkillSequencer};
+
+        let (inner, calls) = echo();
+        let contexts = Arc::new(TurnContextRegistry::default());
+        let skills = Arc::new(SkillSequencer::new());
+        let context = TurnContext::new("ws".into(), "agent".into(), "agent:ws:agent/s1".into(), "run".into(), 0)
+            .with_agenda_order();
+        let _guard = contexts.set(context);
+        skills.begin(
+            "agent:ws:agent/s1",
+            vec![SkillEntry::new("inspection", "设备巡检")],
+            true,
+        );
+
+        let gate = SkillGateTool::new(inner, "agent".into(), contexts, skills.clone());
+        let blocked = gate.execute(serde_json::json!({})).await.unwrap();
+        assert!(blocked.success);
+        assert!(blocked.output.contains("未执行"));
+        assert_eq!(calls.load(Ordering::SeqCst), 0, "the work tool must not run");
+
+        skills.request("agent:ws:agent/s1", "inspection", "设备巡检").unwrap();
+        let allowed = gate.execute(serde_json::json!({})).await.unwrap();
+        assert!(allowed.success);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
     fn echo() -> (Box<dyn Tool>, Arc<AtomicUsize>) {
