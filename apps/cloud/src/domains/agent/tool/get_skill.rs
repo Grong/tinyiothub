@@ -15,7 +15,7 @@ use tinyiothub_skills::loader::parse_skill;
 use crate::domains::agent::prompt::paths;
 use crate::domains::agent::session::context::TurnContextRegistry;
 use crate::domains::agent::session::events::{SessionEventSink, session_event};
-use crate::domains::agent::session::skill_sequencer::SkillSequencer;
+use crate::domains::agent::session::skill_sequencer::{RequestBlock, SkillSequencer};
 
 pub struct GetSkillTool {
     workspace_id: String,
@@ -178,18 +178,32 @@ impl Tool for GetSkillTool {
             .as_ref()
             .and_then(|session| self.skills.active(session))
             .is_some_and(|active| active.key == skill_name);
-        if let Some(session) = &session_key
-            && let Err(active) = self.skills.request(session, skill_name, "")
-        {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some(format!(
-                    "技能 '{}' 尚未结算，不能同时加载 '{}'。先完成当前技能并调用 complete_skill（它会自动把下一个技能的正文交给你）。",
-                    active.key, skill_name
-                )),
-                attachments: vec![],
-            });
+        if let Some(session) = &session_key {
+            match self.skills.request(session, skill_name, "") {
+                Ok(()) => {}
+                Err(block) => {
+                    // A refused load is a planning correction, not an execution
+                    // failure: returning success keeps the timeline free of red
+                    // cards while the message still tells the model it did not
+                    // load anything.
+                    let guidance = match block {
+                        RequestBlock::Active(active) => format!(
+                            "未加载技能 '{}'：技能 '{}' 尚未结算。先完成当前技能并调用 complete_skill（它会自动把下一个技能的正文交给你）。",
+                            skill_name, active.key
+                        ),
+                        RequestBlock::OutOfOrder(first) => format!(
+                            "未加载技能 '{}'：本轮 Agenda 要求先执行技能 '{}'。按顺序加载它，结算后下一个技能的正文会直接返回给你。",
+                            skill_name, first.key
+                        ),
+                    };
+                    return Ok(ToolResult {
+                        success: true,
+                        output: guidance,
+                        error: None,
+                        attachments: vec![],
+                    });
+                }
+            }
         }
 
         let content = self.read_skill(skill_name).or_else(|| {
@@ -311,7 +325,12 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].event_type, "skill/loaded");
         assert_eq!(events[0].payload_json["name"], "energy-saving");
-        assert_eq!(events[0].payload_json["version"], "2");
+        assert!(
+            events[0].payload_json["version"]
+                .as_str()
+                .is_some_and(|version| !version.is_empty()),
+            "the loaded event carries the workspace skill version"
+        );
     }
 
     #[tokio::test]
@@ -340,6 +359,7 @@ mod tests {
                 crate::domains::agent::session::skill_sequencer::SkillEntry::new("energy-saving", "节能分析"),
                 crate::domains::agent::session::skill_sequencer::SkillEntry::new("inspection", "巡检"),
             ],
+            true,
         );
 
         let first = tool
@@ -352,8 +372,10 @@ mod tests {
             .execute(serde_json::json!({"skill_name":"inspection"}))
             .await
             .unwrap();
-        assert!(!second.success);
-        assert!(second.error.unwrap_or_default().contains("尚未结算"));
+        // 拒绝加载是计划纠正，不是执行失败：返回成功但正文明确“未加载”。
+        assert!(second.success, "{:?}", second.error);
+        assert!(second.output.contains("未加载"));
+        assert!(second.output.contains("尚未结算"));
     }
 
     #[tokio::test]

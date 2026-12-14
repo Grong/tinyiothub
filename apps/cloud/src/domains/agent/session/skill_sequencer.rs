@@ -64,11 +64,24 @@ pub struct FinishResult {
     pub next: Option<SkillEntry>,
 }
 
+/// Why a load request was refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RequestBlock {
+    /// Another skill is still active; it must be settled first.
+    Active(SkillEntry),
+    /// Agenda order: the returned skill must run first.
+    OutOfOrder(SkillEntry),
+}
+
 #[derive(Debug, Default)]
 struct TurnSkills {
     order: Vec<SkillEntry>,
     active: Option<SkillEntry>,
     finished: Vec<FinishedSkill>,
+    /// The active skill produced at least one real tool result.
+    work: bool,
+    /// Wake turns load agenda skills in order; chat turns do not.
+    enforce_order: bool,
 }
 
 impl TurnSkills {
@@ -106,13 +119,14 @@ impl SkillSequencer {
     }
 
     /// 轮次开始：写入 TURN_BRIEF 的技能顺序，清空上一轮状态。
-    pub fn begin(&self, session_key: &str, order: Vec<SkillEntry>) {
+    pub fn begin(&self, session_key: &str, order: Vec<SkillEntry>, enforce_order: bool) {
         if session_key.is_empty() {
             return;
         }
         self.with_turn(session_key, |turn| {
             *turn = TurnSkills {
                 order,
+                enforce_order,
                 ..TurnSkills::default()
             };
         });
@@ -153,9 +167,12 @@ impl SkillSequencer {
             .unwrap_or_default()
     }
 
-    /// 申请加载一个技能。已有别的技能在跑 → 返回 Err(当前技能)。
-    /// 空闲时允许加载任意技能：TURN_BRIEF 的顺序只是建议，硬性保证只有“一次一个”。
-    pub fn request(&self, session_key: &str, key: &str, title: &str) -> Result<(), SkillEntry> {
+    /// 申请加载一个技能。
+    ///
+    /// 已有别的技能在跑 → `RequestBlock::Active`；空闲时，Agenda 里的技能必须
+    /// 按 Agenda 顺序加载，抢先加载后面的技能 → `RequestBlock::OutOfOrder`。
+    /// Agenda 之外的技能（用户 `/skill-name`、可视化等）不受顺序限制。
+    pub fn request(&self, session_key: &str, key: &str, title: &str) -> Result<(), RequestBlock> {
         if session_key.is_empty() {
             return Ok(());
         }
@@ -164,7 +181,15 @@ impl SkillSequencer {
                 if active.key == key {
                     return Ok(());
                 }
-                return Err(active.clone());
+                return Err(RequestBlock::Active(active.clone()));
+            }
+            let in_order = turn.order.iter().any(|item| item.key == key);
+            if turn.enforce_order
+                && in_order
+                && let Some(first) = turn.next_pending()
+                && first.key != key
+            {
+                return Err(RequestBlock::OutOfOrder(first));
             }
             let entry = turn
                 .order
@@ -180,8 +205,33 @@ impl SkillSequencer {
                     entry.title
                 },
             });
+            turn.work = false;
             Ok(())
         })
+    }
+
+    /// Record that the active skill produced a real tool result.
+    pub fn mark_work(&self, session_key: &str) {
+        if session_key.is_empty() {
+            return;
+        }
+        self.with_turn(session_key, |turn| {
+            if turn.active.is_some() {
+                turn.work = true;
+            }
+        });
+    }
+
+    /// Whether the active skill has produced at least one tool result.
+    pub fn has_work(&self, session_key: &str) -> bool {
+        if session_key.is_empty() {
+            return false;
+        }
+        self.turns
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(session_key)
+            .is_some_and(|turn| turn.work)
     }
 
     /// 加载失败时回滚，避免把不存在的技能锁成 active。
@@ -217,6 +267,7 @@ impl SkillSequencer {
             }
             let next = turn.next_pending();
             turn.active = next.clone();
+            turn.work = false;
             FinishResult { finished, next }
         })
     }
@@ -252,11 +303,11 @@ mod tests {
     #[test]
     fn one_skill_at_a_time() {
         let seq = SkillSequencer::new();
-        seq.begin("s", order());
+        seq.begin("s", order(), true);
         assert!(seq.request("s", "inspection", "巡检").is_ok());
         // 第二个技能必须等结算
         let err = seq.request("s", "video-inspection", "视频巡检").unwrap_err();
-        assert_eq!(err.key, "inspection");
+        assert_eq!(err, RequestBlock::Active(SkillEntry::new("inspection", "巡检")));
         // 重复加载同一个技能允许
         assert!(seq.request("s", "inspection", "巡检").is_ok());
     }
@@ -264,7 +315,7 @@ mod tests {
     #[test]
     fn finish_advances_automatically() {
         let seq = SkillSequencer::new();
-        seq.begin("s", order());
+        seq.begin("s", order(), true);
         seq.request("s", "inspection", "巡检").unwrap();
         let result = seq.finish("s", SkillOutcome::Completed, "12 台设备正常");
         assert_eq!(result.finished.unwrap().entry.key, "inspection");
@@ -277,7 +328,7 @@ mod tests {
     #[test]
     fn blocked_and_skipped_continue_to_next() {
         let seq = SkillSequencer::new();
-        seq.begin("s", order());
+        seq.begin("s", order(), true);
         seq.request("s", "inspection", "巡检").unwrap();
         let skipped = seq.finish("s", SkillOutcome::Blocked, "逆变器无响应");
         assert_eq!(skipped.next.unwrap().key, "video-inspection");
@@ -290,26 +341,43 @@ mod tests {
     }
 
     #[test]
-    fn out_of_order_load_is_allowed_when_idle() {
+    fn out_of_order_agenda_load_is_rejected_when_idle() {
         let seq = SkillSequencer::new();
-        seq.begin("s", order());
-        assert!(seq.request("s", "alarm-management", "告警管理").is_ok());
-        // 但只要有一个在跑，另一个仍然要被拒绝
-        let err = seq.request("s", "inspection", "巡检").unwrap_err();
-        assert_eq!(err.key, "alarm-management");
+        seq.begin("s", order(), true);
+        let err = seq.request("s", "alarm-management", "告警管理").unwrap_err();
+        assert_eq!(err, RequestBlock::OutOfOrder(SkillEntry::new("inspection", "巡检")));
+        // 拒绝不会把任何技能锁成 active
+        assert!(seq.active("s").is_none());
+        // Agenda 之外的技能不受顺序限制
+        assert!(seq.request("s", "visualization", "可视化").is_ok());
+    }
+
+    #[test]
+    fn work_is_scoped_to_the_active_skill() {
+        let seq = SkillSequencer::new();
+        seq.begin("s", order(), true);
+        seq.request("s", "inspection", "巡检").unwrap();
+        assert!(!seq.has_work("s"));
+        seq.mark_work("s");
+        assert!(seq.has_work("s"));
+        seq.finish("s", SkillOutcome::Completed, "完成");
+        assert!(
+            !seq.has_work("s"),
+            "the next skill starts without the previous skill's evidence"
+        );
     }
 
     #[test]
     fn ad_hoc_skill_outside_brief_is_allowed() {
         let seq = SkillSequencer::new();
-        seq.begin("s", order());
+        seq.begin("s", order(), true);
         assert!(seq.request("s", "troubleshooting", "故障排查").is_ok());
     }
 
     #[test]
     fn finish_without_active_is_a_no_op() {
         let seq = SkillSequencer::new();
-        seq.begin("s", order());
+        seq.begin("s", order(), true);
         let result = seq.finish("s", SkillOutcome::Completed, "");
         assert!(result.finished.is_none());
         assert!(result.next.is_none());
@@ -319,7 +387,7 @@ mod tests {
     #[test]
     fn failed_load_can_be_cancelled() {
         let seq = SkillSequencer::new();
-        seq.begin("s", order());
+        seq.begin("s", order(), true);
         seq.request("s", "inspection", "巡检").unwrap();
         seq.cancel("s", "inspection");
         assert!(seq.active("s").is_none());
@@ -329,7 +397,7 @@ mod tests {
     #[test]
     fn end_clears_state() {
         let seq = SkillSequencer::new();
-        seq.begin("s", order());
+        seq.begin("s", order(), true);
         seq.request("s", "inspection", "巡检").unwrap();
         seq.end("s");
         assert!(seq.active("s").is_none());

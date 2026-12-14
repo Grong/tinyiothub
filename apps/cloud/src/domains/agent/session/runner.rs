@@ -307,6 +307,7 @@ impl SessionRunner {
                     .iter()
                     .map(|item| SkillEntry::new(item.key.clone(), item.label.clone()))
                     .collect(),
+                context.enforce_agenda_order,
             );
         }
         if !agenda.is_empty() {
@@ -555,6 +556,12 @@ impl SessionRunner {
                                 .is_err()
                             {
                                 failed += 1;
+                            }
+                            if !matches!(name.as_str(), "get_skill" | "complete_skill" | "todo_write")
+                                && !output.trim_start().starts_with("{\"success\":false")
+                                && let Some(sequencer) = &skills_for_agenda
+                            {
+                                sequencer.mark_work(&context.session_key);
                             }
                             if name == "complete_skill"
                                 && let Some(sequencer) = &skills_for_agenda

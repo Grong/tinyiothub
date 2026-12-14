@@ -2504,7 +2504,8 @@ fn wake_context(
         Uuid::new_v4().to_string(),
         0,
     )
-    .with_permission_mode(permission_mode);
+    .with_permission_mode(permission_mode)
+    .with_agenda_order();
     if origin.kind == "event" {
         context = context.with_turn_brief(event_wake_brief(origin.trigger));
     }

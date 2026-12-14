@@ -28,6 +28,9 @@ pub struct TurnContext {
     /// Per-Turn Turn Brief override. Event wakes replace the workspace brief so
     /// the agenda matches the wake instead of the routine inspection round.
     pub turn_brief: Option<String>,
+    /// Wake turns must load agenda skills in agenda order; chat turns keep
+    /// free skill choice so `/skill-name` still works.
+    pub enforce_agenda_order: bool,
 }
 
 impl TurnContext {
@@ -41,6 +44,7 @@ impl TurnContext {
             turn_id: Uuid::new_v4().to_string(),
             permission_mode: PermissionMode::Ask,
             turn_brief: None,
+            enforce_agenda_order: false,
         }
     }
 
@@ -52,6 +56,12 @@ impl TurnContext {
     /// Replace the workspace Turn Brief for this turn only.
     pub fn with_turn_brief(mut self, brief: impl Into<String>) -> Self {
         self.turn_brief = Some(brief.into());
+        self
+    }
+
+    /// Wake turns load agenda skills in agenda order.
+    pub fn with_agenda_order(mut self) -> Self {
+        self.enforce_agenda_order = true;
         self
     }
 }

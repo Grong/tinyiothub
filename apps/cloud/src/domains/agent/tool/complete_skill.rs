@@ -182,6 +182,24 @@ impl Tool for CompleteSkillTool {
             });
         };
 
+        // Evidence gate: a skill is not "completed" just because it was loaded.
+        // The model may auto-receive the next skill body and settle it before
+        // doing anything; without this check that reads as a finished skill.
+        if outcome == SkillOutcome::Completed
+            && let Some(active) = self.skills.active(&session_key)
+            && !self.skills.has_work(&session_key)
+        {
+            return Ok(ToolResult {
+                success: false,
+                output: String::new(),
+                error: Some(format!(
+                    "技能 '{}' 加载后还没有任何工具调用，不能标记 completed。先按正文执行步骤（工具结果就是证据）；确实不需要执行时用 skipped 并写明原因。",
+                    active.key
+                )),
+                attachments: vec![],
+            });
+        }
+
         let result = self.skills.finish(&session_key, outcome, &summary);
         let next = result.next.clone();
         if let Some(finished) = &result.finished {
@@ -283,8 +301,11 @@ mod tests {
                 SkillEntry::new("energy-saving", "节能分析"),
                 SkillEntry::new("inspection", "巡检"),
             ],
+            true,
         );
         skills.request(SESSION, "energy-saving", "节能分析").unwrap();
+        // Settlement of a completed skill requires evidence of work.
+        skills.mark_work(SESSION);
 
         let result = tool
             .execute(serde_json::json!({"status": "completed", "summary": "节电 8%"}))
