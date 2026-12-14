@@ -603,7 +603,18 @@ impl SessionRunner {
                                     // completed. Emit the same completion the timeline
                                     // and the story lanes key off, so a finished skill
                                     // never renders as loaded-but-unsettled.
+                                    // The tool emits `skill/completed` before the
+                                    // runner sees its ToolResult, so an all-completed
+                                    // todo write in between must not settle the same
+                                    // skill twice.
+                                    let already_finished = skills_for_agenda
+                                        .as_ref()
+                                        .map(|sequencer| sequencer.finished(&context.session_key))
+                                        .unwrap_or_default();
                                     for (key, label) in &settled {
+                                        if already_finished.iter().any(|done| done.entry.key == *key) {
+                                            continue;
+                                        }
                                         let summary = "本轮 todo 全部完成，技能自动结算";
                                         if let Some(sequencer) = &skills_for_agenda
                                             && sequencer
