@@ -19,6 +19,33 @@ v2 回答的是"计划怎么落地和校验"；v3 回答的是"**计划是什么
 
 v2 的七条修订（投影优先、状态机、证据、并发、续跑、迁移、归属与测试）全部保留，§1–§3.12 是它们的加强版。
 
+## 0.1 P0 执行结果（2026-12-15）
+
+P0 落地方式的重用决定：项目已有 `TurnProjection`（`crates/agent/src/harness/turn_projection.rs`）+ `session_projection_snapshots`（`apps/cloud/.../session/projection.rs`，version 2、cursor）——它已经是"纯同步 fold + 缓存 + version"的投影机制。P0 **扩展它**，不新建第二个 `plan` 单元：新增 `skill/loaded`、`skill/completed`、`tool/result` 的 fold 与 `ProjectedEvidence`/`item_started`（serde default，旧快照可读）。设计 §3.13 的 `harness/plan.rs` 是 P1 的转移函数目标。
+
+回放命令（手动、不进 CI）：
+
+```sh
+TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIOTHUB_PLAN_REPLAY_TURNS=200   cargo test -p tinyiothub-cloud --test plan_replay -- --ignored --nocapture
+```
+
+结果（最近 200 轮，200/200 带 agenda）：
+
+| 指标 | 结果 |
+|---|---|
+| turn/end outcome 与 agenda-only fold 不一致 | 5 轮（recorded=partial，computed=completed，pending=[]） |
+| pendingAgenda 不一致 | **0** |
+| 已完成 item 总数 | 601（技能门后 586） |
+| Completed 但无证据（item 开始后无成功工具结果） | 95（技能门后 94） |
+| 自动结算的 `skill/completed` | 156 |
+
+解读：
+
+- **词表兼容**：pendingAgenda 0 差异，fold 能重放现有计划投影。
+- **5 轮 outcome 差异全部可解释**：`recorded=partial` 但 agenda 全终态；这些轮的 `pendingTodos` 非空（例 `["告警管理","故障诊断"]`）。旧 outcome 同时看 todos，计划模型只看 agenda——这正是要确认的行为变更。
+- **证据门被绕过**：技能门后 94/586 条 Completed 没有任何工具证据，同期有 156 条 runner 的 todo 自动结算事件。证据门只装在 `complete_skill`，自动结算路径没有证据检查。P1 必须让**所有**完成路径（包括自动结算）受证据约束，否则"完成"仍可无证据。
+- 结论：P0 通过（词表兼容、差异可解释）；P1 的两项硬要求：终态只由转移函数产生（自动结算并入证据规则）、outcome 只由 agenda fold 决定（todos 只作模型视图）。
+
 ## 1. 问题与基线
 
 **一句话问题**：本轮计划没有"对象"。它散在 `TURN_BRIEF.md`、runner 的局部 `agenda`、内存 `TodoStore`、内存 `SkillSequencer` 四处；`turn/end` 从其中两处现场推算结果。计划没有身份、不能跨轮存活、不能拒绝过期写入、模型能看到的内容与日志不一致。
