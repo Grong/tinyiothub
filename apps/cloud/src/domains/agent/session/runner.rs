@@ -384,6 +384,8 @@ impl SessionRunner {
             #[allow(unused_assignments)]
             async move {
                 let mut agenda = agenda;
+                let mut tool_actions: std::collections::HashMap<String, (Option<String>, Option<String>)> =
+                    std::collections::HashMap::new();
                 let mut tool_calls = 0u32;
                 // One Usage event is emitted per model call; this is the
                 // server-side model-call count used by gate evidence.
@@ -518,6 +520,19 @@ impl SessionRunner {
                             if !step_open {
                                 open_step!();
                             }
+                            let device = args
+                                .get("thingId")
+                                .or_else(|| args.get("thing_id"))
+                                .and_then(|value| value.as_str())
+                                .map(str::to_string);
+                            let action = args
+                                .get("action")
+                                .or_else(|| args.get("actionName"))
+                                .and_then(|value| value.as_str())
+                                .map(str::to_string);
+                            if device.is_some() || action.is_some() {
+                                tool_actions.insert(id.clone(), (device, action));
+                            }
                             tool_calls += 1;
                             if events
                                 .emit(session_event(
@@ -570,10 +585,13 @@ impl SessionRunner {
                                 && let Some(sequencer) = &skills_for_agenda
                             {
                                 let canonical = crate::domains::agent::tools::catalog::canonical_tool_name(&name);
-                                if is_device_write(canonical) {
-                                    sequencer.mark_write(&context.session_key);
+                                let (device, action) = tool_actions.remove(id).unwrap_or((None, None));
+                                let write = is_device_write(canonical)
+                                    && !(canonical == "call_device" && action.as_deref() == Some("snapshot"));
+                                if write {
+                                    sequencer.mark_write(&context.session_key, device.as_deref());
                                 } else {
-                                    sequencer.mark_read(&context.session_key);
+                                    sequencer.mark_read(&context.session_key, device.as_deref());
                                 }
                             }
                             if matches!(name.as_str(), "get_skill" | "complete_skill")

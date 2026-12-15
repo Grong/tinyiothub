@@ -87,7 +87,14 @@ struct TurnSkills {
     /// Tools the active skill declared in `tools:`; `None` = no declaration.
     active_tools: Option<Vec<String>>,
     /// A device write happened and has not been read back yet.
-    pending_write: bool,
+    pending_write: Option<PendingWrite>,
+}
+
+/// The write still owes a read of the same device; `None` when the write
+/// named no single device.
+#[derive(Debug, Clone)]
+struct PendingWrite {
+    device: Option<String>,
 }
 
 impl TurnSkills {
@@ -174,7 +181,7 @@ impl SkillSequencer {
                 work: false,
                 enforce_order,
                 active_tools: None,
-                pending_write: false,
+                pending_write: None,
             };
         });
     }
@@ -254,7 +261,7 @@ impl SkillSequencer {
             });
             turn.work = false;
             turn.active_tools = None;
-            turn.pending_write = false;
+            turn.pending_write = None;
             Ok(())
         })
     }
@@ -282,28 +289,40 @@ impl SkillSequencer {
             .and_then(|turn| turn.active_tools.clone())
     }
 
-    /// A device write succeeded; the skill now owes a read-back.
-    pub fn mark_write(&self, session_key: &str) {
+    /// A device write succeeded; the skill now owes a read-back of that device.
+    pub fn mark_write(&self, session_key: &str, device: Option<&str>) {
         if session_key.is_empty() {
             return;
         }
         self.with_turn(session_key, |turn| {
             if turn.active.is_some() {
                 turn.work = true;
-                turn.pending_write = true;
+                turn.pending_write = Some(PendingWrite {
+                    device: device.map(str::to_string),
+                });
             }
         });
     }
 
-    /// A successful read; it also clears any pending device-write read-back.
-    pub fn mark_read(&self, session_key: &str) {
+    /// A successful read; it clears a pending write only when it targets the
+    /// same device (or the write named neither).
+    pub fn mark_read(&self, session_key: &str, device: Option<&str>) {
         if session_key.is_empty() {
             return;
         }
         self.with_turn(session_key, |turn| {
             if turn.active.is_some() {
                 turn.work = true;
-                turn.pending_write = false;
+                if let Some(pending) = &turn.pending_write {
+                    let verified = match (&pending.device, device) {
+                        (Some(expected), Some(actual)) => expected == actual,
+                        (Some(_), None) => false,
+                        (None, _) => true,
+                    };
+                    if verified {
+                        turn.pending_write = None;
+                    }
+                }
             }
         });
     }
@@ -317,7 +336,20 @@ impl SkillSequencer {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(session_key)
-            .is_some_and(|turn| turn.pending_write)
+            .is_some_and(|turn| turn.pending_write.is_some())
+    }
+
+    /// The device the pending write targeted, for the rejection message.
+    pub fn pending_write_device(&self, session_key: &str) -> Option<String> {
+        if session_key.is_empty() {
+            return None;
+        }
+        self.turns
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(session_key)
+            .and_then(|turn| turn.pending_write.as_ref())
+            .and_then(|pending| pending.device.clone())
     }
 
     /// Record that the active skill produced a real tool result.
@@ -414,7 +446,7 @@ impl SkillSequencer {
             turn.active = next.clone();
             turn.work = false;
             turn.active_tools = None;
-            turn.pending_write = false;
+            turn.pending_write = None;
             FinishResult { finished, next }
         })
     }
@@ -570,12 +602,29 @@ mod tests {
         seq.begin("s", order(), true);
         seq.request("s", "inspection", "巡检").unwrap();
         assert!(!seq.has_pending_write("s"));
-        seq.mark_write("s");
+        seq.mark_write("s", Some("dev-1"));
         assert!(seq.has_work("s"));
         assert!(seq.has_pending_write("s"));
-        seq.mark_read("s");
+
+        // A read of another device, or a read without a device, does not verify.
+        seq.mark_read("s", Some("dev-2"));
+        assert!(seq.has_pending_write("s"));
+        seq.mark_read("s", None);
+        assert!(seq.has_pending_write("s"));
+
+        seq.mark_read("s", Some("dev-1"));
         assert!(!seq.has_pending_write("s"));
         seq.finish("s", SkillOutcome::Completed, "回读一致");
+    }
+
+    #[test]
+    fn a_write_without_a_device_is_cleared_by_any_read() {
+        let seq = SkillSequencer::new();
+        seq.begin("s", order(), true);
+        seq.request("s", "inspection", "巡检").unwrap();
+        seq.mark_write("s", None);
+        seq.mark_read("s", Some("dev-1"));
+        assert!(!seq.has_pending_write("s"));
     }
 
     #[test]

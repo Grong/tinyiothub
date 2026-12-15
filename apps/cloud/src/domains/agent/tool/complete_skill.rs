@@ -205,12 +205,17 @@ impl Tool for CompleteSkillTool {
                 });
             }
             if self.skills.has_pending_write(&session_key) {
+                let device = self
+                    .skills
+                    .pending_write_device(&session_key)
+                    .map(|device| format!("（设备 {}）", device))
+                    .unwrap_or_default();
                 return Ok(ToolResult {
                     success: false,
                     output: String::new(),
                     error: Some(format!(
-                        "技能 '{}' 的写操作还没有读回确认，不能标记 completed。先用 read_device 等读工具核对设备状态；无法读回时用 blocked 并说明。",
-                        active.key
+                        "技能 '{}' 的写操作{}还没有读回确认，不能标记 completed。先用 read_device 等读工具核对同一设备状态；无法读回时用 blocked 并说明。",
+                        active.key, device
                     )),
                     attachments: vec![],
                 });
@@ -364,7 +369,7 @@ mod tests {
         ));
         skills.begin(SESSION, vec![SkillEntry::new("inspection", "设备巡检")], true);
         skills.request(SESSION, "inspection", "设备巡检").unwrap();
-        skills.mark_write(SESSION);
+        skills.mark_write(SESSION, None);
 
         let rejected = tool
             .execute(serde_json::json!({"status": "completed", "summary": "已下发"}))
@@ -373,7 +378,7 @@ mod tests {
         assert!(!rejected.success);
         assert!(rejected.error.unwrap_or_default().contains("读回"));
 
-        skills.mark_read(SESSION);
+        skills.mark_read(SESSION, None);
         let accepted = tool
             .execute(serde_json::json!({"status": "completed", "summary": "已回读"}))
             .await
