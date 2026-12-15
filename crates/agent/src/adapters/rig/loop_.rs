@@ -116,6 +116,10 @@ pub struct RigAgentLoop {
     seeded_tokens: std::sync::atomic::AtomicU64,
     /// Per-request tool allow-list, written by the runner as skills change.
     tool_scope: ToolScopeSlot,
+    /// Per-tool schema token cost, for measuring the narrowed tool set.
+    tool_tokens: Arc<std::collections::HashMap<String, u64>>,
+    /// Last (tool count, tokens) scope logged for the measurement line.
+    tool_scope_logged: Arc<std::sync::Mutex<Option<(usize, u64)>>>,
 }
 
 impl RigAgentLoop {
@@ -132,6 +136,8 @@ impl RigAgentLoop {
             envelope: crate::context::EnvelopeReport::default(),
             seeded_tokens: std::sync::atomic::AtomicU64::new(0),
             tool_scope: Arc::new(std::sync::Mutex::new(None)),
+            tool_tokens: Arc::new(std::collections::HashMap::new()),
+            tool_scope_logged: Arc::new(std::sync::Mutex::new(None)),
         }
     }
 
@@ -157,6 +163,11 @@ impl RigAgentLoop {
 
     pub fn with_tool_budget(mut self, max_tool_calls: usize) -> Self {
         self.max_tool_calls = max_tool_calls.max(1);
+        self
+    }
+
+    pub fn with_tool_tokens(mut self, tokens: Arc<std::collections::HashMap<String, u64>>) -> Self {
+        self.tool_tokens = tokens;
         self
     }
 
@@ -340,13 +351,28 @@ impl AgentHook for ToolCheckpointHook {
 /// Narrows the advertised tools for each model request from the shared slot.
 struct ToolScopeHook {
     scope: ToolScopeSlot,
+    tool_tokens: Arc<std::collections::HashMap<String, u64>>,
+    logged: Arc<std::sync::Mutex<Option<(usize, u64)>>>,
 }
 
 impl AgentHook for ToolScopeHook {
     async fn on_completion_call(&self, _ctx: &HookContext, _event: CompletionCallEvent<'_>) -> CompletionCallAction {
         let scope = self.scope.lock().unwrap_or_else(|error| error.into_inner()).clone();
         match scope {
-            Some(tools) => CompletionCallAction::Patch(RequestPatch::new().active_tools(tools)),
+            Some(tools) => {
+                let tokens: u64 = tools.iter().filter_map(|name| self.tool_tokens.get(name)).sum();
+                let measured = (tools.len(), tokens);
+                let mut logged = self.logged.lock().unwrap_or_else(|error| error.into_inner());
+                if *logged != Some(measured) {
+                    *logged = Some(measured);
+                    tracing::info!(
+                        tool_count = measured.0,
+                        tool_tokens = measured.1,
+                        "scoped tool set advertised"
+                    );
+                }
+                CompletionCallAction::Patch(RequestPatch::new().active_tools(tools))
+            }
             None => CompletionCallAction::Continue,
         }
     }
@@ -509,6 +535,8 @@ impl AgentLoop for RigAgentLoop {
             })
             .add_hook(ToolScopeHook {
                 scope: Arc::clone(&self.tool_scope),
+                tool_tokens: Arc::clone(&self.tool_tokens),
+                logged: Arc::clone(&self.tool_scope_logged),
             });
         // conversation_memory=false：历史由 cloud DB 每轮 seed，经 .history() 传入。
         let seeded = self.seeded_history().await;
@@ -719,6 +747,15 @@ pub fn rig_loop_factory(cfg: AgentLoopConfig) -> anyhow::Result<AgentLoopHandle>
             security_summary: cfg.security_summary.clone(),
         })?;
     let envelope = envelope_of(&preamble, &envelope_specs, sections);
+    let tool_tokens: Arc<std::collections::HashMap<String, u64>> = Arc::new(
+        envelope_specs
+            .iter()
+            .map(|spec| {
+                let rendered = format!("{}{}{}", spec.name, spec.description, spec.parameters);
+                (spec.name.clone(), crate::context::estimate_tokens(&rendered))
+            })
+            .collect(),
+    );
 
     let memory = if cfg.conversation_memory {
         Some(Arc::new(PortMemoryAsConversation::new(Arc::clone(&cfg.memory))))
@@ -754,6 +791,7 @@ pub fn rig_loop_factory(cfg: AgentLoopConfig) -> anyhow::Result<AgentLoopHandle>
             .with_tool_call_ids(cfg.tool_call_ids)
             .with_checkpoints(cfg.checkpoint_before_tool)
             .with_tool_budget(cfg.max_tool_calls)
+            .with_tool_tokens(tool_tokens)
             .with_envelope(envelope)
             .with_retry_events(retry_events),
     ));
