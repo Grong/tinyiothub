@@ -128,6 +128,14 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 - 测试：新增 sequencer 写→读回测试、complete_skill 拒绝/通过测试；tool 97、runner 11、wake 41 全绿。
 - 边界（留待后续）：读回只要求"写之后有任意成功读"，尚未校验同一设备、也未把审批/Effect 引用写进证据；`alarm_acknowledge` 不按设备写处理。
 
+## 0.8 P4b 执行结果（2026-12-15）
+
+- **同一设备读回**：`mark_write(session, device)` 记录设备；`mark_read(session, device)` 只有在同一设备（或写操作本身没有设备）时才清 `pending_write`；不带设备的读（如 `list_devices`）不会清掉带设备的待读回。`complete_skill` 的拒绝文案带上设备 ID。
+- **修正 P4 的误判**：`call_device(action="snapshot")` 是读，不是写；P4 曾因此在 video-inspection 上误拒 2 次。现在 snapshot 归类为读（结果中的证据仍算 work），P4b 现场为 0 次误拒。
+- **现场验证**（09:55 定时轮）：21 次模型调用 / 29 次工具调用，inspection、video-inspection、alarm-management、energy-saving 完成，troubleshooting skipped，`pendingAgenda=[]`，读回误拒 0。写工具的读回门仍由单测覆盖并保留。
+- 测试：sequencer 13、complete_skill 2、tool 97、runner 11 全绿。
+- **未做（需要改工具/审批层）**：证据里的 approval / Effect 引用。`approval/requested`、`approval/resolved` 事件已存在且带 `approvalId`，但它们由审批层直接写 `session_events`，不经 runner 的 `TurnEvent` 流；要进 Plan 证据需要工具/审批层回写证据，属于下一项改动。
+
 ## 1. 问题与基线
 
 **一句话问题**：本轮计划没有"对象"。它散在 `TURN_BRIEF.md`、runner 的局部 `agenda`、内存 `TodoStore`、内存 `SkillSequencer` 四处；`turn/end` 从其中两处现场推算结果。计划没有身份、不能跨轮存活、不能拒绝过期写入、模型能看到的内容与日志不一致。
