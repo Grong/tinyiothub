@@ -299,18 +299,22 @@ impl SessionRunner {
             health.failed += 1;
         }
         let envelope = agent.envelope_report();
-        let agenda = load_turn_agenda(&context.workspace_id, context.turn_brief.as_deref())
-            .await
-            .unwrap_or_default();
+        let agenda = match &context.resume_agenda {
+            Some(items) => items.clone(),
+            None => load_turn_agenda(&context.workspace_id, context.turn_brief.as_deref())
+                .await
+                .unwrap_or_default(),
+        };
         if let Some(sequencer) = &self.skills {
-            sequencer.begin(
-                &context.session_key,
-                agenda
-                    .iter()
-                    .map(|item| SkillEntry::new(item.key.clone(), item.label.clone()))
-                    .collect(),
-                context.enforce_agenda_order,
-            );
+            let order = agenda
+                .iter()
+                .map(|item| SkillEntry::new(item.key.clone(), item.label.clone()))
+                .collect();
+            if context.resume_agenda.is_some() {
+                sequencer.begin_resumed(&context.session_key, order, &agenda, context.enforce_agenda_order);
+            } else {
+                sequencer.begin(&context.session_key, order, context.enforce_agenda_order);
+            }
         }
         if !agenda.is_empty() {
             let _ = self
@@ -320,6 +324,9 @@ impl SessionRunner {
                     "agenda/set",
                     json!({
                         "turnId": &context.turn_id,
+                        "planKind": &context.plan_kind,
+                        "template": &context.plan_template,
+                        "rounds": context.plan_rounds,
                         "items": &agenda,
                     }),
                 )

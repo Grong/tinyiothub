@@ -134,6 +134,45 @@ impl SkillSequencer {
         });
     }
 
+    /// Resume a carried plan: terminal items start as finished, and every
+    /// unfinished item is loaded again by the model (nothing is assumed done).
+    pub fn begin_resumed(
+        &self,
+        session_key: &str,
+        order: Vec<SkillEntry>,
+        carried: &[AgendaItem],
+        enforce_order: bool,
+    ) {
+        if session_key.is_empty() {
+            return;
+        }
+        let finished: Vec<FinishedSkill> = carried
+            .iter()
+            .filter_map(|item| {
+                let outcome = match item.status {
+                    AgendaStatus::Completed => Some(SkillOutcome::Completed),
+                    AgendaStatus::Skipped => Some(SkillOutcome::Skipped),
+                    AgendaStatus::Blocked => Some(SkillOutcome::Blocked),
+                    _ => None,
+                }?;
+                Some(FinishedSkill {
+                    entry: SkillEntry::new(item.key.clone(), item.label.clone()),
+                    outcome,
+                    summary: String::new(),
+                })
+            })
+            .collect();
+        self.with_turn(session_key, |turn| {
+            *turn = TurnSkills {
+                order,
+                active: None,
+                finished,
+                work: false,
+                enforce_order,
+            };
+        });
+    }
+
     /// 轮次结束：释放该 session 的状态。
     pub fn end(&self, session_key: &str) {
         let mut guard = self.turns.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -387,6 +426,48 @@ mod tests {
         assert!(seq.active("s").is_none());
         // Agenda 之外的技能不受顺序限制
         assert!(seq.request("s", "visualization", "可视化").is_ok());
+    }
+
+    #[test]
+    fn begin_resumed_keeps_settled_items_and_restarts_interrupted_work() {
+        use tinyiothub_agent::harness::AgendaStatus;
+
+        let seq = SkillSequencer::new();
+        let carried = vec![
+            AgendaItem {
+                key: "inspection".into(),
+                label: "设备巡检".into(),
+                status: AgendaStatus::Completed,
+            },
+            AgendaItem {
+                key: "video-inspection".into(),
+                label: "视频巡检".into(),
+                status: AgendaStatus::InProgress,
+            },
+            AgendaItem {
+                key: "energy-saving".into(),
+                label: "节能分析".into(),
+                status: AgendaStatus::Pending,
+            },
+        ];
+        seq.begin_resumed(
+            "s",
+            carried
+                .iter()
+                .map(|item| SkillEntry::new(item.key.clone(), item.label.clone()))
+                .collect(),
+            &carried,
+            true,
+        );
+        let agenda = seq.agenda("s");
+        assert_eq!(agenda[0].status, AgendaStatus::Completed);
+        assert_eq!(agenda[1].status, AgendaStatus::Pending, "interrupted work restarts");
+        assert_eq!(agenda[2].status, AgendaStatus::Pending);
+        assert_eq!(
+            seq.request("s", "energy-saving", "节能分析").unwrap_err(),
+            RequestBlock::OutOfOrder(SkillEntry::new("video-inspection", "视频巡检"))
+        );
+        assert!(seq.request("s", "video-inspection", "视频巡检").is_ok());
     }
 
     #[test]

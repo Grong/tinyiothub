@@ -4,6 +4,9 @@
 
 use std::sync::Arc;
 
+use sha2::{Digest, Sha256};
+use tinyiothub_agent::harness::{AgendaItem, PlanSkillVersion, PlanTemplate};
+
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -260,6 +263,86 @@ impl SuppressionNotifier for SessionEventNotifier {
             .notify(workspace_id, session_id)
             .await
             .map_err(|error| error.to_string())
+    }
+}
+
+/// A scheduled plan may be resumed at most this many rounds before starting
+/// a fresh one (bounded continuation; design §3.2/§3.10).
+const MAX_PLAN_ROUNDS: u32 = 6;
+
+struct PlanDecision {
+    agenda: Option<Vec<AgendaItem>>,
+    kind: Option<String>,
+    template: Option<PlanTemplate>,
+    rounds: u32,
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+impl WakeRunner {
+    /// Decide whether this scheduled wake resumes the open plan.
+    ///
+    /// Event and manual wakes start their own plan. A scheduled wake resumes
+    /// only when the brief and every skill version match the open plan and its
+    /// round budget is not spent; otherwise it starts fresh.
+    async fn plan_decision(&self, origin: &SessionOrigin<'_>, session_key: &str) -> PlanDecision {
+        let kind = origin.kind.to_string();
+        if kind != "scheduled" {
+            return PlanDecision {
+                agenda: None,
+                kind: Some(kind),
+                template: None,
+                rounds: 1,
+            };
+        }
+        let workspace_dir = crate::domains::agent::prompt::paths::workspace_dir(origin.workspace_id);
+        let brief = tokio::fs::read_to_string(workspace_dir.join("TURN_BRIEF.md"))
+            .await
+            .unwrap_or_default();
+        let skills = crate::domains::agent::pool::load_workspace_skills(&workspace_dir);
+        let agenda = crate::domains::agent::session::agenda::parse_turn_brief(&brief, &skills);
+        let template = PlanTemplate {
+            brief_hash: sha256_hex(brief.as_bytes()),
+            skills: agenda
+                .iter()
+                .map(|item| PlanSkillVersion {
+                    key: item.key.clone(),
+                    version: skills
+                        .iter()
+                        .find(|skill| skill.name == item.key)
+                        .map(|skill| skill.version.clone())
+                        .unwrap_or_default(),
+                })
+                .collect(),
+        };
+        let open = crate::domains::agent::session::projection::load_open_scheduled_plan(
+            &self.db,
+            origin.workspace_id,
+            session_key,
+        )
+        .await
+        .ok()
+        .flatten();
+        if let Some(open) = open
+            && open.template.as_ref() == Some(&template)
+            && open.rounds < MAX_PLAN_ROUNDS
+        {
+            return PlanDecision {
+                agenda: Some(open.carried_items()),
+                kind: Some(kind),
+                template: Some(template),
+                rounds: open.rounds + 1,
+            };
+        }
+        PlanDecision {
+            agenda: None,
+            kind: Some(kind),
+            template: Some(template),
+            rounds: 1,
+        }
     }
 }
 
@@ -1914,12 +1997,17 @@ impl WakeRunner {
         if let Some(reason) = origin.force_full_reason {
             tracing::info!(%session_key, reason, "suppression: forced full Turn");
         }
-        let context = wake_context(
+        let plan = self.plan_decision(&origin, &session_key).await;
+        let mut context = wake_context(
             &origin,
             session_key.clone(),
             permission_mode,
             attempt.as_ref().map(|attempt| attempt.turn_id.clone()),
         );
+        context.resume_agenda = plan.agenda;
+        context.plan_kind = plan.kind;
+        context.plan_template = plan.template;
+        context.plan_rounds = plan.rounds;
         let wake_event_id = attempt
             .as_ref()
             .map(|attempt| attempt.wake_event_id.clone())
