@@ -46,6 +46,15 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 - **证据门被绕过**：技能门后 94/586 条 Completed 没有任何工具证据，同期有 156 条 runner 的 todo 自动结算事件。证据门只装在 `complete_skill`，自动结算路径没有证据检查。P1 必须让**所有**完成路径（包括自动结算）受证据约束，否则"完成"仍可无证据。
 - 结论：P0 通过（词表兼容、差异可解释）；P1 的两项硬要求：终态只由转移函数产生（自动结算并入证据规则）、outcome 只由 agenda fold 决定（todos 只作模型视图）。
 
+## 0.2 P1 执行结果（2026-12-15）
+
+- **单一写入者**：runner 不再自己维护/修改 agenda；`agenda/update` 由 `SkillSequencer::agenda()` 派生，在 `get_skill` / `complete_skill` 的 tool result 后统一发出；`turn/end` 的 outcome、pendingAgenda、`TurnCounts.partial` 只看计划。
+- **删除自动完成**：todo 全完成的自动结算、final answer 的兜底结算都删除。完成只剩 `complete_skill`（带证据门）。`settle_started_agenda`、`todo_result_all_completed`、`agenda_key` 随之删除。
+- **todos 回到视图**：`pendingTodos` 仍在 payload，但不再影响 outcome / incomplete / WakeOutcome；`WakeRunner` 的 `partial` 改从 `TurnCounts.partial`（计划 fold）来，不再读 TodoStore。
+- **保留**：`SkillGateTool` 仍是"加载第一个技能前禁止工作工具"的守卫（读同一计划状态）；`SkillSequencer` 类型保留，它现在就是计划的持有者——内存里不再有第二份 agenda。
+- 测试：runner 11、skill_sequencer 10、wake 41、tool 96、agent 150 全绿；实时验证（04:25 事件唤醒）2/2 完成、无 auto 结算、`pendingAgenda=[]`。
+- 未做（按计划留到 P4）：写动作的 Verify（回读）证据；证据门目前只要求 ≥1 条成功工具结果。
+
 ## 1. 问题与基线
 
 **一句话问题**：本轮计划没有"对象"。它散在 `TURN_BRIEF.md`、runner 的局部 `agenda`、内存 `TodoStore`、内存 `SkillSequencer` 四处；`turn/end` 从其中两处现场推算结果。计划没有身份、不能跨轮存活、不能拒绝过期写入、模型能看到的内容与日志不一致。
