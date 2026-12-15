@@ -81,6 +81,26 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 - 测试：skills 46、agent 154、tool 96、prompt 59、skills_seed 11、wake 41、runner 11 全绿。
 - 下一步（P3b）：唤醒轮把 harness 可见集从 5 收到 3（get_skill / complete_skill / todo_write），并按技能正文收紧声明，再测 1.5k。
 
+## 0.5 P3b 执行结果（2026-12-15）
+
+- **harness 可见集**从 5 收到 3（get_skill / complete_skill / todo_write，共 587 tokens）；`ask_user`、`spawn_subagent` 仅在聊天轮或技能声明时可见。
+- **技能声明收紧**到正文实际用到的工具（alarm-management 4、troubleshooting 6、inspection 7、video-inspection 7、energy-saving 7；device-management 9 等未在定时轮次中）。
+- **实测**（全量 24 工具 5260 tokens）：
+
+| 技能 | 工具数 | tokens |
+|---|---|---|
+| alarm-management | 7 | **1437** ✓ |
+| energy-saving | 10 | 1601 |
+| troubleshooting | 9 | 1612 |
+| video-inspection | 10 | 1634 |
+| inspection | 10 | 1771 |
+
+5 个定时技能里 1 个达到 ≤1.5k，3 个超 7%–9%，inspection 超 18%。余量主要在固定成本（get_skill 165 / complete_skill 169 / todo_write 253）与 schema 本身（alarm_list 267、read_device 233、search_knowledge 233、query_events 200）。
+
+- **修掉一个竞态**：原先 runner 在事件转发任务里异步更新工具槽位，模型在 `complete_skill` 后立刻的下一次请求可能读到旧技能的工具集（08:33 的 video-inspection 因此误判"没有抓拍工具"而跳过）。改成 `ToolScopeProvider`：runner 在轮次开始安装闭包，rig 每次请求时**同步**读 `SkillSequencer.active_tools`。08:47 的定时轮 5/5 全部完成（video-inspection 恢复 completed）。
+- 测试：agent 154、tool 96、runner 11、prompt 59、skills 46、skills_seed 11、wake 41 全绿。
+- 下一步（P3c）：裁剪大工具的 schema（todo_write / alarm_list / read_device / search_knowledge / query_events）而不是继续删能力工具，目标全部 ≤1.5k。
+
 ## 1. 问题与基线
 
 **一句话问题**：本轮计划没有"对象"。它散在 `TURN_BRIEF.md`、runner 的局部 `agenda`、内存 `TodoStore`、内存 `SkillSequencer` 四处；`turn/end` 从其中两处现场推算结果。计划没有身份、不能跨轮存活、不能拒绝过期写入、模型能看到的内容与日志不一致。
