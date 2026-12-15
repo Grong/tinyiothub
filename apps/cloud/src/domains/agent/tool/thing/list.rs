@@ -130,7 +130,7 @@ impl Tool for ListDevicesTool {
     }
 
     fn description(&self) -> &str {
-        "列出工作区内的设备（紧凑投影：id/name/status/zone/alarmCount，limit 默认 20）。详情用 get_device_profile，告警用 alarm_list。"
+        "列出工作区内的设备（紧凑投影：id/name/status/zone/alarmCount，limit 默认 10）。详情用 get_device_profile，告警用 alarm_list。"
     }
 
     fn parameters_schema(&self) -> Value {
@@ -141,7 +141,7 @@ impl Tool for ListDevicesTool {
                 "parentId": { "type": "string", "description": "父节点 ID（可选）" },
                 "q": { "type": "string", "description": "名称/描述关键词" },
                 "tags": { "type": "string", "description": "标签（逗号分隔）" },
-                "limit": { "type": "integer", "default": 20 },
+                "limit": { "type": "integer", "default": 10 },
                 "offset": { "type": "integer", "default": 0 }
             }
         })
@@ -152,7 +152,7 @@ impl Tool for ListDevicesTool {
         if args.get("limit").is_none()
             && let Some(object) = args.as_object_mut()
         {
-            object.insert("limit".to_string(), json!(20));
+            object.insert("limit".to_string(), json!(10));
         }
         let inner = ListThingsTool {
             thing_service: self.thing_service.clone(),

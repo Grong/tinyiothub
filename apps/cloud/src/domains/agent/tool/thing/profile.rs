@@ -29,6 +29,8 @@ pub struct GetThingProfileTool {
 /// available through `read_document`.
 const PROFILE_DOC_TOTAL_CHARS: usize = 12_000;
 const PROFILE_DOC_MAX_CHARS: usize = 4_000;
+/// Recent events kept in the profile; older ones stay available via query_events.
+const PROFILE_RECENT_EVENTS: usize = 5;
 
 /// health 序列化词表（spec 接口契约）。
 pub(super) fn health_str(health: Health) -> &'static str {
@@ -57,7 +59,7 @@ impl Tool for GetThingProfileTool {
 
     fn description(&self) -> &str {
         "获取设备/空间的档案：基本信息 + 属性定义与当前值 + 动作 + 知识文档元数据 + 最近事件。\
-         知识文档正文默认不返回；需要正文时传 includeDocs=true 或用 read_document。"
+         知识文档正文默认不返回；需要正文时传 includeDocs=true 或用 read_document。最近事件默认保留 5 条，更多用 query_events。"
     }
 
     fn parameters_schema(&self) -> Value {
@@ -145,6 +147,7 @@ impl Tool for GetThingProfileTool {
                 }
 
                 let knowledge_truncated = apply_knowledge_docs(&mut payload, include_docs);
+                let events_truncated = cap_recent_events(&mut payload);
 
                 let live = summary.as_ref().map_or(Value::Null, |s| {
                     json!({
@@ -159,6 +162,7 @@ impl Tool for GetThingProfileTool {
                     map.insert("profileVersion".to_string(), json!(1));
                     map.insert("knowledgeTruncated".to_string(), json!(knowledge_truncated));
                     map.insert("knowledgeDocsIncluded".to_string(), json!(include_docs));
+                    map.insert("recentEventsTruncated".to_string(), json!(events_truncated));
                     if !include_docs {
                         map.insert(
                             "docsHint".to_string(),
@@ -171,6 +175,16 @@ impl Tool for GetThingProfileTool {
             Err(e) => tool_err(e.to_string()),
         }
     }
+}
+
+/// Keep the newest few recent events; the rest stay behind query_events.
+fn cap_recent_events(payload: &mut Value) -> bool {
+    let Some(events) = payload.get_mut("recentEvents").and_then(Value::as_array_mut) else {
+        return false;
+    };
+    let truncated = events.len() > PROFILE_RECENT_EVENTS;
+    events.truncate(PROFILE_RECENT_EVENTS);
+    truncated
 }
 
 /// Keep only metadata unless doc bodies were requested; when requested, cap the
@@ -226,6 +240,15 @@ mod tests {
         async fn summary(&self, _workspace_id: &str, _thing_id: &str) -> Option<ThingLiveSummary> {
             self.0.clone()
         }
+    }
+
+    #[test]
+    fn profile_caps_recent_events() {
+        let mut payload = json!({
+            "recentEvents": (0..20).map(|index| json!({"id": index})).collect::<Vec<_>>()
+        });
+        assert!(cap_recent_events(&mut payload));
+        assert_eq!(payload["recentEvents"].as_array().unwrap().len(), PROFILE_RECENT_EVENTS);
     }
 
     #[test]
