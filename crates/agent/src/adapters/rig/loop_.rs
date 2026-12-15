@@ -18,7 +18,7 @@ use sha2::Digest;
 
 use crate::harness::{GuardDecision, ToolGuard};
 use crate::port::events::TurnEvent;
-use crate::port::runtime::{AgentLoop, AgentLoopConfig, AgentLoopHandle, SteeringBuffer, ToolScopeSlot};
+use crate::port::runtime::{AgentLoop, AgentLoopConfig, AgentLoopHandle, SteeringBuffer, ToolScopeProvider};
 
 use super::memory::PortMemoryAsConversation;
 use super::provider::{PortModelAsRig, port_messages_to_rig};
@@ -114,8 +114,8 @@ pub struct RigAgentLoop {
     envelope: crate::context::EnvelopeReport,
     /// Seeded-history size for the current turn, written by `seed_history`.
     seeded_tokens: std::sync::atomic::AtomicU64,
-    /// Per-request tool allow-list, written by the runner as skills change.
-    tool_scope: ToolScopeSlot,
+    /// Per-turn provider of the model-visible tool set (read at each request).
+    tool_scope_provider: Arc<std::sync::Mutex<Option<ToolScopeProvider>>>,
     /// Per-tool schema token cost, for measuring the narrowed tool set.
     tool_tokens: Arc<std::collections::HashMap<String, u64>>,
     /// Last (tool count, tokens) scope logged for the measurement line.
@@ -135,7 +135,7 @@ impl RigAgentLoop {
             retry_events: super::provider::RetryEvents::default(),
             envelope: crate::context::EnvelopeReport::default(),
             seeded_tokens: std::sync::atomic::AtomicU64::new(0),
-            tool_scope: Arc::new(std::sync::Mutex::new(None)),
+            tool_scope_provider: Arc::new(std::sync::Mutex::new(None)),
             tool_tokens: Arc::new(std::collections::HashMap::new()),
             tool_scope_logged: Arc::new(std::sync::Mutex::new(None)),
         }
@@ -350,14 +350,15 @@ impl AgentHook for ToolCheckpointHook {
 
 /// Narrows the advertised tools for each model request from the shared slot.
 struct ToolScopeHook {
-    scope: ToolScopeSlot,
+    provider: Arc<std::sync::Mutex<Option<ToolScopeProvider>>>,
     tool_tokens: Arc<std::collections::HashMap<String, u64>>,
     logged: Arc<std::sync::Mutex<Option<(usize, u64)>>>,
 }
 
 impl AgentHook for ToolScopeHook {
     async fn on_completion_call(&self, _ctx: &HookContext, _event: CompletionCallEvent<'_>) -> CompletionCallAction {
-        let scope = self.scope.lock().unwrap_or_else(|error| error.into_inner()).clone();
+        let provider = self.provider.lock().unwrap_or_else(|error| error.into_inner()).clone();
+        let scope = provider.and_then(|provider| provider());
         match scope {
             Some(tools) => {
                 let tokens: u64 = tools.iter().filter_map(|name| self.tool_tokens.get(name)).sum();
@@ -540,7 +541,7 @@ impl AgentLoop for RigAgentLoop {
                 }))),
             })
             .add_hook(ToolScopeHook {
-                scope: Arc::clone(&self.tool_scope),
+                provider: Arc::clone(&self.tool_scope_provider),
                 tool_tokens: Arc::clone(&self.tool_tokens),
                 logged: Arc::clone(&self.tool_scope_logged),
             });
@@ -695,8 +696,11 @@ impl AgentLoop for RigAgentLoop {
         Some(report)
     }
 
-    fn tool_scope_slot(&self) -> Option<ToolScopeSlot> {
-        Some(Arc::clone(&self.tool_scope))
+    fn set_tool_scope_provider(&self, provider: Option<ToolScopeProvider>) {
+        *self
+            .tool_scope_provider
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = provider;
     }
 }
 

@@ -316,13 +316,25 @@ impl SessionRunner {
                 sequencer.begin(&context.session_key, order, context.enforce_agenda_order);
             }
         }
-        let tool_scope = agent.tool_scope_slot();
-        if let Some(slot) = &tool_scope {
-            // Start a turn with the full tool set: the SkillGate still forces
-            // the first skill load, and a skill that declares `tools:` narrows
-            // the set only once its body is loaded. (A harness-only start made
-            // the model reach for spawn_subagent/ask_user instead of a skill.)
-            *slot.lock().unwrap_or_else(|error| error.into_inner()) = None;
+        // The scope is derived at request time from the live skill state: no
+        // event-loop race with the model's next call. Chat keeps the full set.
+        if context.enforce_agenda_order
+            && let Some(sequencer) = &self.skills
+        {
+            let skills = Arc::clone(sequencer);
+            let session_key = context.session_key.clone();
+            agent.set_tool_scope_provider(Some(Arc::new(move || {
+                skills.active_tools(&session_key).map(|mut tools| {
+                    for harness in HARNESS_TOOLS {
+                        if !tools.iter().any(|tool| tool == harness) {
+                            tools.push((*harness).to_string());
+                        }
+                    }
+                    tools
+                })
+            })));
+        } else {
+            agent.set_tool_scope_provider(None);
         }
         if !agenda.is_empty() {
             let _ = self
@@ -369,7 +381,6 @@ impl SessionRunner {
             let events_for_agenda = self.events.clone();
             let agenda_context = context.clone();
             let skills_for_agenda = self.skills.clone();
-            let tool_scope_for_events = tool_scope.clone();
             #[allow(unused_assignments)]
             async move {
                 let mut agenda = agenda;
@@ -578,20 +589,6 @@ impl SessionRunner {
                                             }),
                                         ))
                                         .await;
-                                }
-                                if let Some(slot) = &tool_scope_for_events {
-                                    let declared = skills_for_agenda
-                                        .as_ref()
-                                        .and_then(|sequencer| sequencer.active_tools(&context.session_key));
-                                    let next = declared.map(|mut tools| {
-                                        for harness in HARNESS_TOOLS {
-                                            if !tools.iter().any(|tool| tool == harness) {
-                                                tools.push((*harness).to_string());
-                                            }
-                                        }
-                                        tools
-                                    });
-                                    *slot.lock().unwrap_or_else(|error| error.into_inner()) = next;
                                 }
                             }
                         }

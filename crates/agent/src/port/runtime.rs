@@ -8,8 +8,10 @@ use tokio_util::sync::CancellationToken;
 
 pub type SteeringBuffer = Arc<std::sync::Mutex<Vec<String>>>;
 
-/// Per-request tool allow-list slot. `None` advertises every tool.
-pub type ToolScopeSlot = Arc<std::sync::Mutex<Option<Vec<String>>>>;
+/// Reads the current model-visible tool set at request time. `None` keeps the
+/// full tool set. The runner installs it per turn, so the scope is derived
+/// synchronously from the skill state and cannot race the model loop.
+pub type ToolScopeProvider = Arc<dyn Fn() -> Option<Vec<String>> + Send + Sync>;
 
 pub struct AgentLoopConfig {
     pub model_name: String,
@@ -87,11 +89,9 @@ pub trait AgentLoop: Send + Sync {
         None
     }
 
-    /// Shared slot that narrows the model-visible tools per request (P3
-    /// progressive disclosure). Loops without admission report `None`.
-    fn tool_scope_slot(&self) -> Option<ToolScopeSlot> {
-        None
-    }
+    /// Install the per-turn provider that narrows the model-visible tools.
+    /// Loops without admission ignore it.
+    fn set_tool_scope_provider(&self, _provider: Option<ToolScopeProvider>) {}
 }
 
 pub type AgentLoopHandle = Arc<tokio::sync::Mutex<dyn AgentLoop>>;
