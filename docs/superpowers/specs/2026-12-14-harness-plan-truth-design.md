@@ -144,6 +144,15 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 - 测试：agent 154、tool 97、session 449 全绿。
 - 备注：第 1 节与第 4 节中关于 `SkillGateTool` 的旧描述是历史记录，已被本节替代。
 
+## 0.10 P4c 执行结果（2026-12-15）
+
+- `SkillState` 按 active skill 记录 `approvals` 与 `effects`；`SkillEvidence` 随 `skill/completed` 发出（`complete_skill` 与 final-answer 自动结算两条路径都带）。
+- 审批引用：`PermissionGuardTool`（ask 模式下批准后）把 `approvalId` 写入当前技能的 evidence；full_access/denied/只读路径不产生。
+- Effect 引用：runner 从工具结果里提取 `effectId` / `effect_id` / `effectIds` 并记录。
+- 现场（11:01 定时轮）：5/5 completed，每条 `skill/completed` 都带 `evidence: {"approvals":[],"effects":[]}`——当前 full_access 无审批、现有工具结果也没有 effectId，所以为空；字段与两条写入路径已验证。
+- 测试：tool_guard 6（含"批准后 approvalId 进入 evidence"）、tool 97、runner 11、agent 154、新增 skill_state/complete_skill evidence 用例。
+- 剩余：审批通过后 `call_device` 的 `confirmationToken` 确认路径只回 token，不回 effectId；要让 Effect 引用稳定非空，需要确认/autonomous 路径把 effectId 回写到工具结果。
+
 ## 1. 问题与基线
 
 **一句话问题**：本轮计划没有"对象"。它散在 `TURN_BRIEF.md`、runner 的局部 `agenda`、内存 `TodoStore`、内存 `SkillState` 四处；`turn/end` 从其中两处现场推算结果。计划没有身份、不能跨轮存活、不能拒绝过期写入、模型能看到的内容与日志不一致。
