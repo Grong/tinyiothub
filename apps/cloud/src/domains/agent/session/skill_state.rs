@@ -352,18 +352,6 @@ impl SkillState {
             .and_then(|pending| pending.device.clone())
     }
 
-    /// Record that the active skill produced a real tool result.
-    pub fn mark_work(&self, session_key: &str) {
-        if session_key.is_empty() {
-            return;
-        }
-        self.with_turn(session_key, |turn| {
-            if turn.active.is_some() {
-                turn.work = true;
-            }
-        });
-    }
-
     /// Whether the active skill has produced at least one tool result.
     pub fn has_work(&self, session_key: &str) -> bool {
         if session_key.is_empty() {
@@ -633,7 +621,7 @@ mod tests {
         seq.begin("s", order(), true);
         seq.request("s", "inspection", "巡检").unwrap();
         assert!(!seq.has_work("s"));
-        seq.mark_work("s");
+        seq.mark_read("s", None);
         assert!(seq.has_work("s"));
         seq.finish("s", SkillOutcome::Completed, "完成");
         assert!(

@@ -327,7 +327,7 @@ mod tests {
         );
         skills.request(SESSION, "energy-saving", "节能分析").unwrap();
         // Settlement of a completed skill requires evidence of work.
-        skills.mark_work(SESSION);
+        skills.mark_read(SESSION, None);
 
         let result = tool
             .execute(serde_json::json!({"status": "completed", "summary": "节电 8%"}))
