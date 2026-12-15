@@ -6,7 +6,7 @@ version: "2"
 trigger: /device-management
 inject: index
 tools: list_devices, get_device_profile, get_thing_tree, read_device, query_events, list_composites, run_composite, call_device, set_device
-builtin: "4"
+builtin: "5"
 ---
 
 # 设备管理 (Device Management)

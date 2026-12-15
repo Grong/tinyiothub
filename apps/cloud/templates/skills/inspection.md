@@ -6,7 +6,7 @@ version: "2"
 trigger: /inspection
 inject: index
 tools: list_devices, get_device_profile, read_device, read_device_knowledge, query_events, get_thing_tree, alarm_list
-builtin: "4"
+builtin: "5"
 ---
 
 # 设备巡检

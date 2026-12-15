@@ -5,8 +5,8 @@ description: 已确认存在异常时的根因诊断流程：收集证据、推�
 version: "2"
 trigger: /troubleshooting
 inject: index
-tools: read_device, list_devices, query_events, search_knowledge, read_device_knowledge, get_device_profile, alarm_list, set_device, call_device
-builtin: "4"
+tools: read_device, list_devices, query_events, search_knowledge, set_device, call_device
+builtin: "5"
 ---
 
 # 故障诊断 (Troubleshooting)

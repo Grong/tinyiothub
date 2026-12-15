@@ -5,8 +5,8 @@ description: 以能耗系统为单位识别节能机会并闭环：参数与证�
 version: "4"
 trigger: /energy-saving
 inject: index
-tools: list_devices, get_device_profile, get_thing_tree, read_device, read_property, read_device_knowledge, read_document, search_knowledge, query_events, set_device, call_device, alarm_list
-builtin: "4"
+tools: call_device, get_device_profile, get_thing_tree, list_devices, query_events, read_device, set_device
+builtin: "5"
 ---
 
 # 节能分析

@@ -365,9 +365,15 @@ impl AgentHook for ToolScopeHook {
                 let mut logged = self.logged.lock().unwrap_or_else(|error| error.into_inner());
                 if *logged != Some(measured) {
                     *logged = Some(measured);
+                    let breakdown = tools
+                        .iter()
+                        .map(|name| format!("{name}={}", self.tool_tokens.get(name).copied().unwrap_or(0)))
+                        .collect::<Vec<_>>()
+                        .join(",");
                     tracing::info!(
                         tool_count = measured.0,
                         tool_tokens = measured.1,
+                        %breakdown,
                         "scoped tool set advertised"
                     );
                 }

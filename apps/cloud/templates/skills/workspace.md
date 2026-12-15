@@ -6,7 +6,7 @@ version: "3"
 trigger: /workspace
 inject: trigger
 tools: list_devices, read_device, search_knowledge
-builtin: "4"
+builtin: "5"
 ---
 
 # Workspace Visualization — MANDATORY Workflow
