@@ -65,6 +65,12 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 - 与设计的偏差：轮数用尽目前是"开新计划"，不是设计里的 `Blocked{rounds-exhausted}`；等 P3 的 surface/状态展示一起补。
 - 未做：`Blocked{approval-pending}` 的恢复（P3）；手动/事件轮不续跑（按设计）。
 
+### P2 现场观察（2026-12-15 04:47–04:52）
+
+- 04:47 定时轮：`agenda/set` 带 `planKind=scheduled`、`template.briefHash`、`rounds=1`、5 items；`plan.v1` 快照生成（version 1）。事件轮只见 `planKind=event`，投影忽略。
+- P1 删除自动结算后，04:40–04:42 出现 3 个事件轮 partial：模型过早调 `complete_skill` 被证据门拒绝，随后做了真实工具调用却忘记再次结算。为兼顾证据与体验，新增"final answer 时当前技能已有工具证据才自动结算"（`auto: true`），无证据不结算（`a45b2651`）。这是对"完成只剩 complete_skill"的修订：证据在，才允许兜底。
+- 续跑端到端（partial 的定时计划 → 下一次定时唤醒）尚未在真实轮次观察到，等待下一次定时唤醒；fold/sequencer 的单测已覆盖。
+
 ## 1. 问题与基线
 
 **一句话问题**：本轮计划没有"对象"。它散在 `TURN_BRIEF.md`、runner 的局部 `agenda`、内存 `TodoStore`、内存 `SkillSequencer` 四处；`turn/end` 从其中两处现场推算结果。计划没有身份、不能跨轮存活、不能拒绝过期写入、模型能看到的内容与日志不一致。
