@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 use super::agenda::load_turn_agenda;
 use super::context::{TurnContext, TurnContextRegistry};
 use super::events::{SessionEventSink, session_event};
-use super::skill_sequencer::{SkillEntry, SkillOutcome, SkillSequencer};
+use super::skill_sequencer::{SkillEntry, SkillSequencer};
 use super::suppression::audit::{WakeAttempt, attempt_event};
 use super::todos::TodoStore;
 use super::types::{Todo, TodoStatus};
@@ -185,6 +185,8 @@ impl TurnEventHealth {
 pub struct TurnCounts {
     pub model_calls: u64,
     pub tool_calls: u64,
+    /// The agenda fold still had unfinished items when the turn ended.
+    pub partial: bool,
 }
 
 pub struct SessionRunner {
@@ -490,27 +492,6 @@ impl SessionRunner {
                                 open_step!();
                             }
                             tool_calls += 1;
-                            if let Some(key) = agenda_key(args)
-                                && let Some(index) = agenda.iter().position(|item| item.key == key)
-                            {
-                                let changed = agenda[index].status != AgendaStatus::InProgress;
-                                // Loading the next skill does not prove the previous skill's
-                                // steps ran. Keep prior skills open until Todo completion or
-                                // final settlement; otherwise agenda jumps to N/N at load time.
-                                agenda[index].status = AgendaStatus::InProgress;
-                                if changed {
-                                    let _ = events_for_agenda
-                                        .emit(session_event(
-                                            &agenda_context,
-                                            "agenda/update",
-                                            json!({
-                                                "turnId": &agenda_context.turn_id,
-                                                "items": &agenda,
-                                            }),
-                                        ))
-                                        .await;
-                                }
-                            }
                             if events
                                 .emit(session_event(
                                     &context,
@@ -563,86 +544,14 @@ impl SessionRunner {
                             {
                                 sequencer.mark_work(&context.session_key);
                             }
-                            if name == "complete_skill"
+                            if matches!(name.as_str(), "get_skill" | "complete_skill")
                                 && let Some(sequencer) = &skills_for_agenda
-                                && let Some(done) = sequencer.last_finished(&context.session_key)
                             {
-                                if let Some(index) = agenda.iter().position(|item| item.key == done.entry.key) {
-                                    agenda[index].status = match done.outcome {
-                                        SkillOutcome::Completed => AgendaStatus::Completed,
-                                        SkillOutcome::Skipped => AgendaStatus::Skipped,
-                                        SkillOutcome::Blocked => AgendaStatus::Blocked,
-                                    };
-                                }
-                                if let Some(next) = sequencer.active(&context.session_key)
-                                    && let Some(index) = agenda.iter().position(|item| item.key == next.key)
-                                {
-                                    agenda[index].status = AgendaStatus::InProgress;
-                                }
-                                let _ = events_for_agenda
-                                    .emit(session_event(
-                                        &agenda_context,
-                                        "agenda/update",
-                                        json!({
-                                            "turnId": &agenda_context.turn_id,
-                                            "items": &agenda,
-                                        }),
-                                    ))
-                                    .await;
-                            }
-                            if name == "todo_write" && todo_result_all_completed(output) {
-                                let unresolved = agenda.iter().any(|item| {
-                                    !matches!(
-                                        item.status,
-                                        AgendaStatus::Completed | AgendaStatus::Skipped | AgendaStatus::Blocked
-                                    )
-                                });
-                                if unresolved {
-                                    let settled = settle_started_agenda(&mut agenda);
-                                    // The agenda already records the settled skill as
-                                    // completed. Emit the same completion the timeline
-                                    // and the story lanes key off, so a finished skill
-                                    // never renders as loaded-but-unsettled.
-                                    // The tool emits `skill/completed` before the
-                                    // runner sees its ToolResult, so an all-completed
-                                    // todo write in between must not settle the same
-                                    // skill twice.
-                                    let already_finished = skills_for_agenda
-                                        .as_ref()
-                                        .map(|sequencer| sequencer.finished(&context.session_key))
-                                        .unwrap_or_default();
-                                    for (key, label) in &settled {
-                                        if already_finished.iter().any(|done| done.entry.key == *key) {
-                                            continue;
-                                        }
-                                        let summary = "本轮 todo 全部完成，技能自动结算";
-                                        if let Some(sequencer) = &skills_for_agenda
-                                            && sequencer
-                                                .active(&context.session_key)
-                                                .is_some_and(|entry| &entry.key == key)
-                                        {
-                                            let _ = sequencer.finish(
-                                                &context.session_key,
-                                                SkillOutcome::Completed,
-                                                summary,
-                                            );
-                                        }
-                                        let _ = events_for_agenda
-                                            .emit(session_event(
-                                                &agenda_context,
-                                                "skill/completed",
-                                                json!({
-                                                    "skillId": key,
-                                                    "name": key,
-                                                    "title": label,
-                                                    "status": "completed",
-                                                    "summary": summary,
-                                                    "nextSkill": null,
-                                                    "auto": true,
-                                                }),
-                                            ))
-                                            .await;
-                                    }
+                                // The skill machine is the single writer; the agenda
+                                // is its view (no runner-local copy to keep in sync).
+                                let items = sequencer.agenda(&context.session_key);
+                                if items != agenda {
+                                    agenda = items;
                                     let _ = events_for_agenda
                                         .emit(session_event(
                                             &agenda_context,
@@ -768,7 +677,7 @@ impl SessionRunner {
 
         let cancel_token = cancel.as_ref().map(|cancellation| cancellation.token.clone());
         let result = agent.turn_streamed(message, event_tx, cancel_token).await;
-        let (tool_calls, model_calls, steps, usage, forward_failed, mut agenda) =
+        let (tool_calls, model_calls, steps, usage, forward_failed, agenda) =
             forward
                 .await
                 .unwrap_or((0, 0, 0, serde_json::Value::Null, 1, Vec::new()));
@@ -784,56 +693,6 @@ impl SessionRunner {
                     .into_iter()
                     .filter(|todo| todo.status != TodoStatus::Completed)
                     .collect::<Vec<_>>();
-                // A final answer with no pending Todo means the currently
-                // active skill has finished. Settle that skill explicitly so a
-                // normal turn does not stay partial merely because it was the
-                // last skill loaded. Pending skills remain unresolved.
-                if pending.is_empty()
-                    && agenda.iter().any(|item| {
-                        !matches!(
-                            item.status,
-                            AgendaStatus::Completed | AgendaStatus::Skipped | AgendaStatus::Blocked
-                        )
-                    })
-                {
-                    // 显式结算（complete_skill）是常态；这里只兜底当前进行中的技能，
-                    // 不能把尚未执行的技能一起标完成，否则并行加载会被掩盖。
-                    let active_key = self
-                        .skills
-                        .as_ref()
-                        .and_then(|sequencer| sequencer.active(&context.session_key))
-                        .map(|entry| entry.key);
-                    let mut changed = false;
-                    for item in &mut agenda {
-                        if matches!(
-                            item.status,
-                            AgendaStatus::Completed | AgendaStatus::Skipped | AgendaStatus::Blocked
-                        ) {
-                            continue;
-                        }
-                        let settle = match &active_key {
-                            Some(key) => &item.key == key,
-                            None => self.skills.is_none(),
-                        };
-                        if settle {
-                            item.status = AgendaStatus::Completed;
-                            changed = true;
-                        }
-                    }
-                    if changed {
-                        let _ = self
-                            .emit_turn_event(
-                                context,
-                                attempt,
-                                "agenda/update",
-                                json!({
-                                    "turnId": &context.turn_id,
-                                    "items": &agenda,
-                                }),
-                            )
-                            .await;
-                    }
-                }
                 let pending_agenda = agenda
                     .iter()
                     .filter(|item| {
@@ -843,7 +702,7 @@ impl SessionRunner {
                         )
                     })
                     .collect::<Vec<_>>();
-                if !pending.is_empty() || !pending_agenda.is_empty() {
+                if !pending_agenda.is_empty() {
                     let _ = self
                         .emit_turn_event(
                             context,
@@ -872,13 +731,13 @@ impl SessionRunner {
                         "turn/end",
                         json!({
                             "turnId": &context.turn_id,
-                            "outcome": if pending.is_empty() && agenda.iter().all(|item| matches!(item.status, AgendaStatus::Completed | AgendaStatus::Skipped | AgendaStatus::Blocked)) { "completed" } else { "partial" },
+                            "outcome": if agenda.iter().all(|item| matches!(item.status, AgendaStatus::Completed | AgendaStatus::Skipped | AgendaStatus::Blocked)) { "completed" } else { "partial" },
                             "text": &text,
                             "toolCalls": tool_calls,
                             "modelCalls": model_calls,
                             "steps": steps,
                             "usage": &usage,
-                            "incomplete": !pending.is_empty() || !agenda.iter().all(|item| matches!(item.status, AgendaStatus::Completed | AgendaStatus::Skipped | AgendaStatus::Blocked)),
+                            "incomplete": !agenda.iter().all(|item| matches!(item.status, AgendaStatus::Completed | AgendaStatus::Skipped | AgendaStatus::Blocked)),
                             "pendingTodos": pending.iter().map(|todo| &todo.content).collect::<Vec<_>>(),
                             "pendingAgenda": agenda.iter().filter(|item| !matches!(item.status, AgendaStatus::Completed | AgendaStatus::Skipped | AgendaStatus::Blocked)).map(|item| &item.key).collect::<Vec<_>>(),
                             "context": envelope.map(context_payload),
@@ -951,6 +810,12 @@ impl SessionRunner {
             TurnCounts {
                 model_calls,
                 tool_calls: u64::from(tool_calls),
+                partial: agenda.iter().any(|item| {
+                    !matches!(
+                        item.status,
+                        AgendaStatus::Completed | AgendaStatus::Skipped | AgendaStatus::Blocked
+                    )
+                }),
             },
         )
     }
@@ -979,40 +844,6 @@ impl SessionRunner {
     }
 }
 
-fn todo_result_all_completed(output: &str) -> bool {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(output) else {
-        return false;
-    };
-    value.get("ok").and_then(serde_json::Value::as_bool) == Some(true)
-        && value
-            .get("todos")
-            .and_then(serde_json::Value::as_array)
-            .is_some_and(|todos| {
-                !todos.is_empty()
-                    && todos
-                        .iter()
-                        .all(|todo| todo.get("status").and_then(serde_json::Value::as_str) == Some("completed"))
-            })
-}
-
-/// A completed todo list proves the work the model actually started is done.
-///
-/// It never proves untouched agenda items ran: the model may replace the
-/// agenda-seeded todos with its own plan (an alarm wake in the middle of a
-/// routine inspection does exactly that), and a blanket settle would then
-/// report the skipped inspections as completed. Items stay `Pending` unless a
-/// skill was loaded (`InProgress`) or `complete_skill` settled them.
-fn settle_started_agenda(agenda: &mut [AgendaItem]) -> Vec<(String, String)> {
-    let mut settled = Vec::new();
-    for item in agenda {
-        if item.status == AgendaStatus::InProgress {
-            item.status = AgendaStatus::Completed;
-            settled.push((item.key.clone(), item.label.clone()));
-        }
-    }
-    settled
-}
-
 fn agenda_todos(agenda: &[AgendaItem]) -> Vec<Todo> {
     agenda
         .iter()
@@ -1027,12 +858,6 @@ fn agenda_todos(agenda: &[AgendaItem]) -> Vec<Todo> {
             active_form: item.label.clone(),
         })
         .collect()
-}
-
-fn agenda_key(args: &serde_json::Value) -> Option<&str> {
-    ["skill_name", "skillName", "name"]
-        .iter()
-        .find_map(|key| args.get(*key).and_then(|value| value.as_str()))
 }
 
 /// Envelope sizes recorded on `turn/end`. `None` means the loop reported no
@@ -1348,40 +1173,6 @@ mod tests {
     }
 
     #[test]
-    fn completed_todo_list_settles_only_started_skills() {
-        let mut agenda = vec![
-            AgendaItem {
-                key: "inspection".into(),
-                label: "巡检".into(),
-                status: AgendaStatus::Pending,
-            },
-            AgendaItem {
-                key: "alarm".into(),
-                label: "告警".into(),
-                status: AgendaStatus::InProgress,
-            },
-            AgendaItem {
-                key: "skip".into(),
-                label: "跳过".into(),
-                status: AgendaStatus::Skipped,
-            },
-        ];
-        let settled = super::settle_started_agenda(&mut agenda);
-        assert_eq!(
-            settled,
-            vec![("alarm".to_string(), "告警".to_string())],
-            "only the skill the model actually started is settled"
-        );
-        assert_eq!(
-            agenda[0].status,
-            AgendaStatus::Pending,
-            "an untouched skill must stay pending, not be reported as done"
-        );
-        assert_eq!(agenda[1].status, AgendaStatus::Completed);
-        assert_eq!(agenda[2].status, AgendaStatus::Skipped);
-    }
-
-    #[test]
     fn agenda_seeds_one_todo_per_skill() {
         let agenda = vec![
             AgendaItem {
@@ -1402,19 +1193,6 @@ mod tests {
         assert_eq!(todos[1].status, TodoStatus::Pending);
     }
 
-    #[test]
-    fn todo_result_settles_agenda_only_after_a_successful_all_completed_write() {
-        assert!(super::todo_result_all_completed(
-            r#"{"ok":true,"todos":[{"content":"a","status":"completed"},{"content":"b","status":"completed"}]}"#
-        ));
-        assert!(!super::todo_result_all_completed(
-            r#"{"ok":true,"todos":[{"content":"a","status":"completed"},{"content":"b","status":"pending"}]}"#
-        ));
-        assert!(!super::todo_result_all_completed(
-            r#"{"success":false,"error":"only one todo may move to completed"}"#
-        ));
-    }
-
     #[tokio::test]
     async fn runner_persists_and_acknowledges_tool_checkpoint() {
         let (runner, sink) = runner_and_sink();
@@ -1425,7 +1203,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn completed_turn_with_pending_todos_is_marked_incomplete() {
+    async fn pending_todos_are_a_view_and_do_not_mark_a_turn_incomplete() {
         let (runner, sink) = runner_and_sink();
         let todos = Arc::new(TodoStore::default());
         todos.replace(
@@ -1444,16 +1222,17 @@ mod tests {
 
         assert!(matches!(outcome, TurnOutcome::Completed { .. }));
         let events = sink.events.lock().await;
-        let incomplete = events
-            .iter()
-            .find(|event| event.event_type == "turn/incomplete")
-            .expect("incomplete event");
-        assert_eq!(incomplete.payload_json["pending"][0]["content"], "检查告警");
+        assert!(
+            !events.iter().any(|event| event.event_type == "turn/incomplete"),
+            "todos are the model's view, not the plan"
+        );
         let end = events
             .iter()
             .find(|event| event.event_type == "turn/end")
             .expect("turn end");
-        assert_eq!(end.payload_json["incomplete"], true);
+        assert_eq!(end.payload_json["incomplete"], false);
+        assert_eq!(end.payload_json["outcome"], "completed");
+        // The view is still reported for the timeline.
         assert_eq!(end.payload_json["pendingTodos"][0], "检查告警");
     }
 

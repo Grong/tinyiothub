@@ -11,6 +11,8 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use tinyiothub_agent::harness::{AgendaItem, AgendaStatus};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillEntry {
     pub key: String,
@@ -246,6 +248,41 @@ impl SkillSequencer {
         });
     }
 
+    /// The agenda implied by this turn's skill state.
+    ///
+    /// This is the single source the runner uses for `agenda/set|update` and
+    /// for the turn outcome: no second in-memory agenda copy.
+    pub fn agenda(&self, session_key: &str) -> Vec<AgendaItem> {
+        if session_key.is_empty() {
+            return Vec::new();
+        }
+        let guard = self.turns.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(turn) = guard.get(session_key) else {
+            return Vec::new();
+        };
+        turn.order
+            .iter()
+            .map(|entry| {
+                let status = if turn.active.as_ref().is_some_and(|active| active.key == entry.key) {
+                    AgendaStatus::InProgress
+                } else if let Some(done) = turn.finished.iter().find(|done| done.entry.key == entry.key) {
+                    match done.outcome {
+                        SkillOutcome::Completed => AgendaStatus::Completed,
+                        SkillOutcome::Skipped => AgendaStatus::Skipped,
+                        SkillOutcome::Blocked => AgendaStatus::Blocked,
+                    }
+                } else {
+                    AgendaStatus::Pending
+                };
+                AgendaItem {
+                    key: entry.key.clone(),
+                    label: entry.title.clone(),
+                    status,
+                }
+            })
+            .collect()
+    }
+
     /// 结算当前技能，并自动把下一个待执行技能设为 active。
     pub fn finish(&self, session_key: &str, outcome: SkillOutcome, summary: &str) -> FinishResult {
         if session_key.is_empty() {
@@ -350,6 +387,29 @@ mod tests {
         assert!(seq.active("s").is_none());
         // Agenda 之外的技能不受顺序限制
         assert!(seq.request("s", "visualization", "可视化").is_ok());
+    }
+
+    #[test]
+    fn agenda_reflects_started_settled_and_pending_skills() {
+        use tinyiothub_agent::harness::AgendaStatus;
+
+        let seq = SkillSequencer::new();
+        seq.begin("s", order(), true);
+        assert!(seq.agenda("s").iter().all(|item| item.status == AgendaStatus::Pending));
+
+        seq.request("s", "inspection", "巡检").unwrap();
+        assert_eq!(seq.agenda("s")[0].status, AgendaStatus::InProgress);
+
+        seq.finish("s", SkillOutcome::Completed, "完成");
+        let agenda = seq.agenda("s");
+        assert_eq!(agenda[0].status, AgendaStatus::Completed);
+        assert_eq!(agenda[1].status, AgendaStatus::InProgress);
+        assert_eq!(agenda[2].status, AgendaStatus::Pending);
+
+        seq.finish("s", SkillOutcome::Blocked, "设备无响应");
+        assert_eq!(seq.agenda("s")[1].status, AgendaStatus::Blocked);
+        seq.finish("s", SkillOutcome::Skipped, "不需要");
+        assert_eq!(seq.agenda("s")[2].status, AgendaStatus::Skipped);
     }
 
     #[test]

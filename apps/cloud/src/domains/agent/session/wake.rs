@@ -45,8 +45,7 @@ use crate::domains::agent::session::suppression::registry::{
     self, ResolvedSource, SemanticSessionEvent, SessionEventsCapture, SourceContext, SourceRegistry,
     WorkspaceSnapshotProvider,
 };
-use crate::domains::agent::session::todos::TodoStore;
-use crate::domains::agent::session::types::{PermissionMode, Todo, TodoStatus};
+use crate::domains::agent::session::types::PermissionMode;
 
 /// Assistant agent id 前缀。**不含冒号**：session key 的规范形状是
 /// `agent:<ws>:<assistant>/<session>`，id 里多一个 `:` 会让 `SessionKey::parse`
@@ -1312,7 +1311,6 @@ pub struct WakeRunner {
     pub(crate) db: Arc<Db>,
     pool: Arc<AgentPool>,
     events: Arc<dyn SessionEventSink>,
-    todos: Arc<TodoStore>,
     runner: Arc<SessionRunner>,
     system_prompts: Arc<tinyiothub_core::config::SystemPromptsConfig>,
     /// The same long-term memory selection the chat path injects.
@@ -1369,7 +1367,6 @@ impl WakeRunner {
             db,
             pool,
             events: runtime.events.clone(),
-            todos: runtime.todos.clone(),
             runner: runtime.runner.clone(),
             system_prompts: runtime.system_prompts.clone(),
             memory_source,
@@ -1384,7 +1381,6 @@ impl WakeRunner {
         db: Arc<Db>,
         pool: Arc<AgentPool>,
         events: Arc<dyn SessionEventSink>,
-        todos: Arc<TodoStore>,
         runner: Arc<SessionRunner>,
     ) -> Self {
         let memory_source = Some(default_memory_source(&db));
@@ -1392,7 +1388,6 @@ impl WakeRunner {
             db,
             pool,
             events,
-            todos,
             runner,
             system_prompts: Arc::new(tinyiothub_core::config::SystemPromptsConfig::default()),
             memory_source,
@@ -1994,7 +1989,7 @@ impl WakeRunner {
             turn
         };
         let (mut outcome, turn_health, turn_counts) = match turn {
-            Some((turn, health, counts)) => (outcome_with_todos(turn, &self.todos.get(&session_key)), health, counts),
+            Some((turn, health, counts)) => (outcome_with_partial(turn, counts.partial), health, counts),
             None => (WakeOutcome::Cancelled, Default::default(), TurnCounts::default()),
         };
         // Missing lifecycle/terminal events are failed evidence, never a
@@ -2515,11 +2510,10 @@ fn wake_context(
     context
 }
 
-fn outcome_with_todos(outcome: TurnOutcome, todos: &[Todo]) -> WakeOutcome {
+/// The plan fold decides partial; todos are the model's view only.
+fn outcome_with_partial(outcome: TurnOutcome, partial: bool) -> WakeOutcome {
     match outcome {
-        TurnOutcome::Completed { .. } if todos.iter().any(|todo| todo.status != TodoStatus::Completed) => {
-            WakeOutcome::Partial
-        }
+        TurnOutcome::Completed { .. } if partial => WakeOutcome::Partial,
         TurnOutcome::Completed { .. } => WakeOutcome::Completed,
         TurnOutcome::Cancelled { .. } => WakeOutcome::Cancelled,
         TurnOutcome::Failed { error } => WakeOutcome::Failed { error },
@@ -2708,8 +2702,7 @@ mod tests {
         let sink = Arc::new(RecordingSink::default());
         let contexts = Arc::new(TurnContextRegistry::default());
         let runner = Arc::new(SessionRunner::new(sink.clone(), contexts));
-        let todos = Arc::new(TodoStore::default());
-        let wake = WakeRunner::from_parts(db.clone(), agent_pool.clone(), sink.clone(), todos, runner);
+        let wake = WakeRunner::from_parts(db.clone(), agent_pool.clone(), sink.clone(), runner);
         (wake, agent_pool, sink)
     }
 
@@ -2752,29 +2745,24 @@ mod tests {
     }
 
     #[test]
-    fn outcome_with_todos_marks_partial() {
-        let incomplete = vec![Todo {
-            content: "巡检".into(),
-            status: TodoStatus::InProgress,
-            active_form: "巡检中".into(),
-        }];
+    fn outcome_with_partial_follows_the_plan_not_todos() {
         assert_eq!(
-            outcome_with_todos(
+            outcome_with_partial(
                 TurnOutcome::Completed {
                     text: String::new(),
                     tool_calls: 0
                 },
-                &incomplete
+                true
             ),
             WakeOutcome::Partial
         );
         assert_eq!(
-            outcome_with_todos(
+            outcome_with_partial(
                 TurnOutcome::Completed {
                     text: String::new(),
                     tool_calls: 0
                 },
-                &[]
+                false
             ),
             WakeOutcome::Completed
         );
@@ -3522,13 +3510,13 @@ mod tests {
             )
             .expect("agent pool"),
         );
-        let todos = Arc::new(TodoStore::default());
         let sessions: Arc<dyn SessionEventSink> = sink.clone();
         let runner = Arc::new(SessionRunner::new(
             sessions.clone(),
             Arc::new(TurnContextRegistry::default()),
         ));
-        let mut wake = WakeRunner::from_parts(db.clone(), agent_pool.clone(), sessions, todos.clone(), runner)
+        let todos = Arc::new(TodoStore::default());
+        let mut wake = WakeRunner::from_parts(db.clone(), agent_pool.clone(), sessions, runner)
             .with_memory_source(Arc::new(EmptyMemory));
         let snapshot_provider = with_snapshot.then(empty_workspace_snapshot_provider);
         if let Some(provider) = &snapshot_provider {
@@ -3686,9 +3674,8 @@ mod tests {
                 sessions.clone(),
                 Arc::new(TurnContextRegistry::default()),
             ));
-            let mut wake =
-                WakeRunner::from_parts(self.db.clone(), self.pool.clone(), sessions, self.todos.clone(), runner)
-                    .with_memory_source(Arc::new(EmptyMemory));
+            let mut wake = WakeRunner::from_parts(self.db.clone(), self.pool.clone(), sessions, runner)
+                .with_memory_source(Arc::new(EmptyMemory));
             if let Some(provider) = &self.snapshot_provider {
                 wake = wake.with_snapshot_provider(provider.clone());
             }
@@ -3842,7 +3829,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn partial_todos_fail_the_full_attempt() {
+    async fn pending_todos_do_not_fail_a_complete_plan() {
         let fixture = lifecycle_fixture(SuppressionMode::Enforce, None, true).await;
         fixture.todos.replace(
             &lifecycle_session_key(),
@@ -3854,12 +3841,11 @@ mod tests {
         );
 
         let report = fixture.run().await;
-        assert_eq!(report.outcome, WakeOutcome::Partial);
-        let state = fixture.state().await;
-        assert_eq!(state.latest_outcome, "full_failed");
-        assert!(state.baseline_state_id.is_none());
-        assert!(!state.baseline_is_eligible());
-        assert!(!fixture.preflight().await.would_skip);
+        assert_eq!(
+            report.outcome,
+            WakeOutcome::Completed,
+            "todos are the model's view, not the plan"
+        );
     }
 
     #[tokio::test]
@@ -4361,13 +4347,7 @@ mod tests {
             sink.clone(),
             Arc::new(TurnContextRegistry::default()),
         ));
-        let wake = WakeRunner::from_parts(
-            db.clone(),
-            fixture.pool.clone(),
-            sink,
-            Arc::new(TodoStore::default()),
-            runner,
-        );
+        let wake = WakeRunner::from_parts(db.clone(), fixture.pool.clone(), sink, runner);
         wake.record_confirmed_false_skip(
             "ws",
             "turn-false-skip",
