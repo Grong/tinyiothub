@@ -136,6 +136,14 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 - 测试：sequencer 13、complete_skill 2、tool 97、runner 11 全绿。
 - **未做（需要改工具/审批层）**：证据里的 approval / Effect 引用。`approval/requested`、`approval/resolved` 事件已存在且带 `approvalId`，但它们由审批层直接写 `session_events`，不经 runner 的 `TurnEvent` 流；要进 Plan 证据需要工具/审批层回写证据，属于下一项改动。
 
+## 0.9 收口清理（2026-12-15）
+
+- `SkillSequencer` 更名为 **`SkillState`**（`session/skill_state.rs`）——它已经不只是排序器，而是会话技能状态的唯一写者（order/active/evidence/pending_write/declared tools）。
+- **`SkillGateTool` 包装器删除**，技能门变成 agent loop 的 **pre-execute hook**：`ToolGate` + `ToolGateHook`（`on_tool_call` 返回 `Skip(reason)`），runner 在唤醒轮安装、聊天轮清空；判定逻辑在 `session/skill_gate.rs`（`gate_message`），带单测。`apply_permission_guard` 不再对每个工具再包一层 gate。
+- 顺带修正：被拦下的工作工具以前以 `success:true` 返回，会被 runner 当成"有工具结果"；现在走 `Skip(reason)`，不再算证据。
+- 测试：agent 154、tool 97、session 449 全绿。
+- 备注：第 1 节与第 4 节中关于 `SkillGateTool` 的旧描述是历史记录，已被本节替代。
+
 ## 1. 问题与基线
 
 **一句话问题**：本轮计划没有"对象"。它散在 `TURN_BRIEF.md`、runner 的局部 `agenda`、内存 `TodoStore`、内存 `SkillState` 四处；`turn/end` 从其中两处现场推算结果。计划没有身份、不能跨轮存活、不能拒绝过期写入、模型能看到的内容与日志不一致。
