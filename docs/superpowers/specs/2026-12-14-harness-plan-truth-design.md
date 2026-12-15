@@ -55,6 +55,16 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 - 测试：runner 11、skill_sequencer 10、wake 41、tool 96、agent 150 全绿；实时验证（04:25 事件唤醒）2/2 完成、无 auto 结算、`pendingAgenda=[]`。
 - 未做（按计划留到 P4）：写动作的 Verify（回读）证据；证据门目前只要求 ≥1 条成功工具结果。
 
+## 0.3 P2 执行结果（2026-12-15）
+
+- **跨轮计划**：新增 `plan.v1` 投影（`crates/agent/src/harness/plan.rs`、`apps/cloud/.../session/projection.rs`）。它只折 `agenda/set` 里 `planKind=scheduled` 的计划，按 `turnId` 归集 `agenda/update` 与 `skill/*`；事件/聊天轮次不创建、不替换它。持久化复用 `session_projection_snapshots`（version/cursor）。
+- **续跑判定**（只在定时唤醒）：`sha256(TURN_BRIEF.md)` + 计划内每个技能的 version 组成模板；与未结计划模板一致、且 `rounds < 6` 时，把 `carried_items()` 作为本轮 agenda（`InProgress` 重置为 `Pending`），`rounds+1`。不一致或轮数用尽则开新计划。
+- **写入**：`agenda/set` 增加 `planKind` / `template` / `rounds` 字段；runner 用 `SkillSequencer::begin_resumed` 恢复已终态项（不重做），未完成项等模型重新 `get_skill`（顺序门仍生效）。
+- **崩溃恢复**：重启后计划从日志 fold；被中断的 `InProgress` 续跑时按 `Pending` 重新开始（不拿半截证据计数）。
+- 测试：`harness::plan` 4、`skill_sequencer` 11、`projection` 11、`session::wake::` 41、`session::runner::` 11 全绿。
+- 与设计的偏差：轮数用尽目前是"开新计划"，不是设计里的 `Blocked{rounds-exhausted}`；等 P3 的 surface/状态展示一起补。
+- 未做：`Blocked{approval-pending}` 的恢复（P3）；手动/事件轮不续跑（按设计）。
+
 ## 1. 问题与基线
 
 **一句话问题**：本轮计划没有"对象"。它散在 `TURN_BRIEF.md`、runner 的局部 `agenda`、内存 `TodoStore`、内存 `SkillSequencer` 四处；`turn/end` 从其中两处现场推算结果。计划没有身份、不能跨轮存活、不能拒绝过期写入、模型能看到的内容与日志不一致。
