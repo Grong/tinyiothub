@@ -101,6 +101,25 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 - 测试：agent 154、tool 96、runner 11、prompt 59、skills 46、skills_seed 11、wake 41 全绿。
 - 下一步（P3c）：裁剪大工具的 schema（todo_write / alarm_list / read_device / search_knowledge / query_events）而不是继续删能力工具，目标全部 ≤1.5k。
 
+## 0.6 P3c 执行结果（2026-12-15）
+
+- 裁的是**描述与 schema 文本**，不是能力工具：
+  - todo_write 253→165、alarm_list 267→186、read_device 233→170、search_knowledge 233→149、query_events 200→138、get_skill 165→101、complete_skill 169→132。
+- 实测（同一日志 `scoped tool set advertised`）：
+
+| 技能 | 工具数 | tokens |
+|---|---|---|
+| alarm-management | 7 | **1042** |
+| troubleshooting | 9 | **1214** |
+| energy-saving | 10 | **1287** |
+| video-inspection | 10 | **1320** |
+| inspection | 10 | **1376** |
+
+**5 个定时技能全部 ≤1.5k**；全量 24 工具 5260 → 1042–1376（−74% ~ −80%）。固定 harness 从 587 降到 398（get_skill 101 + complete_skill 132 + todo_write 165）。
+
+- 验证：tool 96、prompt 59、alarm_mcp 4、session tools 10、agent 154、runner 11 全绿；09:06 定时轮 5/5 完成（outcome completed，pendingAgenda=[]，26 次模型调用 / 33 次工具调用）。
+- 下一步：P4（写动作的 Verify 回读证据与 Effect/审批绑定）。
+
 ## 1. 问题与基线
 
 **一句话问题**：本轮计划没有"对象"。它散在 `TURN_BRIEF.md`、runner 的局部 `agenda`、内存 `TodoStore`、内存 `SkillSequencer` 四处；`turn/end` 从其中两处现场推算结果。计划没有身份、不能跨轮存活、不能拒绝过期写入、模型能看到的内容与日志不一致。
