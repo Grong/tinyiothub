@@ -318,14 +318,11 @@ impl SessionRunner {
         }
         let tool_scope = agent.tool_scope_slot();
         if let Some(slot) = &tool_scope {
-            // A wake plan starts with harness plumbing only: work tools ride
-            // with the skill that declares them.
-            let initial = if context.enforce_agenda_order && !agenda.is_empty() {
-                Some(HARNESS_TOOLS.iter().map(|name| name.to_string()).collect())
-            } else {
-                None
-            };
-            *slot.lock().unwrap_or_else(|error| error.into_inner()) = initial;
+            // Start a turn with the full tool set: the SkillGate still forces
+            // the first skill load, and a skill that declares `tools:` narrows
+            // the set only once its body is loaded. (A harness-only start made
+            // the model reach for spawn_subagent/ask_user instead of a skill.)
+            *slot.lock().unwrap_or_else(|error| error.into_inner()) = None;
         }
         if !agenda.is_empty() {
             let _ = self
