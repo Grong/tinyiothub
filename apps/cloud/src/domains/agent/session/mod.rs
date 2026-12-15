@@ -32,7 +32,8 @@ pub mod ports;
 pub mod projection;
 pub mod questions;
 pub mod runner;
-pub mod skill_sequencer;
+pub mod skill_gate;
+pub mod skill_state;
 pub mod skills_seed;
 pub mod subagent;
 pub mod suppression;
@@ -54,13 +55,13 @@ pub use context::*;
 pub use events::*;
 pub use questions::QuestionBroker;
 pub use runner::{SessionRunner, TurnObserver, TurnOutcome};
-pub use skill_sequencer::{SkillEntry, SkillOutcome, SkillSequencer};
+pub use skill_state::{SkillEntry, SkillOutcome, SkillState};
 pub use skills_seed::{
     ensure_builtin_skills, ensure_global_skills, ensure_inspection_skill, ensure_video_inspection_skill,
 };
 pub use subagent::{SubagentReport, SubagentRequest, SubagentRunner, SubagentSlot, SubagentStatus};
 pub use todos::TodoStore;
-pub use tool_guard::{APPROVAL_TIMEOUT, PermissionGuardTool, SkillGateTool};
+pub use tool_guard::{APPROVAL_TIMEOUT, PermissionGuardTool};
 pub use trigger::{TRIGGER_TICK_INTERVAL, TriggerRouter};
 pub use types::*;
 pub use wake::{WakeExecutor, WakeOutcome, WakeReport, WakeRunner, assistant_agent_id, build_wake_message};
@@ -78,7 +79,7 @@ pub struct SessionRuntime {
     pub questions: Arc<QuestionBroker>,
     pub approvals: Arc<ApprovalBroker>,
     pub subagents: Arc<SubagentSlot>,
-    pub skills: Arc<SkillSequencer>,
+    pub skills: Arc<SkillState>,
     pub runner: Arc<SessionRunner>,
     pub live: Arc<SessionLiveHub>,
     pub system_prompts: Arc<tinyiothub_core::config::SystemPromptsConfig>,
@@ -93,7 +94,7 @@ impl SessionRuntime {
         let questions = Arc::new(QuestionBroker::default());
         let approvals = Arc::new(ApprovalBroker::default());
         let subagents = Arc::new(SubagentSlot::default());
-        let skills = Arc::new(SkillSequencer::new());
+        let skills = Arc::new(SkillState::new());
         let runner = Arc::new(
             SessionRunner::new(events.clone(), contexts.clone())
                 .with_todos(todos.clone())

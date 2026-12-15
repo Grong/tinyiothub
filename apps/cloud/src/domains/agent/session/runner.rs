@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 use super::agenda::load_turn_agenda;
 use super::context::{TurnContext, TurnContextRegistry};
 use super::events::{SessionEventSink, session_event};
-use super::skill_sequencer::{SkillEntry, SkillOutcome, SkillSequencer};
+use super::skill_state::{SkillEntry, SkillOutcome, SkillState};
 use super::suppression::audit::{WakeAttempt, attempt_event};
 use super::todos::TodoStore;
 use super::types::{Todo, TodoStatus};
@@ -193,7 +193,7 @@ pub struct SessionRunner {
     events: Arc<dyn SessionEventSink>,
     contexts: Arc<TurnContextRegistry>,
     todos: Option<Arc<TodoStore>>,
-    skills: Option<Arc<SkillSequencer>>,
+    skills: Option<Arc<SkillState>>,
 }
 
 /// Accumulates per-model-call usage into one `turn/end` payload.
@@ -252,7 +252,7 @@ impl SessionRunner {
     }
 
     /// 本轮技能顺序状态机：一次只允许一个技能，结算后自动推进到下一个。
-    pub fn with_skills(mut self, skills: Arc<SkillSequencer>) -> Self {
+    pub fn with_skills(mut self, skills: Arc<SkillState>) -> Self {
         self.skills = Some(skills);
         self
     }
@@ -335,6 +335,19 @@ impl SessionRunner {
             })));
         } else {
             agent.set_tool_scope_provider(None);
+        }
+        // Pre-execute gate: wake turns must load the first agenda skill before
+        // work tools; chat turns run ungated.
+        if context.enforce_agenda_order
+            && let Some(sequencer) = &self.skills
+        {
+            let skills = Arc::clone(sequencer);
+            let session_key = context.session_key.clone();
+            agent.set_tool_gate(Some(Arc::new(move |tool| {
+                crate::domains::agent::session::skill_gate::gate_message(&skills, &session_key, tool)
+            })));
+        } else {
+            agent.set_tool_gate(None);
         }
         if !agenda.is_empty() {
             let _ = self

@@ -18,7 +18,7 @@ use sha2::Digest;
 
 use crate::harness::{GuardDecision, ToolGuard};
 use crate::port::events::TurnEvent;
-use crate::port::runtime::{AgentLoop, AgentLoopConfig, AgentLoopHandle, SteeringBuffer, ToolScopeProvider};
+use crate::port::runtime::{AgentLoop, AgentLoopConfig, AgentLoopHandle, SteeringBuffer, ToolGate, ToolScopeProvider};
 
 use super::memory::PortMemoryAsConversation;
 use super::provider::{PortModelAsRig, port_messages_to_rig};
@@ -116,6 +116,8 @@ pub struct RigAgentLoop {
     seeded_tokens: std::sync::atomic::AtomicU64,
     /// Per-turn provider of the model-visible tool set (read at each request).
     tool_scope_provider: Arc<std::sync::Mutex<Option<ToolScopeProvider>>>,
+    /// Per-turn pre-execute gate, checked before a tool call is dispatched.
+    tool_gate: Arc<std::sync::Mutex<Option<ToolGate>>>,
     /// Per-tool schema token cost, for measuring the narrowed tool set.
     tool_tokens: Arc<std::collections::HashMap<String, u64>>,
     /// Last (tool count, tokens) scope logged for the measurement line.
@@ -136,6 +138,7 @@ impl RigAgentLoop {
             envelope: crate::context::EnvelopeReport::default(),
             seeded_tokens: std::sync::atomic::AtomicU64::new(0),
             tool_scope_provider: Arc::new(std::sync::Mutex::new(None)),
+            tool_gate: Arc::new(std::sync::Mutex::new(None)),
             tool_tokens: Arc::new(std::collections::HashMap::new()),
             tool_scope_logged: Arc::new(std::sync::Mutex::new(None)),
         }
@@ -348,6 +351,21 @@ impl AgentHook for ToolCheckpointHook {
     }
 }
 
+/// Skips a tool call when the per-turn pre-execute gate gives a reason.
+struct ToolGateHook {
+    gate: Arc<std::sync::Mutex<Option<ToolGate>>>,
+}
+
+impl AgentHook for ToolGateHook {
+    async fn on_tool_call(&self, _ctx: &HookContext, event: ToolCallEvent<'_>) -> ToolCallAction {
+        let gate = self.gate.lock().unwrap_or_else(|error| error.into_inner()).clone();
+        match gate.and_then(|gate| gate(event.tool_name)) {
+            Some(reason) => ToolCallAction::Skip(reason),
+            None => ToolCallAction::Run,
+        }
+    }
+}
+
 /// Narrows the advertised tools for each model request from the shared slot.
 struct ToolScopeHook {
     provider: Arc<std::sync::Mutex<Option<ToolScopeProvider>>>,
@@ -544,6 +562,9 @@ impl AgentLoop for RigAgentLoop {
                 provider: Arc::clone(&self.tool_scope_provider),
                 tool_tokens: Arc::clone(&self.tool_tokens),
                 logged: Arc::clone(&self.tool_scope_logged),
+            })
+            .add_hook(ToolGateHook {
+                gate: Arc::clone(&self.tool_gate),
             });
         // conversation_memory=false：历史由 cloud DB 每轮 seed，经 .history() 传入。
         let seeded = self.seeded_history().await;
@@ -701,6 +722,10 @@ impl AgentLoop for RigAgentLoop {
             .tool_scope_provider
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = provider;
+    }
+
+    fn set_tool_gate(&self, gate: Option<ToolGate>) {
+        *self.tool_gate.lock().unwrap_or_else(|error| error.into_inner()) = gate;
     }
 }
 

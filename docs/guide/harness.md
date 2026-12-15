@@ -188,7 +188,7 @@ subagent/started · subagent/completed · approval/requested · approval/resolve
 | Turn 执行入口 | `apps/cloud/src/domains/agent/session/runner.rs` |
 | 触发（只产 wake） | `apps/cloud/src/domains/agent/session/trigger.rs` |
 | Wake 执行 | `apps/cloud/src/domains/agent/session/wake.rs` |
-| Agenda / 技能顺序 | `session/agenda.rs` · `session/skill_sequencer.rs` |
+| Agenda / 技能顺序 | `session/agenda.rs` · `session/skill_state.rs` |
 | `todo_write` / `ask_user` / `spawn_subagent` | `session/tools/` |
 | 会话状态 | `session/todos.rs` · `questions.rs` · `approvals.rs` |
 | HUD 投影 | `session/hud.rs` |

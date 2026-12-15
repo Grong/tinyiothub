@@ -48,20 +48,20 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 
 ## 0.2 P1 执行结果（2026-12-15）
 
-- **单一写入者**：runner 不再自己维护/修改 agenda；`agenda/update` 由 `SkillSequencer::agenda()` 派生，在 `get_skill` / `complete_skill` 的 tool result 后统一发出；`turn/end` 的 outcome、pendingAgenda、`TurnCounts.partial` 只看计划。
+- **单一写入者**：runner 不再自己维护/修改 agenda；`agenda/update` 由 `SkillState::agenda()` 派生，在 `get_skill` / `complete_skill` 的 tool result 后统一发出；`turn/end` 的 outcome、pendingAgenda、`TurnCounts.partial` 只看计划。
 - **删除自动完成**：todo 全完成的自动结算、final answer 的兜底结算都删除。完成只剩 `complete_skill`（带证据门）。`settle_started_agenda`、`todo_result_all_completed`、`agenda_key` 随之删除。
 - **todos 回到视图**：`pendingTodos` 仍在 payload，但不再影响 outcome / incomplete / WakeOutcome；`WakeRunner` 的 `partial` 改从 `TurnCounts.partial`（计划 fold）来，不再读 TodoStore。
-- **保留**：`SkillGateTool` 仍是"加载第一个技能前禁止工作工具"的守卫（读同一计划状态）；`SkillSequencer` 类型保留，它现在就是计划的持有者——内存里不再有第二份 agenda。
-- 测试：runner 11、skill_sequencer 10、wake 41、tool 96、agent 150 全绿；实时验证（04:25 事件唤醒）2/2 完成、无 auto 结算、`pendingAgenda=[]`。
+- **保留**：`SkillGateTool` 仍是"加载第一个技能前禁止工作工具"的守卫（读同一计划状态）；`SkillState` 类型保留，它现在就是计划的持有者——内存里不再有第二份 agenda。
+- 测试：runner 11、skill_state 10、wake 41、tool 96、agent 150 全绿；实时验证（04:25 事件唤醒）2/2 完成、无 auto 结算、`pendingAgenda=[]`。
 - 未做（按计划留到 P4）：写动作的 Verify（回读）证据；证据门目前只要求 ≥1 条成功工具结果。
 
 ## 0.3 P2 执行结果（2026-12-15）
 
 - **跨轮计划**：新增 `plan.v1` 投影（`crates/agent/src/harness/plan.rs`、`apps/cloud/.../session/projection.rs`）。它只折 `agenda/set` 里 `planKind=scheduled` 的计划，按 `turnId` 归集 `agenda/update` 与 `skill/*`；事件/聊天轮次不创建、不替换它。持久化复用 `session_projection_snapshots`（version/cursor）。
 - **续跑判定**（只在定时唤醒）：`sha256(TURN_BRIEF.md)` + 计划内每个技能的 version 组成模板；与未结计划模板一致、且 `rounds < 6` 时，把 `carried_items()` 作为本轮 agenda（`InProgress` 重置为 `Pending`），`rounds+1`。不一致或轮数用尽则开新计划。
-- **写入**：`agenda/set` 增加 `planKind` / `template` / `rounds` 字段；runner 用 `SkillSequencer::begin_resumed` 恢复已终态项（不重做），未完成项等模型重新 `get_skill`（顺序门仍生效）。
+- **写入**：`agenda/set` 增加 `planKind` / `template` / `rounds` 字段；runner 用 `SkillState::begin_resumed` 恢复已终态项（不重做），未完成项等模型重新 `get_skill`（顺序门仍生效）。
 - **崩溃恢复**：重启后计划从日志 fold；被中断的 `InProgress` 续跑时按 `Pending` 重新开始（不拿半截证据计数）。
-- 测试：`harness::plan` 4、`skill_sequencer` 11、`projection` 11、`session::wake::` 41、`session::runner::` 11 全绿。
+- 测试：`harness::plan` 4、`skill_state` 11、`projection` 11、`session::wake::` 41、`session::runner::` 11 全绿。
 - 与设计的偏差：轮数用尽目前是"开新计划"，不是设计里的 `Blocked{rounds-exhausted}`；等 P3 的 surface/状态展示一起补。
 - 未做：`Blocked{approval-pending}` 的恢复（P3）；手动/事件轮不续跑（按设计）。
 
@@ -73,7 +73,7 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 
 ## 0.4 P3 执行结果（2026-12-15）
 
-- **技能声明工具**：技能 frontmatter 新增 `tools:`（逗号分隔）；`LoadedSkill.tools: Option<Vec<String>>`；`get_skill` 对未知工具名报错并回滚、成功时把声明写入 `SkillSequencer`；`complete_skill` 自动接续时同样记录并过滤未知名。内置技能模板已声明（builtin rev 4，旧工作区副本随之更新）。
+- **技能声明工具**：技能 frontmatter 新增 `tools:`（逗号分隔）；`LoadedSkill.tools: Option<Vec<String>>`；`get_skill` 对未知工具名报错并回滚、成功时把声明写入 `SkillState`；`complete_skill` 自动接续时同样记录并过滤未知名。内置技能模板已声明（builtin rev 4，旧工作区副本随之更新）。
 - **按请求收窄**：`AgentLoop` 新增 `tool_scope_slot()`；rig 适配器用 `RequestPatch.active_tools`（`on_completion_call` 钩子）只向模型声明当前技能工具 + harness 工具；runner 在 `get_skill` / `complete_skill` 的 tool result 后更新槽位。
 - **实测**（日志 `scoped tool set advertised`）：全量 24 工具 = 5260 tokens；收窄后 **11 工具 / 2036 tokens**（告警管理）、**14 工具 / 2369 tokens**（故障诊断）——**−55% ~ −61%**，尚未达到 1.5k 目标。
 - **现场修正**：唤醒轮一开始若只给 harness 工具，模型会去 `spawn_subagent` / `ask_user` 而不是 `get_skill`（07:15 事件轮实测）。已改为**开局全量工具**、由 SkillGate 强制先加载第一个技能；技能正文加载后才收窄。
@@ -97,7 +97,7 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 
 5 个定时技能里 1 个达到 ≤1.5k，3 个超 7%–9%，inspection 超 18%。余量主要在固定成本（get_skill 165 / complete_skill 169 / todo_write 253）与 schema 本身（alarm_list 267、read_device 233、search_knowledge 233、query_events 200）。
 
-- **修掉一个竞态**：原先 runner 在事件转发任务里异步更新工具槽位，模型在 `complete_skill` 后立刻的下一次请求可能读到旧技能的工具集（08:33 的 video-inspection 因此误判"没有抓拍工具"而跳过）。改成 `ToolScopeProvider`：runner 在轮次开始安装闭包，rig 每次请求时**同步**读 `SkillSequencer.active_tools`。08:47 的定时轮 5/5 全部完成（video-inspection 恢复 completed）。
+- **修掉一个竞态**：原先 runner 在事件转发任务里异步更新工具槽位，模型在 `complete_skill` 后立刻的下一次请求可能读到旧技能的工具集（08:33 的 video-inspection 因此误判"没有抓拍工具"而跳过）。改成 `ToolScopeProvider`：runner 在轮次开始安装闭包，rig 每次请求时**同步**读 `SkillState.active_tools`。08:47 的定时轮 5/5 全部完成（video-inspection 恢复 completed）。
 - 测试：agent 154、tool 96、runner 11、prompt 59、skills 46、skills_seed 11、wake 41 全绿。
 - 下一步（P3c）：裁剪大工具的 schema（todo_write / alarm_list / read_device / search_knowledge / query_events）而不是继续删能力工具，目标全部 ≤1.5k。
 
@@ -122,7 +122,7 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 
 ## 0.7 P4 执行结果（2026-12-15）
 
-- `SkillSequencer` 增加 `pending_write`：runner 在成功 tool result 上按 canonical 工具名分类——设备写（set_device / call_device / invoke_action / send_command / stop / run_composite）置位，任何成功的只读工具结果清除。
+- `SkillState` 增加 `pending_write`：runner 在成功 tool result 上按 canonical 工具名分类——设备写（set_device / call_device / invoke_action / send_command / stop / run_composite）置位，任何成功的只读工具结果清除。
 - 两条完成路径都受约束：`complete_skill(completed)` 在 `pending_write` 时拒绝（提示先读回，无法读回用 blocked）；final-answer 的带证据自动结算也要求 `!pending_write`。
 - 现场验证（09:17 定时轮，24 次模型调用 / 36 次工具调用）：证据门在 video-inspection 上拒绝 2 次"写后未读回"，模型随后读回重试，**5/5 全部 completed**、`pendingAgenda=[]`。
 - 测试：新增 sequencer 写→读回测试、complete_skill 拒绝/通过测试；tool 97、runner 11、wake 41 全绿。
@@ -138,7 +138,7 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 
 ## 1. 问题与基线
 
-**一句话问题**：本轮计划没有"对象"。它散在 `TURN_BRIEF.md`、runner 的局部 `agenda`、内存 `TodoStore`、内存 `SkillSequencer` 四处；`turn/end` 从其中两处现场推算结果。计划没有身份、不能跨轮存活、不能拒绝过期写入、模型能看到的内容与日志不一致。
+**一句话问题**：本轮计划没有"对象"。它散在 `TURN_BRIEF.md`、runner 的局部 `agenda`、内存 `TodoStore`、内存 `SkillState` 四处；`turn/end` 从其中两处现场推算结果。计划没有身份、不能跨轮存活、不能拒绝过期写入、模型能看到的内容与日志不一致。
 
 真实数据（`data/agents/ws-default-001/harness/harness.db`，12-01 起，有 agenda 且 completed 的轮次）：
 
@@ -326,7 +326,7 @@ pub struct Evidence {
 ### 3.14 切流与清理
 
 - **P0 只读**：注册 `plan` 单元，从现有事件 fold；不改写入、不改 UI、不改行为；产出历史回放报告。
-- **P1**：runner 以 fold 为唯一权威；转移函数统一入口（`tools/pre-execute` 式）；证据由 runner 产出；删除自动结算、`SkillGateTool`、`SkillSequencer` 内存状态；shadow 双跑 ≥40 轮且差异 0 才切；回滚开关两周内删除。
+- **P1**：runner 以 fold 为唯一权威；转移函数统一入口（`tools/pre-execute` 式）；证据由 runner 产出；删除自动结算、`SkillGateTool`、`SkillState` 内存状态；shadow 双跑 ≥40 轮且差异 0 才切；回滚开关两周内删除。
 - **P2**：续跑（inbox 认领、rounds、模板版本、崩溃恢复）。
 - **P3**：技能 `tools:` 与渐进披露。
 - **P4**：Evidence ↔ Effect/审批回读的强绑定（若 P1 未覆盖）。

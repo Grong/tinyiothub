@@ -1,7 +1,7 @@
 // 结算当前技能，并把下一个技能的正文直接交给模型。
 //
 // 一轮里的技能顺序由 TURN_BRIEF 决定（`session/agenda.rs`），状态机在
-// `session/skill_sequencer.rs`。这个工具只做三件事：结算、发事件、把下一个技能
+// `session/skill_state.rs`。这个工具只做三件事：结算、发事件、把下一个技能
 // 正文回灌，让模型不需要（也不允许）提前批量加载技能。
 
 use async_trait::async_trait;
@@ -13,14 +13,14 @@ use tinyiothub_agent::port::tool::{Tool, ToolResult};
 use super::get_skill::read_skill_content;
 use crate::domains::agent::session::context::TurnContextRegistry;
 use crate::domains::agent::session::events::{SessionEventSink, session_event};
-use crate::domains::agent::session::skill_sequencer::{FinishedSkill, SkillOutcome, SkillSequencer};
+use crate::domains::agent::session::skill_state::{FinishedSkill, SkillOutcome, SkillState};
 
 pub struct CompleteSkillTool {
     workspace_id: String,
     agent_id: Option<String>,
     contexts: Arc<TurnContextRegistry>,
     events: Option<Arc<dyn SessionEventSink>>,
-    skills: Arc<SkillSequencer>,
+    skills: Arc<SkillState>,
 }
 
 impl CompleteSkillTool {
@@ -29,7 +29,7 @@ impl CompleteSkillTool {
         agent_id: Option<String>,
         contexts: Arc<TurnContextRegistry>,
         events: Arc<dyn SessionEventSink>,
-        skills: Arc<SkillSequencer>,
+        skills: Arc<SkillState>,
     ) -> Self {
         Self {
             workspace_id,
@@ -122,7 +122,7 @@ impl Default for CompleteSkillTool {
             agent_id: None,
             contexts: Arc::new(TurnContextRegistry::default()),
             events: None,
-            skills: Arc::new(SkillSequencer::new()),
+            skills: Arc::new(SkillState::new()),
         }
     }
 }
@@ -294,7 +294,7 @@ mod tests {
     use super::*;
     use crate::domains::agent::session::context::{TurnContext, TurnContextRegistry};
     use crate::domains::agent::session::events::test_support::RecordingSink;
-    use crate::domains::agent::session::skill_sequencer::SkillEntry;
+    use crate::domains::agent::session::skill_state::SkillEntry;
 
     const SESSION: &str = "agent:ws-default-001:agent_main/s1";
 
@@ -302,7 +302,7 @@ mod tests {
     async fn settles_and_returns_next_skill_body() {
         let contexts = Arc::new(TurnContextRegistry::default());
         let sink = Arc::new(RecordingSink::default());
-        let skills = Arc::new(SkillSequencer::new());
+        let skills = Arc::new(SkillState::new());
         let tool = CompleteSkillTool::new(
             "ws-default-001".to_string(),
             Some("agent_main".to_string()),
@@ -352,7 +352,7 @@ mod tests {
     async fn completed_write_skill_requires_a_read_back() {
         let contexts = Arc::new(TurnContextRegistry::default());
         let sink = Arc::new(RecordingSink::default());
-        let skills = Arc::new(SkillSequencer::new());
+        let skills = Arc::new(SkillState::new());
         let tool = CompleteSkillTool::new(
             "ws-default-001".to_string(),
             Some("agent_main".to_string()),

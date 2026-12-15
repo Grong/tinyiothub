@@ -149,7 +149,6 @@ pub fn chat_builtin_tools_provider(
                     crate::domains::thing::service::ThingService::new(db_pool.clone()),
                 )),
             )),
-            session.skills.clone(),
         )
     })
 }
@@ -163,7 +162,6 @@ pub(crate) fn apply_permission_guard(
     approvals: std::sync::Arc<crate::domains::agent::session::ApprovalBroker>,
     events: std::sync::Arc<dyn crate::domains::agent::session::SessionEventSink>,
     labels: Option<std::sync::Arc<crate::domains::agent::session::ThingApprovalLabels>>,
-    skills: std::sync::Arc<crate::domains::agent::session::skill_sequencer::SkillSequencer>,
 ) -> Vec<(Box<dyn Tool>, ToolSafety)> {
     let Some(agent_id) = agent_id else {
         return tools;
@@ -187,17 +185,7 @@ pub(crate) fn apply_permission_guard(
                     .with_labels(labels.clone()),
                 )
             };
-            // Wake turns must load the agenda's first skill before using work
-            // tools; chat turns pass through (`enforce_agenda_order` false).
-            (
-                Box::new(crate::domains::agent::session::SkillGateTool::new(
-                    guarded,
-                    agent_id.clone(),
-                    contexts.clone(),
-                    skills.clone(),
-                )) as Box<dyn Tool>,
-                safety,
-            )
+            (guarded, safety)
         })
         .collect()
 }
@@ -339,7 +327,6 @@ mod tests {
             Arc::new(ApprovalBroker::default()),
             Arc::new(RecordingSink::default()),
             None,
-            Arc::new(crate::domains::agent::session::skill_sequencer::SkillSequencer::new()),
         );
         assert_eq!(guarded.len(), 2);
 
@@ -366,7 +353,6 @@ mod tests {
             Arc::new(ApprovalBroker::default()),
             Arc::new(RecordingSink::default()),
             None,
-            Arc::new(crate::domains::agent::session::skill_sequencer::SkillSequencer::new()),
         );
         let result = guarded.pop().unwrap().0.execute(serde_json::json!({})).await.unwrap();
         assert!(!result.success);

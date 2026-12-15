@@ -116,11 +116,11 @@ impl TurnSkills {
 /// 状态是「每轮」的：runner 在 turn 开始重置、结束清理。进程重启会中断该轮，
 /// 新轮次从 TURN_BRIEF 重新开始，所以这里不做持久化。
 #[derive(Debug, Default)]
-pub struct SkillSequencer {
+pub struct SkillState {
     turns: Mutex<HashMap<String, TurnSkills>>,
 }
 
-impl SkillSequencer {
+impl SkillState {
     pub fn new() -> Self {
         Self::default()
     }
@@ -481,7 +481,7 @@ mod tests {
 
     #[test]
     fn one_skill_at_a_time() {
-        let seq = SkillSequencer::new();
+        let seq = SkillState::new();
         seq.begin("s", order(), true);
         assert!(seq.request("s", "inspection", "巡检").is_ok());
         // 第二个技能必须等结算
@@ -493,7 +493,7 @@ mod tests {
 
     #[test]
     fn finish_advances_automatically() {
-        let seq = SkillSequencer::new();
+        let seq = SkillState::new();
         seq.begin("s", order(), true);
         seq.request("s", "inspection", "巡检").unwrap();
         let result = seq.finish("s", SkillOutcome::Completed, "12 台设备正常");
@@ -506,7 +506,7 @@ mod tests {
 
     #[test]
     fn blocked_and_skipped_continue_to_next() {
-        let seq = SkillSequencer::new();
+        let seq = SkillState::new();
         seq.begin("s", order(), true);
         seq.request("s", "inspection", "巡检").unwrap();
         let skipped = seq.finish("s", SkillOutcome::Blocked, "逆变器无响应");
@@ -521,7 +521,7 @@ mod tests {
 
     #[test]
     fn out_of_order_agenda_load_is_rejected_when_idle() {
-        let seq = SkillSequencer::new();
+        let seq = SkillState::new();
         seq.begin("s", order(), true);
         let err = seq.request("s", "alarm-management", "告警管理").unwrap_err();
         assert_eq!(err, RequestBlock::OutOfOrder(SkillEntry::new("inspection", "巡检")));
@@ -535,7 +535,7 @@ mod tests {
     fn begin_resumed_keeps_settled_items_and_restarts_interrupted_work() {
         use tinyiothub_agent::harness::AgendaStatus;
 
-        let seq = SkillSequencer::new();
+        let seq = SkillState::new();
         let carried = vec![
             AgendaItem {
                 key: "inspection".into(),
@@ -577,7 +577,7 @@ mod tests {
     fn agenda_reflects_started_settled_and_pending_skills() {
         use tinyiothub_agent::harness::AgendaStatus;
 
-        let seq = SkillSequencer::new();
+        let seq = SkillState::new();
         seq.begin("s", order(), true);
         assert!(seq.agenda("s").iter().all(|item| item.status == AgendaStatus::Pending));
 
@@ -598,7 +598,7 @@ mod tests {
 
     #[test]
     fn write_requires_a_read_back_before_the_skill_can_settle() {
-        let seq = SkillSequencer::new();
+        let seq = SkillState::new();
         seq.begin("s", order(), true);
         seq.request("s", "inspection", "巡检").unwrap();
         assert!(!seq.has_pending_write("s"));
@@ -619,7 +619,7 @@ mod tests {
 
     #[test]
     fn a_write_without_a_device_is_cleared_by_any_read() {
-        let seq = SkillSequencer::new();
+        let seq = SkillState::new();
         seq.begin("s", order(), true);
         seq.request("s", "inspection", "巡检").unwrap();
         seq.mark_write("s", None);
@@ -629,7 +629,7 @@ mod tests {
 
     #[test]
     fn work_is_scoped_to_the_active_skill() {
-        let seq = SkillSequencer::new();
+        let seq = SkillState::new();
         seq.begin("s", order(), true);
         seq.request("s", "inspection", "巡检").unwrap();
         assert!(!seq.has_work("s"));
@@ -644,14 +644,14 @@ mod tests {
 
     #[test]
     fn ad_hoc_skill_outside_brief_is_allowed() {
-        let seq = SkillSequencer::new();
+        let seq = SkillState::new();
         seq.begin("s", order(), true);
         assert!(seq.request("s", "troubleshooting", "故障排查").is_ok());
     }
 
     #[test]
     fn finish_without_active_is_a_no_op() {
-        let seq = SkillSequencer::new();
+        let seq = SkillState::new();
         seq.begin("s", order(), true);
         let result = seq.finish("s", SkillOutcome::Completed, "");
         assert!(result.finished.is_none());
@@ -661,7 +661,7 @@ mod tests {
 
     #[test]
     fn failed_load_can_be_cancelled() {
-        let seq = SkillSequencer::new();
+        let seq = SkillState::new();
         seq.begin("s", order(), true);
         seq.request("s", "inspection", "巡检").unwrap();
         seq.cancel("s", "inspection");
@@ -671,7 +671,7 @@ mod tests {
 
     #[test]
     fn end_clears_state() {
-        let seq = SkillSequencer::new();
+        let seq = SkillState::new();
         seq.begin("s", order(), true);
         seq.request("s", "inspection", "巡检").unwrap();
         seq.end("s");

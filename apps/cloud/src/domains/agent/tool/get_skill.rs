@@ -15,14 +15,14 @@ use tinyiothub_skills::loader::parse_skill;
 use crate::domains::agent::prompt::paths;
 use crate::domains::agent::session::context::TurnContextRegistry;
 use crate::domains::agent::session::events::{SessionEventSink, session_event};
-use crate::domains::agent::session::skill_sequencer::{RequestBlock, SkillSequencer};
+use crate::domains::agent::session::skill_state::{RequestBlock, SkillState};
 
 pub struct GetSkillTool {
     workspace_id: String,
     agent_id: Option<String>,
     contexts: Arc<TurnContextRegistry>,
     events: Option<Arc<dyn SessionEventSink>>,
-    skills: Arc<SkillSequencer>,
+    skills: Arc<SkillState>,
 }
 
 impl GetSkillTool {
@@ -31,7 +31,7 @@ impl GetSkillTool {
         agent_id: Option<String>,
         contexts: Arc<TurnContextRegistry>,
         events: Arc<dyn SessionEventSink>,
-        skills: Arc<SkillSequencer>,
+        skills: Arc<SkillState>,
     ) -> Self {
         Self {
             workspace_id,
@@ -92,7 +92,7 @@ impl Default for GetSkillTool {
             agent_id: None,
             contexts: Arc::new(TurnContextRegistry::default()),
             events: None,
-            skills: Arc::new(SkillSequencer::new()),
+            skills: Arc::new(SkillState::new()),
         }
     }
 }
@@ -333,7 +333,7 @@ mod tests {
             Some("agent_main".to_string()),
             contexts.clone(),
             sink.clone(),
-            std::sync::Arc::new(crate::domains::agent::session::skill_sequencer::SkillSequencer::new()),
+            std::sync::Arc::new(crate::domains::agent::session::skill_state::SkillState::new()),
         );
         let context = crate::domains::agent::session::context::TurnContext::new(
             "ws-default-001".into(),
@@ -367,7 +367,7 @@ mod tests {
     async fn second_skill_is_rejected_until_the_first_is_settled() {
         let contexts = std::sync::Arc::new(crate::domains::agent::session::context::TurnContextRegistry::default());
         let sink = std::sync::Arc::new(crate::domains::agent::session::events::test_support::RecordingSink::default());
-        let sequencer = std::sync::Arc::new(crate::domains::agent::session::skill_sequencer::SkillSequencer::new());
+        let sequencer = std::sync::Arc::new(crate::domains::agent::session::skill_state::SkillState::new());
         let tool = GetSkillTool::new(
             "ws-default-001".to_string(),
             Some("agent_main".to_string()),
@@ -386,8 +386,8 @@ mod tests {
         sequencer.begin(
             "agent:ws-default-001:agent_main/s1",
             vec![
-                crate::domains::agent::session::skill_sequencer::SkillEntry::new("energy-saving", "节能分析"),
-                crate::domains::agent::session::skill_sequencer::SkillEntry::new("inspection", "巡检"),
+                crate::domains::agent::session::skill_state::SkillEntry::new("energy-saving", "节能分析"),
+                crate::domains::agent::session::skill_state::SkillEntry::new("inspection", "巡检"),
             ],
             true,
         );
@@ -412,7 +412,7 @@ mod tests {
     async fn reloading_the_same_skill_does_not_emit_twice() {
         let contexts = std::sync::Arc::new(crate::domains::agent::session::context::TurnContextRegistry::default());
         let sink = std::sync::Arc::new(crate::domains::agent::session::events::test_support::RecordingSink::default());
-        let sequencer = std::sync::Arc::new(crate::domains::agent::session::skill_sequencer::SkillSequencer::new());
+        let sequencer = std::sync::Arc::new(crate::domains::agent::session::skill_state::SkillState::new());
         let tool = GetSkillTool::new(
             "ws-default-001".to_string(),
             Some("agent_main".to_string()),
@@ -449,7 +449,7 @@ mod tests {
             Some("agent_main".to_string()),
             contexts.clone(),
             sink.clone(),
-            std::sync::Arc::new(crate::domains::agent::session::skill_sequencer::SkillSequencer::new()),
+            std::sync::Arc::new(crate::domains::agent::session::skill_state::SkillState::new()),
         );
         let context = crate::domains::agent::session::context::TurnContext::new(
             "ws-default-001".into(),
