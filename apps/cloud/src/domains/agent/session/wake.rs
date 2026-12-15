@@ -2824,6 +2824,7 @@ mod tests {
             inject: tinyiothub_skills::InjectMode::Trigger,
             trigger: Some("/inspection".into()),
             body: "# 巡检\n## 执行步骤\n1. 检查离线设备".into(),
+            tools: None,
         };
         let message = build_wake_message(&schedule(""), Some(&skill), &[task("旧任务", false)]).unwrap();
         assert!(message.contains("检查离线设备"));

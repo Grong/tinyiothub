@@ -5,7 +5,8 @@ description: 定时任务与自动化规则的增删改查（Cron + 设备操作
 version: "2"
 trigger: /job-management
 inject: index
-builtin: "3"
+tools: call_device, read_device, list_devices
+builtin: "4"
 ---
 
 # 定时任务管理 (Schedule Management)

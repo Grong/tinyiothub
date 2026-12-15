@@ -18,7 +18,7 @@ use sha2::Digest;
 
 use crate::harness::{GuardDecision, ToolGuard};
 use crate::port::events::TurnEvent;
-use crate::port::runtime::{AgentLoop, AgentLoopConfig, AgentLoopHandle, SteeringBuffer};
+use crate::port::runtime::{AgentLoop, AgentLoopConfig, AgentLoopHandle, SteeringBuffer, ToolScopeSlot};
 
 use super::memory::PortMemoryAsConversation;
 use super::provider::{PortModelAsRig, port_messages_to_rig};
@@ -114,6 +114,8 @@ pub struct RigAgentLoop {
     envelope: crate::context::EnvelopeReport,
     /// Seeded-history size for the current turn, written by `seed_history`.
     seeded_tokens: std::sync::atomic::AtomicU64,
+    /// Per-request tool allow-list, written by the runner as skills change.
+    tool_scope: ToolScopeSlot,
 }
 
 impl RigAgentLoop {
@@ -129,6 +131,7 @@ impl RigAgentLoop {
             retry_events: super::provider::RetryEvents::default(),
             envelope: crate::context::EnvelopeReport::default(),
             seeded_tokens: std::sync::atomic::AtomicU64::new(0),
+            tool_scope: Arc::new(std::sync::Mutex::new(None)),
         }
     }
 
@@ -334,6 +337,21 @@ impl AgentHook for ToolCheckpointHook {
     }
 }
 
+/// Narrows the advertised tools for each model request from the shared slot.
+struct ToolScopeHook {
+    scope: ToolScopeSlot,
+}
+
+impl AgentHook for ToolScopeHook {
+    async fn on_completion_call(&self, _ctx: &HookContext, _event: CompletionCallEvent<'_>) -> CompletionCallAction {
+        let scope = self.scope.lock().unwrap_or_else(|error| error.into_inner()).clone();
+        match scope {
+            Some(tools) => CompletionCallAction::Patch(RequestPatch::new().active_tools(tools)),
+            None => CompletionCallAction::Continue,
+        }
+    }
+}
+
 /// Enforces the harness tool-call budget and semantic repeat guard before
 /// every dispatch. It is intentionally a hook, not a tool wrapper: tool
 /// behavior, approval, and Effect handling stay with the tool layer.
@@ -482,12 +500,16 @@ impl AgentLoop for RigAgentLoop {
                 events: event_tx.clone(),
             });
         }
-        let mut request = request.add_hook(ToolGuardHook {
-            guard: Arc::new(std::sync::Mutex::new(ToolGuard::new(crate::harness::ToolGuardPolicy {
-                max_tool_calls: self.max_tool_calls,
-                ..Default::default()
-            }))),
-        });
+        let mut request = request
+            .add_hook(ToolGuardHook {
+                guard: Arc::new(std::sync::Mutex::new(ToolGuard::new(crate::harness::ToolGuardPolicy {
+                    max_tool_calls: self.max_tool_calls,
+                    ..Default::default()
+                }))),
+            })
+            .add_hook(ToolScopeHook {
+                scope: Arc::clone(&self.tool_scope),
+            });
         // conversation_memory=false：历史由 cloud DB 每轮 seed，经 .history() 传入。
         let seeded = self.seeded_history().await;
         if !seeded.is_empty() {
@@ -637,6 +659,10 @@ impl AgentLoop for RigAgentLoop {
         let mut report = self.envelope.clone();
         report.seeded_tokens = self.seeded_tokens.load(std::sync::atomic::Ordering::Relaxed);
         Some(report)
+    }
+
+    fn tool_scope_slot(&self) -> Option<ToolScopeSlot> {
+        Some(Arc::clone(&self.tool_scope))
     }
 }
 

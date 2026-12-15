@@ -84,6 +84,8 @@ struct TurnSkills {
     work: bool,
     /// Wake turns load agenda skills in order; chat turns do not.
     enforce_order: bool,
+    /// Tools the active skill declared in `tools:`; `None` = no declaration.
+    active_tools: Option<Vec<String>>,
 }
 
 impl TurnSkills {
@@ -169,6 +171,7 @@ impl SkillSequencer {
                 finished,
                 work: false,
                 enforce_order,
+                active_tools: None,
             };
         });
     }
@@ -247,8 +250,32 @@ impl SkillSequencer {
                 },
             });
             turn.work = false;
+            turn.active_tools = None;
             Ok(())
         })
+    }
+
+    /// Record the tools the active skill declares. Called when the skill body
+    /// is loaded; `None` means the skill made no declaration.
+    pub fn set_active_tools(&self, session_key: &str, tools: Option<Vec<String>>) {
+        if session_key.is_empty() {
+            return;
+        }
+        self.with_turn(session_key, |turn| {
+            turn.active_tools = tools;
+        });
+    }
+
+    /// The active skill's declared tools, when it declared any.
+    pub fn active_tools(&self, session_key: &str) -> Option<Vec<String>> {
+        if session_key.is_empty() {
+            return None;
+        }
+        self.turns
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(session_key)
+            .and_then(|turn| turn.active_tools.clone())
     }
 
     /// Record that the active skill produced a real tool result.
@@ -344,6 +371,7 @@ impl SkillSequencer {
             let next = turn.next_pending();
             turn.active = next.clone();
             turn.work = false;
+            turn.active_tools = None;
             FinishResult { finished, next }
         })
     }

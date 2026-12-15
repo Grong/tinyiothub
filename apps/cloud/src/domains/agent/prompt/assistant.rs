@@ -317,6 +317,12 @@ fn resolved_skills(sources: &[ResolvedSource]) -> anyhow::Result<Vec<tinyiothub_
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_string),
                 body: required_string(&value, "body")?,
+                tools: value.get("tools").and_then(serde_json::Value::as_array).map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_string))
+                        .collect()
+                }),
             })
         })
         .collect()

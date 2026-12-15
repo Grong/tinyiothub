@@ -5,7 +5,7 @@ description: 通用 A2UI 组件契约与 canvas 调用方式：把已有工具�
 version: "2"
 trigger: /visualization
 inject: trigger
-builtin: "3"
+builtin: "4"
 ---
 
 # 可视化

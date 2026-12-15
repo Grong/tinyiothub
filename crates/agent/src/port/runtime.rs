@@ -8,6 +8,9 @@ use tokio_util::sync::CancellationToken;
 
 pub type SteeringBuffer = Arc<std::sync::Mutex<Vec<String>>>;
 
+/// Per-request tool allow-list slot. `None` advertises every tool.
+pub type ToolScopeSlot = Arc<std::sync::Mutex<Option<Vec<String>>>>;
+
 pub struct AgentLoopConfig {
     pub model_name: String,
     pub prompt_builder: crate::port::prompt::SystemPromptBuilder,
@@ -81,6 +84,12 @@ pub trait AgentLoop: Send + Sync {
     /// prompt, tool schemas, seeded history). Loops without envelope
     /// accounting report `None`; callers must not fabricate zeros.
     fn envelope_report(&self) -> Option<crate::context::EnvelopeReport> {
+        None
+    }
+
+    /// Shared slot that narrows the model-visible tools per request (P3
+    /// progressive disclosure). Loops without admission report `None`.
+    fn tool_scope_slot(&self) -> Option<ToolScopeSlot> {
         None
     }
 }

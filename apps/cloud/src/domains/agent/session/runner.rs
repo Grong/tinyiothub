@@ -316,6 +316,17 @@ impl SessionRunner {
                 sequencer.begin(&context.session_key, order, context.enforce_agenda_order);
             }
         }
+        let tool_scope = agent.tool_scope_slot();
+        if let Some(slot) = &tool_scope {
+            // A wake plan starts with harness plumbing only: work tools ride
+            // with the skill that declares them.
+            let initial = if context.enforce_agenda_order && !agenda.is_empty() {
+                Some(HARNESS_TOOLS.iter().map(|name| name.to_string()).collect())
+            } else {
+                None
+            };
+            *slot.lock().unwrap_or_else(|error| error.into_inner()) = initial;
+        }
         if !agenda.is_empty() {
             let _ = self
                 .emit_turn_event(
@@ -361,6 +372,7 @@ impl SessionRunner {
             let events_for_agenda = self.events.clone();
             let agenda_context = context.clone();
             let skills_for_agenda = self.skills.clone();
+            let tool_scope_for_events = tool_scope.clone();
             #[allow(unused_assignments)]
             async move {
                 let mut agenda = agenda;
@@ -569,6 +581,20 @@ impl SessionRunner {
                                             }),
                                         ))
                                         .await;
+                                }
+                                if let Some(slot) = &tool_scope_for_events {
+                                    let declared = skills_for_agenda
+                                        .as_ref()
+                                        .and_then(|sequencer| sequencer.active_tools(&context.session_key));
+                                    let next = declared.map(|mut tools| {
+                                        for harness in HARNESS_TOOLS {
+                                            if !tools.iter().any(|tool| tool == harness) {
+                                                tools.push((*harness).to_string());
+                                            }
+                                        }
+                                        tools
+                                    });
+                                    *slot.lock().unwrap_or_else(|error| error.into_inner()) = next;
                                 }
                             }
                         }
@@ -888,6 +914,15 @@ impl SessionRunner {
         }
     }
 }
+
+/// Harness plumbing tools that stay visible while a skill narrows the set.
+const HARNESS_TOOLS: &[&str] = &[
+    "get_skill",
+    "complete_skill",
+    "todo_write",
+    "ask_user",
+    "spawn_subagent",
+];
 
 fn agenda_todos(agenda: &[AgendaItem]) -> Vec<Todo> {
     agenda

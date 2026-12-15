@@ -5,7 +5,8 @@ description: 按计划巡检：列出离线设备、扫描高优先级告警、�
 version: "2"
 trigger: /inspection
 inject: index
-builtin: "3"
+tools: list_devices, get_device_profile, read_device, read_device_knowledge, query_events, get_thing_tree, alarm_list
+builtin: "4"
 ---
 
 # 设备巡检

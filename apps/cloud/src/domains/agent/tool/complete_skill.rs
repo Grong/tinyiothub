@@ -92,6 +92,12 @@ impl CompleteSkillTool {
         let Some(skill) = tinyiothub_skills::loader::parse_skill(key, body) else {
             return Ok(());
         };
+        let tools = skill.tools.clone().map(|list| {
+            list.into_iter()
+                .filter(|name| crate::domains::agent::tools::catalog::catalog_entry(name).is_some())
+                .collect::<Vec<_>>()
+        });
+        self.skills.set_active_tools(session_key, tools);
         events
             .emit(session_event(
                 &context,

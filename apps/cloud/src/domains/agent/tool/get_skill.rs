@@ -223,6 +223,38 @@ impl Tool for GetSkillTool {
                 attachments: vec![],
             }),
             Some(content) => {
+                let Some(skill) = parse_skill(skill_name, &content) else {
+                    if let Some(session) = &session_key {
+                        self.skills.cancel(session, skill_name);
+                    }
+                    return Ok(ToolResult {
+                        success: false,
+                        output: String::new(),
+                        error: Some(format!("Skill '{}' has an empty body", skill_name)),
+                        attachments: vec![],
+                    });
+                };
+                if let Some(tools) = &skill.tools {
+                    let unknown = tools
+                        .iter()
+                        .filter(|name| crate::domains::agent::tools::catalog::catalog_entry(name).is_none())
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    if !unknown.is_empty() {
+                        if let Some(session) = &session_key {
+                            self.skills.cancel(session, skill_name);
+                        }
+                        return Ok(ToolResult {
+                            success: false,
+                            output: String::new(),
+                            error: Some(format!("技能 '{}' 声明了未知工具：{}", skill_name, unknown.join(", "))),
+                            attachments: vec![],
+                        });
+                    }
+                }
+                if let Some(session) = &session_key {
+                    self.skills.set_active_tools(session, skill.tools.clone());
+                }
                 if !reload {
                     self.emit_loaded(skill_name, &content).await?;
                 }

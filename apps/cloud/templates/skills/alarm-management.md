@@ -5,7 +5,8 @@ description: 查询、确认告警并创建告警规则。确认只表示已知�
 version: "2"
 trigger: /alarm-management
 inject: index
-builtin: "3"
+tools: alarm_list, alarm_acknowledge, read_device, query_events, search_knowledge, get_device_profile
+builtin: "4"
 ---
 
 # 告警管理 (Alarm Management)

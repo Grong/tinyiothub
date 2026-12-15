@@ -90,6 +90,7 @@ mod tests {
             inject: InjectMode::Index,
             trigger: None,
             body: String::new(),
+            tools: None,
         }
     }
 

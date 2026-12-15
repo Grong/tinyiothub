@@ -5,7 +5,7 @@ description: 查看系统可用驱动并测试驱动连通性。不负责设备�
 version: "2"
 trigger: /driver-management
 inject: index
-builtin: "3"
+builtin: "4"
 ---
 
 # 驱动管理 (Driver Management)

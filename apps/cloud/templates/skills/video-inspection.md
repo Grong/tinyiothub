@@ -5,7 +5,8 @@ description: 通过摄像头 snapshot 检查火焰、烟雾、吸烟、打架、
 version: "2"
 trigger: /video-inspection
 inject: index
-builtin: "3"
+tools: list_devices, get_device_profile, read_device, query_events, call_device, run_composite, get_thing_tree
+builtin: "4"
 ---
 
 # 视频巡检

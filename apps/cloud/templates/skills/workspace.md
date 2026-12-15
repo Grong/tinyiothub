@@ -5,7 +5,8 @@ description: 用户在工作台页面要求"综合情况 / 看楼层 / 看设备
 version: "3"
 trigger: /workspace
 inject: trigger
-builtin: "3"
+tools: list_devices, read_device, search_knowledge
+builtin: "4"
 ---
 
 # Workspace Visualization — MANDATORY Workflow
