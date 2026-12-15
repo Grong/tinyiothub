@@ -88,6 +88,17 @@ struct TurnSkills {
     active_tools: Option<Vec<String>>,
     /// A device write happened and has not been read back yet.
     pending_write: Option<PendingWrite>,
+    /// Approval ids the active skill's writes were approved under.
+    approvals: Vec<String>,
+    /// Effect ids the active skill's writes produced.
+    effects: Vec<String>,
+}
+
+/// Evidence bound to a settled skill, emitted with `skill/completed`.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct SkillEvidence {
+    pub approvals: Vec<String>,
+    pub effects: Vec<String>,
 }
 
 /// The write still owes a read of the same device; `None` when the write
@@ -182,6 +193,8 @@ impl SkillState {
                 enforce_order,
                 active_tools: None,
                 pending_write: None,
+                approvals: Vec::new(),
+                effects: Vec::new(),
             };
         });
     }
@@ -262,6 +275,8 @@ impl SkillState {
             turn.work = false;
             turn.active_tools = None;
             turn.pending_write = None;
+            turn.approvals.clear();
+            turn.effects.clear();
             Ok(())
         })
     }
@@ -325,6 +340,46 @@ impl SkillState {
                 }
             }
         });
+    }
+
+    /// Record that the active skill's write was approved under `approval_id`.
+    pub fn record_approval(&self, session_key: &str, approval_id: &str) {
+        if session_key.is_empty() || approval_id.is_empty() {
+            return;
+        }
+        self.with_turn(session_key, |turn| {
+            if turn.active.is_some() && !turn.approvals.iter().any(|id| id == approval_id) {
+                turn.approvals.push(approval_id.to_string());
+            }
+        });
+    }
+
+    /// Record an Effect id observed in the tool result of the active skill.
+    pub fn record_effect(&self, session_key: &str, effect_id: &str) {
+        if session_key.is_empty() || effect_id.is_empty() {
+            return;
+        }
+        self.with_turn(session_key, |turn| {
+            if turn.active.is_some() && !turn.effects.iter().any(|id| id == effect_id) {
+                turn.effects.push(effect_id.to_string());
+            }
+        });
+    }
+
+    /// Approval and Effect references accumulated by the active skill.
+    pub fn evidence(&self, session_key: &str) -> SkillEvidence {
+        if session_key.is_empty() {
+            return SkillEvidence::default();
+        }
+        self.turns
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(session_key)
+            .map(|turn| SkillEvidence {
+                approvals: turn.approvals.clone(),
+                effects: turn.effects.clone(),
+            })
+            .unwrap_or_default()
     }
 
     /// A device write is still waiting for a successful read-back.
@@ -435,6 +490,8 @@ impl SkillState {
             turn.work = false;
             turn.active_tools = None;
             turn.pending_write = None;
+            turn.approvals.clear();
+            turn.effects.clear();
             FinishResult { finished, next }
         })
     }
@@ -613,6 +670,23 @@ mod tests {
         seq.mark_write("s", None);
         seq.mark_read("s", Some("dev-1"));
         assert!(!seq.has_pending_write("s"));
+    }
+
+    #[test]
+    fn evidence_keeps_approvals_and_effects_until_the_skill_settles() {
+        let seq = SkillState::new();
+        seq.begin("s", order(), true);
+        seq.request("s", "inspection", "巡检").unwrap();
+        seq.record_approval("s", "approval-1");
+        seq.record_approval("s", "approval-1");
+        seq.record_effect("s", "effect-1");
+        let evidence = seq.evidence("s");
+        assert_eq!(evidence.approvals, vec!["approval-1"]);
+        assert_eq!(evidence.effects, vec!["effect-1"]);
+        seq.finish("s", SkillOutcome::Completed, "完成");
+        let evidence = seq.evidence("s");
+        assert!(evidence.approvals.is_empty());
+        assert!(evidence.effects.is_empty());
     }
 
     #[test]

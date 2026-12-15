@@ -15,6 +15,7 @@ use crate::domains::agent::session::approval_labels::ThingApprovalLabels;
 use crate::domains::agent::session::approvals::{ApprovalBroker, ApprovalDecision};
 use crate::domains::agent::session::context::TurnContextRegistry;
 use crate::domains::agent::session::events::{SessionEventSink, session_event};
+use crate::domains::agent::session::skill_state::SkillState;
 use crate::domains::agent::session::types::PermissionMode;
 
 pub const APPROVAL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -28,6 +29,7 @@ pub struct PermissionGuardTool {
     safety: ToolSafety,
     timeout: Duration,
     labels: Option<Arc<ThingApprovalLabels>>,
+    skills: Option<Arc<SkillState>>,
 }
 
 impl PermissionGuardTool {
@@ -49,7 +51,13 @@ impl PermissionGuardTool {
             safety,
             timeout,
             labels: None,
+            skills: None,
         }
+    }
+
+    pub fn with_skills(mut self, skills: Arc<SkillState>) -> Self {
+        self.skills = Some(skills);
+        self
     }
 
     pub fn with_labels(mut self, labels: Option<Arc<ThingApprovalLabels>>) -> Self {
@@ -234,7 +242,12 @@ impl Tool for PermissionGuardTool {
                     ))
                     .await;
                 match decision {
-                    ApprovalDecision::Approved => self.inner.execute(args).await,
+                    ApprovalDecision::Approved => {
+                        if let Some(skills) = &self.skills {
+                            skills.record_approval(&context.session_key, &approval_id);
+                        }
+                        self.inner.execute(args).await
+                    }
                     ApprovalDecision::Denied => Self::denied("操作未获批准，已取消"),
                 }
             }
@@ -258,6 +271,7 @@ mod tests {
     use crate::domains::agent::session::approvals::{ApprovalBroker, ApprovalDecision};
     use crate::domains::agent::session::context::{TurnContext, TurnContextRegistry};
     use crate::domains::agent::session::events::test_support::RecordingSink;
+    use crate::domains::agent::session::skill_state::{SkillEntry, SkillState};
     use crate::domains::agent::session::types::PermissionMode;
     use tinyiothub_agent::port::attribution::{Attributable, Role, ToolKind};
     use tinyiothub_agent::port::tool::ToolResult;
@@ -372,15 +386,25 @@ mod tests {
         let _guard = contexts.set(context(PermissionMode::Ask));
         let broker = Arc::new(ApprovalBroker::default());
         let sink = Arc::new(RecordingSink::default());
-        let tool = Arc::new(PermissionGuardTool::new(
-            inner,
-            "agent_main".into(),
-            contexts,
-            broker.clone(),
-            sink.clone(),
-            ToolSafety::Write,
-            std::time::Duration::from_secs(5),
-        ));
+        let skills = Arc::new(SkillState::new());
+        skills.begin(
+            "agent:ws:agent_main/s1",
+            vec![SkillEntry::new("inspection", "巡检")],
+            false,
+        );
+        skills.request("agent:ws:agent_main/s1", "inspection", "巡检").unwrap();
+        let tool = Arc::new(
+            PermissionGuardTool::new(
+                inner,
+                "agent_main".into(),
+                contexts,
+                broker.clone(),
+                sink.clone(),
+                ToolSafety::Write,
+                std::time::Duration::from_secs(5),
+            )
+            .with_skills(skills.clone()),
+        );
         let handle = tokio::spawn({
             let tool = tool.clone();
             async move { tool.execute(serde_json::json!({})).await }
@@ -396,6 +420,7 @@ mod tests {
         let types: Vec<&str> = events.iter().map(|event| event.event_type.as_str()).collect();
         assert_eq!(types, vec!["approval/requested", "approval/resolved"]);
         assert_eq!(events[1].payload_json["resolution"], "approved");
+        assert_eq!(skills.evidence("agent:ws:agent_main/s1").approvals, vec![approval_id]);
     }
 
     #[tokio::test]

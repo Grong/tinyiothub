@@ -607,6 +607,14 @@ impl SessionRunner {
                                     sequencer.mark_read(&context.session_key, device.as_deref());
                                 }
                             }
+                            if let Some(sequencer) = &skills_for_agenda
+                                && !matches!(name.as_str(), "get_skill" | "complete_skill" | "todo_write")
+                                && let Ok(payload) = serde_json::from_str::<serde_json::Value>(&output)
+                            {
+                                for effect_id in effect_ids(&payload) {
+                                    sequencer.record_effect(&context.session_key, effect_id);
+                                }
+                            }
                             if matches!(name.as_str(), "get_skill" | "complete_skill")
                                 && let Some(sequencer) = &skills_for_agenda
                             {
@@ -757,6 +765,7 @@ impl SessionRunner {
                     && !sequencer.has_pending_write(&context.session_key)
                 {
                     let summary = "回合结束前技能已有工具证据，自动结算";
+                    let evidence = sequencer.evidence(&context.session_key);
                     let _ = sequencer.finish(&context.session_key, SkillOutcome::Completed, summary);
                     let _ = self
                         .emit_turn_event(
@@ -771,6 +780,10 @@ impl SessionRunner {
                                 "summary": summary,
                                 "nextSkill": null,
                                 "auto": true,
+                                "evidence": {
+                                    "approvals": &evidence.approvals,
+                                    "effects": &evidence.effects,
+                                },
                             }),
                         )
                         .await;
@@ -944,6 +957,20 @@ impl SessionRunner {
             true
         }
     }
+}
+
+/// Effect ids a write tool reported in its result payload.
+fn effect_ids(payload: &serde_json::Value) -> Vec<&str> {
+    let mut ids = Vec::new();
+    for key in ["effectId", "effect_id"] {
+        if let Some(id) = payload.get(key).and_then(|value| value.as_str()) {
+            ids.push(id);
+        }
+    }
+    if let Some(items) = payload.get("effectIds").and_then(|value| value.as_array()) {
+        ids.extend(items.iter().filter_map(|item| item.as_str()));
+    }
+    ids
 }
 
 /// Device writes that must be read back before the skill may settle completed.

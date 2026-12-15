@@ -13,7 +13,7 @@ use tinyiothub_agent::port::tool::{Tool, ToolResult};
 use super::get_skill::read_skill_content;
 use crate::domains::agent::session::context::TurnContextRegistry;
 use crate::domains::agent::session::events::{SessionEventSink, session_event};
-use crate::domains::agent::session::skill_state::{FinishedSkill, SkillOutcome, SkillState};
+use crate::domains::agent::session::skill_state::{FinishedSkill, SkillEvidence, SkillOutcome, SkillState};
 
 pub struct CompleteSkillTool {
     workspace_id: String,
@@ -50,6 +50,7 @@ impl CompleteSkillTool {
         session_key: &str,
         finished: &FinishedSkill,
         next: Option<&str>,
+        evidence: &SkillEvidence,
     ) -> anyhow::Result<()> {
         let (Some(agent_id), Some(events)) = (&self.agent_id, &self.events) else {
             return Ok(());
@@ -71,6 +72,10 @@ impl CompleteSkillTool {
                     "status": finished.outcome.as_str(),
                     "summary": finished.summary,
                     "nextSkill": next,
+                    "evidence": {
+                        "approvals": &evidence.approvals,
+                        "effects": &evidence.effects,
+                    },
                 }),
             ))
             .await?;
@@ -222,11 +227,17 @@ impl Tool for CompleteSkillTool {
             }
         }
 
+        let evidence = self.skills.evidence(&session_key);
         let result = self.skills.finish(&session_key, outcome, &summary);
         let next = result.next.clone();
         if let Some(finished) = &result.finished {
-            self.emit_completed(&session_key, finished, next.as_ref().map(|entry| entry.key.as_str()))
-                .await?;
+            self.emit_completed(
+                &session_key,
+                finished,
+                next.as_ref().map(|entry| entry.key.as_str()),
+                &evidence,
+            )
+            .await?;
         }
 
         let mut output = String::new();
@@ -357,7 +368,7 @@ mod tests {
             "ws-default-001".to_string(),
             Some("agent_main".to_string()),
             contexts.clone(),
-            sink,
+            sink.clone(),
             skills.clone(),
         );
         let _guard = contexts.set(TurnContext::new(
@@ -378,11 +389,20 @@ mod tests {
         assert!(!rejected.success);
         assert!(rejected.error.unwrap_or_default().contains("读回"));
 
+        skills.record_approval(SESSION, "approval-1");
+        skills.record_effect(SESSION, "effect-1");
         skills.mark_read(SESSION, None);
         let accepted = tool
             .execute(serde_json::json!({"status": "completed", "summary": "已回读"}))
             .await
             .unwrap();
         assert!(accepted.success, "{:?}", accepted.error);
+        let events = sink.events.lock().await;
+        let completed = events
+            .iter()
+            .find(|event| event.event_type == "skill/completed")
+            .expect("skill/completed emitted");
+        assert_eq!(completed.payload_json["evidence"]["approvals"][0], "approval-1");
+        assert_eq!(completed.payload_json["evidence"]["effects"][0], "effect-1");
     }
 }
