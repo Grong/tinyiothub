@@ -113,11 +113,9 @@ impl Tool for GetSkillTool {
     }
 
     fn description(&self) -> &str {
-        "Load a skill's full instructions on demand. When a skill matches the current task, \
-         calling this is a BLOCKING REQUIREMENT — you MUST invoke it BEFORE taking any other action. \
-         Only ONE skill may be active at a time: execute the loaded skill to completion, then call \
-         `complete_skill` to settle it. Loading another skill before settling the current one is \
-         rejected, and the next skill's instructions are delivered by `complete_skill` automatically."
+        "Load a skill's full instructions. Load the matched skill before acting; only one skill \
+         runs at a time. After finishing it, call `complete_skill` — it returns the next skill's \
+         instructions."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {

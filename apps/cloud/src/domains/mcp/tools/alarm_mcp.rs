@@ -77,11 +77,9 @@ impl ToolHandler for AlarmListHandler {
     }
 
     fn description(&self) -> &str {
-        "List alarms with optional filters (workspace, device, level, status, time range). \
-         One call returns the page (`data`), `pagination.total_count`, and `summary` — \
-         alarm counts by level over the same device/time filters. Use `summary` for \
-         distributions; do not issue one call per level or pageSize=1 probes to count. \
-         Each row carries `canAcknowledge` — only rows with `true` can be acknowledged."
+        "List alarms with filters. One call returns `data`, `pagination.total_count`, and \
+         `summary` (counts by level over the same device/time filters) — use `summary` for \
+         distributions; rows carry `canAcknowledge`."
     }
 
     fn input_schema(&self) -> InputSchema {
@@ -90,56 +88,56 @@ impl ToolHandler for AlarmListHandler {
             "workspaceId".to_string(),
             PropertySchema {
                 prop_type: "string".to_string(),
-                description: Some("Workspace ID for filtering".to_string()),
+                description: Some("Workspace ID".to_string()),
             },
         );
         props.insert(
             "thingIds".to_string(),
             PropertySchema {
                 prop_type: "array".to_string(),
-                description: Some("Filter by thing IDs".to_string()),
+                description: Some("Thing IDs".to_string()),
             },
         );
         props.insert(
             "levels".to_string(),
             PropertySchema {
                 prop_type: "array".to_string(),
-                description: Some("Filter by alarm levels (info, warning, error, critical)".to_string()),
+                description: Some("info, warning, error, critical".to_string()),
             },
         );
         props.insert(
             "statuses".to_string(),
             PropertySchema {
                 prop_type: "array".to_string(),
-                description: Some("Filter by status (active, acknowledged, resolved)".to_string()),
+                description: Some("active, acknowledged, resolved".to_string()),
             },
         );
         props.insert(
             "startTime".to_string(),
             PropertySchema {
                 prop_type: "string".to_string(),
-                description: Some("Start time (RFC3339 format)".to_string()),
+                description: Some("RFC3339".to_string()),
             },
         );
         props.insert(
             "endTime".to_string(),
             PropertySchema {
                 prop_type: "string".to_string(),
-                description: Some("End time (RFC3339 format)".to_string()),
+                description: Some("RFC3339".to_string()),
             },
         );
         props.insert(
             "page".to_string(),
             PropertySchema {
                 prop_type: "integer".to_string(),
-                description: Some("Page number (default: 1)".to_string()),
+                description: Some("default 1".to_string()),
             },
         );
         props.insert(
             "pageSize".to_string(),
             PropertySchema {
                 prop_type: "integer".to_string(),
-                description: Some("Page size (default: 20)".to_string()),
+                description: Some("default 20".to_string()),
             },
         );
         InputSchema::object(vec![], props)

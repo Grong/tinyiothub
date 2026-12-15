@@ -368,11 +368,8 @@ impl Tool for ReadDeviceTool {
     }
 
     fn description(&self) -> &str {
-        "读取单个设备的实时摘要：state（属性值）+ health（ok/attention/bad/unknown）\
-         + zone（空间归属）+ online，并附一句给模型的 text。\
-         需要属性定义和动作时用 get_device_profile；需要知识文档正文时用 read_device_knowledge。\
-         properties 可选——只回指定属性；缺省回全部已上报值。\
-         sources 可选——按 Source ID 读取 detections 或一张图片。"
+        "读取设备实时摘要：state、health（ok/attention/bad/unknown）、zone、online，并附 text。\
+         属性定义、动作与知识文档用 get_device_profile；properties 只取指定属性；sources 按 Source ID 读 detections 或图片。"
     }
 
     fn parameters_schema(&self) -> Value {
@@ -383,12 +380,12 @@ impl Tool for ReadDeviceTool {
                 "properties": {
                     "type": "array",
                     "items": { "type": "string" },
-                    "description": "只返回这些属性名（可选）"
+                    "description": "只返回这些属性名"
                 },
                 "sources": {
                     "type": "array",
                     "items": { "type": "string" },
-                    "description": "按 Source ID 读取 detections 或一张 JPEG/PNG 图片；video 不供模型读取"
+                    "description": "Source ID：detections 或 JPEG/PNG 图片；video 不供模型读取"
                 }
             },
             "required": ["thingId"]

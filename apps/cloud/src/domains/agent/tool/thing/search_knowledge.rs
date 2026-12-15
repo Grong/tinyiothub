@@ -30,9 +30,7 @@ impl Tool for SearchKnowledgeTool {
     }
 
     fn description(&self) -> &str {
-        "搜索物的知识文档（文档/手册/说明书等），使用 LIKE 模糊匹配名称、标签和正文摘录。\
-         返回文档元数据与正文摘录（不含全文），获取全文请用 read_document 工具。\
-         当需要查找设备相关的文档和知识时使用此工具；已知设备时优先用 get_device_profile 一次取回档案。"
+        "搜索物知识文档（手册/说明书）：LIKE 匹配名称、标签和正文摘录，返回元数据与摘录；全文用 read_document。已知设备时优先 get_device_profile。"
     }
 
     fn parameters_schema(&self) -> Value {
@@ -41,19 +39,19 @@ impl Tool for SearchKnowledgeTool {
             "properties": {
                 "thingId": {
                     "type": "string",
-                    "description": "物ID（可选，不指定则搜索所有文档）"
+                    "description": "物 ID（可选）"
                 },
                 "q": {
                     "type": "string",
-                    "description": "搜索关键词（必需，匹配名称和标签）"
+                    "description": "关键词（必需）"
                 },
                 "tags": {
                     "type": "string",
-                    "description": "按标签筛选（逗号分隔）"
+                    "description": "标签（逗号分隔）"
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "返回数量上限（默认50，最大200）",
+                    "description": "默认 50，最大 200",
                     "default": 50
                 }
             },

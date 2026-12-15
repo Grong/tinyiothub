@@ -143,9 +143,8 @@ impl Tool for CompleteSkillTool {
     }
 
     fn description(&self) -> &str {
-        "Settle the currently active skill and receive the next one. Call this once you have \
-         finished the skill's steps, or when it is blocked/skipped. Do NOT call get_skill for the \
-         next skill — its full instructions are returned here. Only one skill may run at a time."
+        "Settle the active skill (completed/skipped/blocked) and get the next one. Do not call \
+         get_skill for the next skill."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
