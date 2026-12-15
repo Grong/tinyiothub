@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 use super::agenda::load_turn_agenda;
 use super::context::{TurnContext, TurnContextRegistry};
 use super::events::{SessionEventSink, session_event};
-use super::skill_sequencer::{SkillEntry, SkillSequencer};
+use super::skill_sequencer::{SkillEntry, SkillOutcome, SkillSequencer};
 use super::suppression::audit::{WakeAttempt, attempt_event};
 use super::todos::TodoStore;
 use super::types::{Todo, TodoStatus};
@@ -684,7 +684,7 @@ impl SessionRunner {
 
         let cancel_token = cancel.as_ref().map(|cancellation| cancellation.token.clone());
         let result = agent.turn_streamed(message, event_tx, cancel_token).await;
-        let (tool_calls, model_calls, steps, usage, forward_failed, agenda) =
+        let (tool_calls, model_calls, steps, usage, forward_failed, mut agenda) =
             forward
                 .await
                 .unwrap_or((0, 0, 0, serde_json::Value::Null, 1, Vec::new()));
@@ -692,6 +692,44 @@ impl SessionRunner {
 
         let outcome = match result {
             Ok(text) => {
+                // The model did the work but forgot `complete_skill`: settle the
+                // active skill at final answer only when it has tool evidence.
+                // No evidence, no settlement — the plan stays partial.
+                if let Some(sequencer) = &self.skills
+                    && let Some(active) = sequencer.active(&context.session_key)
+                    && sequencer.has_work(&context.session_key)
+                {
+                    let summary = "回合结束前技能已有工具证据，自动结算";
+                    let _ = sequencer.finish(&context.session_key, SkillOutcome::Completed, summary);
+                    let _ = self
+                        .emit_turn_event(
+                            context,
+                            attempt,
+                            "skill/completed",
+                            json!({
+                                "skillId": &active.key,
+                                "name": &active.key,
+                                "title": &active.title,
+                                "status": "completed",
+                                "summary": summary,
+                                "nextSkill": null,
+                                "auto": true,
+                            }),
+                        )
+                        .await;
+                    agenda = sequencer.agenda(&context.session_key);
+                    let _ = self
+                        .emit_turn_event(
+                            context,
+                            attempt,
+                            "agenda/update",
+                            json!({
+                                "turnId": &context.turn_id,
+                                "items": &agenda,
+                            }),
+                        )
+                        .await;
+                }
                 let pending = self
                     .todos
                     .as_ref()
