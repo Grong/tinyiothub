@@ -71,6 +71,16 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 - P1 删除自动结算后，04:40–04:42 出现 3 个事件轮 partial：模型过早调 `complete_skill` 被证据门拒绝，随后做了真实工具调用却忘记再次结算。为兼顾证据与体验，新增"final answer 时当前技能已有工具证据才自动结算"（`auto: true`），无证据不结算（`a45b2651`）。这是对"完成只剩 complete_skill"的修订：证据在，才允许兜底。
 - 续跑端到端（partial 的定时计划 → 下一次定时唤醒）尚未在真实轮次观察到，等待下一次定时唤醒；fold/sequencer 的单测已覆盖。
 
+## 0.4 P3 执行结果（2026-12-15）
+
+- **技能声明工具**：技能 frontmatter 新增 `tools:`（逗号分隔）；`LoadedSkill.tools: Option<Vec<String>>`；`get_skill` 对未知工具名报错并回滚、成功时把声明写入 `SkillSequencer`；`complete_skill` 自动接续时同样记录并过滤未知名。内置技能模板已声明（builtin rev 4，旧工作区副本随之更新）。
+- **按请求收窄**：`AgentLoop` 新增 `tool_scope_slot()`；rig 适配器用 `RequestPatch.active_tools`（`on_completion_call` 钩子）只向模型声明当前技能工具 + harness 工具；runner 在 `get_skill` / `complete_skill` 的 tool result 后更新槽位。
+- **实测**（日志 `scoped tool set advertised`）：全量 24 工具 = 5260 tokens；收窄后 **11 工具 / 2036 tokens**（告警管理）、**14 工具 / 2369 tokens**（故障诊断）——**−55% ~ −61%**，尚未达到 1.5k 目标。
+- **现场修正**：唤醒轮一开始若只给 harness 工具，模型会去 `spawn_subagent` / `ask_user` 而不是 `get_skill`（07:15 事件轮实测）。已改为**开局全量工具**、由 SkillGate 强制先加载第一个技能；技能正文加载后才收窄。
+- **偏差**：收窄是"声明层"的（模型看不到 schema），不是调度层强制——模型若凭记忆点名未声明工具仍会执行；强制拦截待工具声明补齐后再做（否则会误伤 watch 等未声明的常用工具）。
+- 测试：skills 46、agent 154、tool 96、prompt 59、skills_seed 11、wake 41、runner 11 全绿。
+- 下一步（P3b）：唤醒轮把 harness 可见集从 5 收到 3（get_skill / complete_skill / todo_write），并按技能正文收紧声明，再测 1.5k。
+
 ## 1. 问题与基线
 
 **一句话问题**：本轮计划没有"对象"。它散在 `TURN_BRIEF.md`、runner 的局部 `agenda`、内存 `TodoStore`、内存 `SkillSequencer` 四处；`turn/end` 从其中两处现场推算结果。计划没有身份、不能跨轮存活、不能拒绝过期写入、模型能看到的内容与日志不一致。
