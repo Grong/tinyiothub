@@ -913,13 +913,7 @@ impl SessionRunner {
 }
 
 /// Harness plumbing tools that stay visible while a skill narrows the set.
-const HARNESS_TOOLS: &[&str] = &[
-    "get_skill",
-    "complete_skill",
-    "todo_write",
-    "ask_user",
-    "spawn_subagent",
-];
+const HARNESS_TOOLS: &[&str] = &["get_skill", "complete_skill", "todo_write"];
 
 fn agenda_todos(agenda: &[AgendaItem]) -> Vec<Todo> {
     agenda
