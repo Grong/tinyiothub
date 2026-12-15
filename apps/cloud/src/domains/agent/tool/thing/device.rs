@@ -118,20 +118,6 @@ impl Tool for ToolAlias {
     }
 }
 
-fn list_devices_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "thingType": { "type": "string", "description": "device, space, line, building" },
-            "parentId": { "type": "string", "description": "父节点 ID（可选）" },
-            "q": { "type": "string", "description": "名称/描述关键词" },
-            "tags": { "type": "string", "description": "标签（逗号分隔）" },
-            "limit": { "type": "integer", "default": 50 },
-            "offset": { "type": "integer", "default": 0 }
-        }
-    })
-}
-
 fn call_device_schema() -> Value {
     json!({
         "type": "object",
@@ -144,17 +130,12 @@ fn call_device_schema() -> Value {
     })
 }
 
-/// list_devices：固定形态的设备清单（实现复用 list_things）。
+/// list_devices：紧凑投影的设备清单（不暴露 list_things 的完整字段）。
 pub(super) fn list_devices_tool(thing_service: Arc<ThingService>, workspace_id: String) -> Box<dyn Tool> {
-    Box::new(ToolAlias::new(
-        Box::new(super::list::ListThingsTool {
-            thing_service,
-            workspace_id,
-        }),
-        "list_devices",
-        "列出工作区内的物/设备（分页）。需要总览时优先用它，而不是逐物查询。",
-        list_devices_schema,
-    ))
+    Box::new(super::list::ListDevicesTool {
+        thing_service,
+        workspace_id,
+    })
 }
 
 /// call_device：固定形态的动作调用（实现复用 invoke_action 的确认/仲裁/下发）。

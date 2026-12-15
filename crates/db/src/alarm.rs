@@ -1015,6 +1015,33 @@ pub(crate) async fn count_active_alarms_by_thing(pool: &SqlitePool, thing_id: &s
     Ok(count as u32)
 }
 
+/// Active alarm counts for a batch of things in one query (list projections).
+pub(crate) async fn count_active_alarms_by_things(
+    pool: &SqlitePool,
+    thing_ids: &[String],
+) -> Result<std::collections::HashMap<String, u32>> {
+    if thing_ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    use sqlx::{QueryBuilder, Row};
+    let mut builder = QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT thing_id, COUNT(*) AS count FROM thing_alarms \
+         WHERE thing_id IN (",
+    );
+    let mut separated = builder.separated(", ");
+    for id in thing_ids {
+        separated.push_bind(id.as_str());
+    }
+    separated.push_unseparated(") AND is_resolved = 0 AND is_suppressed = 0 GROUP BY thing_id");
+    let mut counts = std::collections::HashMap::new();
+    for row in builder.build().fetch_all(pool).await? {
+        let thing_id: String = row.try_get("thing_id")?;
+        let count: i64 = row.try_get("count")?;
+        counts.insert(thing_id, count.max(0) as u32);
+    }
+    Ok(counts)
+}
+
 pub(crate) async fn count_all_active_alarms(pool: &SqlitePool) -> Result<u32> {
     let count: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM thing_alarms WHERE is_resolved = 0 AND is_suppressed = 0")
@@ -1202,6 +1229,14 @@ impl Db {
     /// 统计设备未解决告警数。
     pub async fn count_active_alarms_by_thing(&self, thing_id: &str) -> Result<u32> {
         count_active_alarms_by_thing(self.pool(), thing_id).await
+    }
+
+    /// 批量统计设备未解决告警数（列表投影用，一次查询）。
+    pub async fn count_active_alarms_by_things(
+        &self,
+        thing_ids: &[String],
+    ) -> Result<std::collections::HashMap<String, u32>> {
+        count_active_alarms_by_things(self.pool(), thing_ids).await
     }
 
     /// 统计全部未解决告警数。

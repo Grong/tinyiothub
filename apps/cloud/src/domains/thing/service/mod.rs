@@ -53,6 +53,17 @@ impl ThingService {
     // List
     // ──────────────────────────────────────────
 
+    /// Active alarm counts for a page of devices (one batch query).
+    pub async fn active_alarm_counts(&self, thing_ids: &[String]) -> std::collections::HashMap<String, u32> {
+        match self.db.count_active_alarms_by_things(thing_ids).await {
+            Ok(counts) => counts,
+            Err(error) => {
+                tracing::warn!(%error, "count active alarms for list_devices failed");
+                std::collections::HashMap::new()
+            }
+        }
+    }
+
     pub async fn list_things(
         &self,
         workspace_id: &str,

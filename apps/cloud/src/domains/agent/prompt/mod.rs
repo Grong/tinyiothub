@@ -54,7 +54,7 @@ pub async fn build_full_system_prompt_parts(
     let memory_layer = if let Some(source) = memory_source {
         let ws_id = workspace_id.unwrap_or(paths::DEFAULT_WORKSPACE_ID);
         let a_id = agent_id.unwrap_or("default");
-        build_memory_layer(source.as_ref(), &workspace_dir, ws_id, a_id, MEMORY_MAX_TOKENS).await
+        build_memory_layer(source.as_ref(), &workspace_dir, ws_id, a_id, MEMORY_PROMPT_TOKEN_BUDGET).await
     } else {
         String::new()
     };
@@ -185,6 +185,10 @@ fn get_embedded_template(filename: &str) -> Option<&'static str> {
 /// Memory tokens reserved for the dynamic layer (aligns with the prompt builder).
 pub(crate) const MEMORY_MAX_TOKENS: usize = 4096;
 
+/// Prompt-only memory budget, independent of `MEMORY_MAX_TOKENS` (the latter is
+/// reused by suppression decisions and must not be shrunk without changing them).
+pub(crate) const MEMORY_PROMPT_TOKEN_BUDGET: usize = 600;
+
 /// The exact memory content the prompt will inject: either a compiled profile
 /// or the budgeted active entries. Source adapters reuse this selection so the
 /// `memory` revision always describes what the model actually sees.
@@ -208,7 +212,7 @@ pub(crate) async fn select_memory(
     {
         let trimmed = profile.trim();
         if !trimmed.is_empty() {
-            return Ok(MemorySelection::Profile(trimmed.to_string()));
+            return Ok(MemorySelection::Profile(clamp_memory_profile(trimmed, max_tokens)));
         }
     }
 
@@ -229,6 +233,29 @@ pub(crate) async fn select_memory(
         selected.push(memory);
     }
     Ok(MemorySelection::Entries(selected))
+}
+
+/// Fit a compiled PROFILE.md into the prompt memory budget, keeping a marker
+/// when content is cut. Binary-searches char boundaries so CJK stays valid.
+fn clamp_memory_profile(profile: &str, max_tokens: usize) -> String {
+    let budget = max_tokens as u64;
+    if tinyiothub_agent::context::estimate_tokens(profile) <= budget {
+        return profile.to_string();
+    }
+    const NOTE: &str = "\n…[记忆已按预算截断，完整内容见 PROFILE.md]";
+    let chars: Vec<char> = profile.chars().collect();
+    let mut low = 0usize;
+    let mut high = chars.len();
+    while low < high {
+        let mid = (low + high).div_ceil(2);
+        let candidate: String = chars[..mid].iter().collect::<String>() + NOTE;
+        if tinyiothub_agent::context::estimate_tokens(&candidate) <= budget {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    chars[..low].iter().collect::<String>() + NOTE
 }
 
 /// Build the dynamic memory layer for the system prompt.
@@ -311,5 +338,16 @@ mod tests {
         };
         let prompt = build_full_system_prompt(&config, Some("ws-chinese"), None, None).await;
         assert!(prompt.contains('结'));
+    }
+    #[test]
+    fn prompt_memory_profile_is_clamped_to_the_prompt_budget() {
+        assert!(MEMORY_PROMPT_TOKEN_BUDGET < MEMORY_MAX_TOKENS);
+        let long = "记忆内容".repeat(500);
+        let clamped = clamp_memory_profile(&long, MEMORY_PROMPT_TOKEN_BUDGET);
+        assert!(
+            tinyiothub_agent::context::estimate_tokens(&clamped) <= MEMORY_PROMPT_TOKEN_BUDGET as u64,
+            "clamped profile must fit the prompt budget"
+        );
+        assert!(clamped.contains("截断"));
     }
 }
