@@ -152,3 +152,13 @@ git commit -m "perf(prompt): shrink workspace templates to their token budget"
 结论：`SESSION_EVENTS_MAX_CHARS` 8192→4096 与 `SNAPSHOT_MAX_BYTES` 6144→4096 都按预期生效（上一轮测量误用了旧进程，已用 `lsof` 找到并重启后才取到真实数字）。
 
 工具 schema 现在是信封最大单块（5260，占 44%）。下一步先做一个"每工具 schema token"测量，再按数据裁剪，避免盲砍描述导致工具选错。
+
+---
+
+### 完成状态（2026-12-15）
+
+- Task 1、2、4、5 已完成（见上文提交与实测）。
+- Task 3 由 P3/P3c 的渐进式工具披露取代：每次唤醒请求工具集 1042–1376 tokens；全量静态 schema 仍 >3600（聊天轮使用）。
+- Task 6、7、8 已完成（`list_devices` 紧凑投影 + 20 条上限、`get_device_profile` `includeDocs` 默认 false + 事件封顶、prompt 记忆预算 600）。详见 `docs/superpowers/specs/2026-12-14-harness-plan-truth-design.md` §0.11。
+- 未包含在计划表内、spec H1 仍列出的项：工具结果 `summary`、单轮工具结果累计预算、重复调用短路。
+

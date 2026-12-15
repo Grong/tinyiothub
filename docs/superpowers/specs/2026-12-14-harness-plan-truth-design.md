@@ -153,6 +153,16 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 - 测试：tool_guard 6（含"批准后 approvalId 进入 evidence"）、tool 97、runner 11、agent 154、新增 skill_state/complete_skill evidence 用例。
 - 剩余：审批通过后 `call_device` 的 `confirmationToken` 确认路径只回 token，不回 effectId；要让 Effect 引用稳定非空，需要确认/autonomous 路径把 effectId 回写到工具结果。
 
+## 0.11 H1 完成记录（2026-12-15）
+
+- **Task 3 工具 schema**：P3/P3c 后，唤醒轮每次请求的工具集为 1042–1376 tokens（全量 24 工具 5260 → 单次最多 1376）；Task 3 的"全量 ≤3600"静态目标未达成，但工作流请求已远低于它。聊天轮仍用全量工具集。
+- **Task 6 `list_devices` 投影**：新 `ListDevicesTool`，输出仅 `id/name/status/online/zone/alarmCount`，默认 `limit=10`、最大 20；告警数用一条分组 SQL 批量查询（`Db::count_active_alarms_by_things`）。11:34 实测：19KB → 3.6KB（模型传 `limit=50`、41 个对象）；按 20 条上限约 1.8KB；12:05 模型过滤后 1 条 203B。
+- **Task 7 `get_device_profile`**：`includeDocs` 默认 false（只回文档元数据，实测 643B）；同时把 `recentEvents` 从 20 条（6.8KB）收到 5 条。11:34 实测 11.2KB（20 条事件、文档仅元数据）；12:05 模型显式 `includeDocs=true` 时 7.6KB（事件 5 条）。4KB 目标未达成——属性定义 1.9KB 与基础字段仍在，文档正文与事件已按需/封顶。
+- **Task 8 记忆预算**：新增 `MEMORY_PROMPT_TOKEN_BUDGET = 600`，仅用于 prompt；`PROFILE.md` 按 token 预算截断并带截断标记；suppression 仍用 `MEMORY_MAX_TOKENS = 4096`（不改变抑制判断）。
+- **现场（12:05 定时轮）**：11:50 轮在 inspection 后提前收尾（partial，pending 4）；12:05 轮经 P2 续跑恢复该计划（`rounds=2`，carried 4 项），4/4 完成，outcome completed、`pendingAgenda=[]`、22 次模型调用 / 29 次工具调用——P2 续跑第一次在实盘走到。
+- 测试：prompt 60、thing 107、tool 99、runner 11；新增投影/文档策略/事件封顶/记忆截断单测。
+- **H1 计划之外仍未做**（spec H1 第 5b/6/7 条）：工具结果 `summary` 字段、单轮工具结果累计 8k 预算、重复调用短路。
+
 ## 1. 问题与基线
 
 **一句话问题**：本轮计划没有"对象"。它散在 `TURN_BRIEF.md`、runner 的局部 `agenda`、内存 `TodoStore`、内存 `SkillState` 四处；`turn/end` 从其中两处现场推算结果。计划没有身份、不能跨轮存活、不能拒绝过期写入、模型能看到的内容与日志不一致。
