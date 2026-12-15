@@ -192,17 +192,29 @@ impl Tool for CompleteSkillTool {
         // doing anything; without this check that reads as a finished skill.
         if outcome == SkillOutcome::Completed
             && let Some(active) = self.skills.active(&session_key)
-            && !self.skills.has_work(&session_key)
         {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some(format!(
-                    "技能 '{}' 加载后还没有任何工具调用，不能标记 completed。先按正文执行步骤（工具结果就是证据）；确实不需要执行时用 skipped 并写明原因。",
-                    active.key
-                )),
-                attachments: vec![],
-            });
+            if !self.skills.has_work(&session_key) {
+                return Ok(ToolResult {
+                    success: false,
+                    output: String::new(),
+                    error: Some(format!(
+                        "技能 '{}' 加载后还没有任何工具调用，不能标记 completed。先按正文执行步骤（工具结果就是证据）；确实不需要执行时用 skipped 并写明原因。",
+                        active.key
+                    )),
+                    attachments: vec![],
+                });
+            }
+            if self.skills.has_pending_write(&session_key) {
+                return Ok(ToolResult {
+                    success: false,
+                    output: String::new(),
+                    error: Some(format!(
+                        "技能 '{}' 的写操作还没有读回确认，不能标记 completed。先用 read_device 等读工具核对设备状态；无法读回时用 blocked 并说明。",
+                        active.key
+                    )),
+                    attachments: vec![],
+                });
+            }
         }
 
         let result = self.skills.finish(&session_key, outcome, &summary);
@@ -329,5 +341,43 @@ mod tests {
         // 自动接上的下一个技能补一条 skill/loaded，前端才能按技能切行
         assert_eq!(events[1].event_type, "skill/loaded");
         assert_eq!(events[1].payload_json["name"], "inspection");
+    }
+
+    #[tokio::test]
+    async fn completed_write_skill_requires_a_read_back() {
+        let contexts = Arc::new(TurnContextRegistry::default());
+        let sink = Arc::new(RecordingSink::default());
+        let skills = Arc::new(SkillSequencer::new());
+        let tool = CompleteSkillTool::new(
+            "ws-default-001".to_string(),
+            Some("agent_main".to_string()),
+            contexts.clone(),
+            sink,
+            skills.clone(),
+        );
+        let _guard = contexts.set(TurnContext::new(
+            "ws-default-001".into(),
+            "agent_main".into(),
+            SESSION.into(),
+            "run1".into(),
+            0,
+        ));
+        skills.begin(SESSION, vec![SkillEntry::new("inspection", "设备巡检")], true);
+        skills.request(SESSION, "inspection", "设备巡检").unwrap();
+        skills.mark_write(SESSION);
+
+        let rejected = tool
+            .execute(serde_json::json!({"status": "completed", "summary": "已下发"}))
+            .await
+            .unwrap();
+        assert!(!rejected.success);
+        assert!(rejected.error.unwrap_or_default().contains("读回"));
+
+        skills.mark_read(SESSION);
+        let accepted = tool
+            .execute(serde_json::json!({"status": "completed", "summary": "已回读"}))
+            .await
+            .unwrap();
+        assert!(accepted.success, "{:?}", accepted.error);
     }
 }

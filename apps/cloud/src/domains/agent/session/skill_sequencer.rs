@@ -86,6 +86,8 @@ struct TurnSkills {
     enforce_order: bool,
     /// Tools the active skill declared in `tools:`; `None` = no declaration.
     active_tools: Option<Vec<String>>,
+    /// A device write happened and has not been read back yet.
+    pending_write: bool,
 }
 
 impl TurnSkills {
@@ -172,6 +174,7 @@ impl SkillSequencer {
                 work: false,
                 enforce_order,
                 active_tools: None,
+                pending_write: false,
             };
         });
     }
@@ -251,6 +254,7 @@ impl SkillSequencer {
             });
             turn.work = false;
             turn.active_tools = None;
+            turn.pending_write = false;
             Ok(())
         })
     }
@@ -276,6 +280,44 @@ impl SkillSequencer {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(session_key)
             .and_then(|turn| turn.active_tools.clone())
+    }
+
+    /// A device write succeeded; the skill now owes a read-back.
+    pub fn mark_write(&self, session_key: &str) {
+        if session_key.is_empty() {
+            return;
+        }
+        self.with_turn(session_key, |turn| {
+            if turn.active.is_some() {
+                turn.work = true;
+                turn.pending_write = true;
+            }
+        });
+    }
+
+    /// A successful read; it also clears any pending device-write read-back.
+    pub fn mark_read(&self, session_key: &str) {
+        if session_key.is_empty() {
+            return;
+        }
+        self.with_turn(session_key, |turn| {
+            if turn.active.is_some() {
+                turn.work = true;
+                turn.pending_write = false;
+            }
+        });
+    }
+
+    /// A device write is still waiting for a successful read-back.
+    pub fn has_pending_write(&self, session_key: &str) -> bool {
+        if session_key.is_empty() {
+            return false;
+        }
+        self.turns
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(session_key)
+            .is_some_and(|turn| turn.pending_write)
     }
 
     /// Record that the active skill produced a real tool result.
@@ -372,6 +414,7 @@ impl SkillSequencer {
             turn.active = next.clone();
             turn.work = false;
             turn.active_tools = None;
+            turn.pending_write = false;
             FinishResult { finished, next }
         })
     }
@@ -519,6 +562,20 @@ mod tests {
         assert_eq!(seq.agenda("s")[1].status, AgendaStatus::Blocked);
         seq.finish("s", SkillOutcome::Skipped, "不需要");
         assert_eq!(seq.agenda("s")[2].status, AgendaStatus::Skipped);
+    }
+
+    #[test]
+    fn write_requires_a_read_back_before_the_skill_can_settle() {
+        let seq = SkillSequencer::new();
+        seq.begin("s", order(), true);
+        seq.request("s", "inspection", "巡检").unwrap();
+        assert!(!seq.has_pending_write("s"));
+        seq.mark_write("s");
+        assert!(seq.has_work("s"));
+        assert!(seq.has_pending_write("s"));
+        seq.mark_read("s");
+        assert!(!seq.has_pending_write("s"));
+        seq.finish("s", SkillOutcome::Completed, "回读一致");
     }
 
     #[test]

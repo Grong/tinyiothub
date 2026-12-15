@@ -569,7 +569,12 @@ impl SessionRunner {
                                 && !output.trim_start().starts_with("{\"success\":false")
                                 && let Some(sequencer) = &skills_for_agenda
                             {
-                                sequencer.mark_work(&context.session_key);
+                                let canonical = crate::domains::agent::tools::catalog::canonical_tool_name(&name);
+                                if is_device_write(canonical) {
+                                    sequencer.mark_write(&context.session_key);
+                                } else {
+                                    sequencer.mark_read(&context.session_key);
+                                }
                             }
                             if matches!(name.as_str(), "get_skill" | "complete_skill")
                                 && let Some(sequencer) = &skills_for_agenda
@@ -718,6 +723,7 @@ impl SessionRunner {
                 if let Some(sequencer) = &self.skills
                     && let Some(active) = sequencer.active(&context.session_key)
                     && sequencer.has_work(&context.session_key)
+                    && !sequencer.has_pending_write(&context.session_key)
                 {
                     let summary = "回合结束前技能已有工具证据，自动结算";
                     let _ = sequencer.finish(&context.session_key, SkillOutcome::Completed, summary);
@@ -907,6 +913,14 @@ impl SessionRunner {
             true
         }
     }
+}
+
+/// Device writes that must be read back before the skill may settle completed.
+fn is_device_write(tool: &str) -> bool {
+    matches!(
+        tool,
+        "set_device" | "call_device" | "invoke_action" | "send_command" | "stop" | "run_composite"
+    )
 }
 
 /// Harness plumbing tools that stay visible while a skill narrows the set.
