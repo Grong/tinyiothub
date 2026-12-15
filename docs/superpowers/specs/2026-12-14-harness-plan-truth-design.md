@@ -120,6 +120,14 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 - 验证：tool 96、prompt 59、alarm_mcp 4、session tools 10、agent 154、runner 11 全绿；09:06 定时轮 5/5 完成（outcome completed，pendingAgenda=[]，26 次模型调用 / 33 次工具调用）。
 - 下一步：P4（写动作的 Verify 回读证据与 Effect/审批绑定）。
 
+## 0.7 P4 执行结果（2026-12-15）
+
+- `SkillSequencer` 增加 `pending_write`：runner 在成功 tool result 上按 canonical 工具名分类——设备写（set_device / call_device / invoke_action / send_command / stop / run_composite）置位，任何成功的只读工具结果清除。
+- 两条完成路径都受约束：`complete_skill(completed)` 在 `pending_write` 时拒绝（提示先读回，无法读回用 blocked）；final-answer 的带证据自动结算也要求 `!pending_write`。
+- 现场验证（09:17 定时轮，24 次模型调用 / 36 次工具调用）：证据门在 video-inspection 上拒绝 2 次"写后未读回"，模型随后读回重试，**5/5 全部 completed**、`pendingAgenda=[]`。
+- 测试：新增 sequencer 写→读回测试、complete_skill 拒绝/通过测试；tool 97、runner 11、wake 41 全绿。
+- 边界（留待后续）：读回只要求"写之后有任意成功读"，尚未校验同一设备、也未把审批/Effect 引用写进证据；`alarm_acknowledge` 不按设备写处理。
+
 ## 1. 问题与基线
 
 **一句话问题**：本轮计划没有"对象"。它散在 `TURN_BRIEF.md`、runner 的局部 `agenda`、内存 `TodoStore`、内存 `SkillSequencer` 四处；`turn/end` 从其中两处现场推算结果。计划没有身份、不能跨轮存活、不能拒绝过期写入、模型能看到的内容与日志不一致。
