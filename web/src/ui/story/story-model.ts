@@ -94,6 +94,11 @@ export interface StoryStep {
   planDiff?: StoryPlanDiff;
   /** Loaded skill metadata; rendered by the skill tool-view component. */
   skill?: { name: string; title: string; description: string };
+  /** The skill's one-sentence conclusion from skill/completed. */
+  skillConclusion?: string;
+  /** completed | skipped | blocked. */
+  skillOutcome?: string;
+  skillCompletedAt?: string;
   /** Tool result as stored on the event, shown only when the step is expanded. */
   rawResult?: string;
 }
@@ -777,7 +782,7 @@ export function buildStory(
       case 'skill': {
         const section = current ?? ensureSection(part.at);
         const copy = skillDisplay(part.name, part.title, part.description);
-        section.steps.push({
+        const step: StoryStep = {
           id: part.id,
           title: `应用「${copy.title}」作业规范`,
           detail: copy.description || (part.version ? `版本 ${part.version}` : '已载入'),
@@ -788,7 +793,13 @@ export function buildStory(
           viewKey: 'skill.load',
           visionIds: [],
           skill: { name: part.name, title: copy.title, description: copy.description },
-        });
+        };
+        if (part.summary) {
+          step.skillConclusion = part.summary;
+          step.skillOutcome = part.outcome;
+          step.skillCompletedAt = part.completedAt;
+        }
+        section.steps.push(step);
         break;
       }
       case 'subagent': {

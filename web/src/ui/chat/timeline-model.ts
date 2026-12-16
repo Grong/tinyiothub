@@ -72,7 +72,19 @@ export type TimelineBlock =
       error?: string;
       at: string;
     }
-  | { kind: 'skill'; id: string; name: string; title?: string; description?: string; version: string; at: string }
+  | {
+      kind: 'skill';
+      id: string;
+      name: string;
+      title?: string;
+      description?: string;
+      version: string;
+      at: string;
+      /** Outcome/summary recorded when the skill settled. */
+      outcome?: string;
+      summary?: string;
+      completedAt?: string;
+    }
   | {
       kind: 'reasoning';
       id: string;
@@ -500,6 +512,19 @@ export class TimelineModel {
           event.seq,
         );
         break;
+      case 'skill/completed': {
+        const name = asString(payload.name) || asString(payload.skillId);
+        for (let index = this.blocks.length - 1; index >= 0; index -= 1) {
+          const block = this.blocks[index];
+          if (block.kind === 'skill' && block.name === name) {
+            block.outcome = asString(payload.status) || undefined;
+            block.summary = asString(payload.summary) || undefined;
+            block.completedAt = at;
+            break;
+          }
+        }
+        break;
+      }
       case 'todo/write':
         if (Array.isArray(payload.todos) && event.seq >= this.todoSeq) {
           this.todoSeq = event.seq;

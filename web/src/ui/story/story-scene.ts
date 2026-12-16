@@ -336,6 +336,12 @@ function sectionStats(section: StorySection) {
   return { devices: devices.size, vision, actions, failedActions, findings, steps };
 }
 
+function skillConclusionTitle(outcome?: string): string {
+  if (outcome === 'skipped') return '技能已跳过';
+  if (outcome === 'blocked') return '技能已阻塞';
+  return '技能已完成';
+}
+
 function laneStatus(section: StorySection, cards: SceneCard[]): SceneStatus {
   if (section.status === 'failed') return 'failed';
   if (section.status === 'running' || cards.some((card) => card.status === 'running')) {
@@ -374,9 +380,24 @@ function buildLanes(section: StorySection, story: StoryView): SceneLane[] {
   const lanes: SceneLane[] = [];
   let lane: SceneLane | null = null;
   let cards: SceneCard[] = [];
+  let laneConclusion: { summary: string; outcome?: string; at?: string } | null = null;
 
   const flush = () => {
     if (!lane) return;
+    if (laneConclusion) {
+      cards.push({
+        id: `${lane.id}-skill-conclusion`,
+        kind: 'conclusion',
+        // `at` is the ISO timestamp of the skill settlement.
+        at: laneConclusion.at || lane.at,
+        title: skillConclusionTitle(laneConclusion.outcome),
+        sub: firstSentence(laneConclusion.summary, 90),
+        status: 'done',
+        metrics: [],
+        detail: laneConclusion.summary,
+      });
+    }
+    laneConclusion = null;
     const repeats = mergeRepeats(cards);
     const { groups, positions } = groupCardsMapped(repeats.cards);
     // 重复合并 + 叠卡都会改变卡片数量，思考标记的位置要跟着重映射。
@@ -451,6 +472,13 @@ function buildLanes(section: StorySection, story: StoryView): SceneLane[] {
         cards.length === 1 &&
         lane.notes.length === 0
       ) {
+        if (step.skillConclusion) {
+          laneConclusion = {
+            summary: step.skillConclusion,
+            outcome: step.skillOutcome,
+            at: step.skillCompletedAt,
+          };
+        }
         lane.steps += 1;
         continue;
       }
@@ -477,6 +505,13 @@ function buildLanes(section: StorySection, story: StoryView): SceneLane[] {
           detail: step.skill?.description,
         },
       ];
+      laneConclusion = step.skillConclusion
+        ? {
+            summary: step.skillConclusion,
+            outcome: step.skillOutcome,
+            at: step.skillCompletedAt,
+          }
+        : null;
       lane.steps += 1;
       continue;
     }

@@ -109,6 +109,43 @@ describe('buildScene', () => {
     expect(scene.summary.steps).toBe(5);
   });
 
+  it('每个技能结算后追加一条技能结论卡', () => {
+    const scene = buildScene(
+      story({
+        sections: [
+          section({
+            steps: [
+              step({
+                id: 's0',
+                title: '巡检',
+                tone: 'skill',
+                skill: { name: 'inspection', title: '巡检', description: '检查设备' },
+                skillConclusion: '巡检完成：全部在线。',
+                skillOutcome: 'completed',
+              }),
+              step({ id: 's1', title: '读设备', tool: 'read_device' }),
+              step({
+                id: 's2',
+                title: '告警',
+                tone: 'skill',
+                skill: { name: 'alarm-management', title: '告警管理', description: '查询告警' },
+                skillConclusion: '告警跳过：当前无需处理。',
+                skillOutcome: 'skipped',
+              }),
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(scene.lanes).toHaveLength(2);
+    expect(
+      scene.lanes[0].cards.find((card) => card.kind === 'conclusion')?.detail,
+    ).toBe('巡检完成：全部在线。');
+    expect(
+      scene.lanes[1].cards.find((card) => card.title === '技能已跳过')?.detail,
+    ).toBe('告警跳过：当前无需处理。');
+  });
+
   it('同一技能内的不同工具不会叠在一起', () => {
     const cards: SceneCard[] = [
       { id: 'a', kind: 'device', at: '', title: '', sub: '', status: 'done', metrics: [] },

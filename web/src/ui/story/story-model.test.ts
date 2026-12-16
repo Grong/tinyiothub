@@ -501,6 +501,30 @@ describe('buildStory', () => {
     expect(story.sections[0].conclusion).not.toContain('中间过程');
   });
 
+  it('attaches the skill conclusion to its skill step', () => {
+    const model = timelineOf(
+      event(1, 'turn/start', { turnId: 't-skill' }),
+      event(2, 'skill/loaded', {
+        name: 'inspection',
+        skillId: 'inspection',
+        title: '设备巡检',
+        description: '检查设备',
+      }),
+      event(3, 'skill/completed', {
+        name: 'inspection',
+        skillId: 'inspection',
+        title: '设备巡检',
+        status: 'completed',
+        summary: '巡检完成：全部在线。',
+      }),
+      event(4, 'turn/end', { turnId: 't-skill', outcome: 'completed' }),
+    );
+    const story = buildStory(model.blocks, []);
+    const skillStep = story.sections[0].steps.find((item) => item.viewKey === 'skill.load');
+    expect(skillStep?.skillConclusion).toBe('巡检完成：全部在线。');
+    expect(skillStep?.skillOutcome).toBe('completed');
+  });
+
   it('turns a failed turn into business copy and one retry summary', () => {
     const quota =
       'CompletionError: ProviderError: LLM streaming request failed: HTTP 429: rate_limit_error: 已达到 Token Plan 用量上限';
