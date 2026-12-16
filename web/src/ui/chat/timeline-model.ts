@@ -84,6 +84,8 @@ export type TimelineBlock =
       outcome?: string;
       summary?: string;
       completedAt?: string;
+      /** The harness auto-settled the skill (no model-written summary). */
+      auto?: boolean;
     }
   | {
       kind: 'reasoning';
@@ -520,6 +522,7 @@ export class TimelineModel {
             block.outcome = asString(payload.status) || undefined;
             block.summary = asString(payload.summary) || undefined;
             block.completedAt = at;
+            block.auto = payload.auto === true;
             break;
           }
         }

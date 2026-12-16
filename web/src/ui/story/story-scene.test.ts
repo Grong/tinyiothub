@@ -146,6 +146,31 @@ describe('buildScene', () => {
     ).toBe('告警跳过：当前无需处理。');
   });
 
+  it('自动结算的技能不生成伪结论卡', () => {
+    const scene = buildScene(
+      story({
+        sections: [
+          section({
+            steps: [
+              step({
+                id: 's0',
+                title: '巡检',
+                tone: 'skill',
+                skill: { name: 'inspection', title: '巡检', description: '检查设备' },
+                skillConclusion: '回合结束前技能已有工具证据，自动结算',
+                skillOutcome: 'completed',
+                skillAuto: true,
+              }),
+            ],
+          }),
+        ],
+      }),
+    );
+    const cards = scene.lanes[0].cards;
+    expect(cards.some((card) => card.title === '技能已完成')).toBe(false);
+    expect(cards.filter((card) => card.kind === 'conclusion')).toHaveLength(1);
+  });
+
   it('同一技能内的不同工具不会叠在一起', () => {
     const cards: SceneCard[] = [
       { id: 'a', kind: 'device', at: '', title: '', sub: '', status: 'done', metrics: [] },

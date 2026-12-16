@@ -99,6 +99,7 @@ export interface StoryStep {
   /** completed | skipped | blocked. */
   skillOutcome?: string;
   skillCompletedAt?: string;
+  skillAuto?: boolean;
   /** Tool result as stored on the event, shown only when the step is expanded. */
   rawResult?: string;
 }
@@ -798,6 +799,7 @@ export function buildStory(
           step.skillConclusion = part.summary;
           step.skillOutcome = part.outcome;
           step.skillCompletedAt = part.completedAt;
+          step.skillAuto = part.auto;
         }
         section.steps.push(step);
         break;

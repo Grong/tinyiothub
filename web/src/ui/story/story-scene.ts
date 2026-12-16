@@ -472,7 +472,7 @@ function buildLanes(section: StorySection, story: StoryView): SceneLane[] {
         cards.length === 1 &&
         lane.notes.length === 0
       ) {
-        if (step.skillConclusion) {
+        if (step.skillConclusion && !step.skillAuto) {
           laneConclusion = {
             summary: step.skillConclusion,
             outcome: step.skillOutcome,
@@ -505,13 +505,14 @@ function buildLanes(section: StorySection, story: StoryView): SceneLane[] {
           detail: step.skill?.description,
         },
       ];
-      laneConclusion = step.skillConclusion
-        ? {
-            summary: step.skillConclusion,
-            outcome: step.skillOutcome,
-            at: step.skillCompletedAt,
-          }
-        : null;
+      laneConclusion =
+        step.skillConclusion && !step.skillAuto
+          ? {
+              summary: step.skillConclusion,
+              outcome: step.skillOutcome,
+              at: step.skillCompletedAt,
+            }
+          : null;
       lane.steps += 1;
       continue;
     }
