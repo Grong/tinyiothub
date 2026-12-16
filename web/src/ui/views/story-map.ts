@@ -844,7 +844,7 @@ export class StoryMapView extends LitElement {
       </header>
       <div
         class="map-card__sub"
-        @mouseenter=${(event: Event) => this.showTip(event, card.sub, true)}
+        @mouseenter=${(event: Event) => this.showTip(event, card.sub)}
         @mouseleave=${() => this.hideTip()}
         @click=${(event: Event) => this.toggleTip(event, card.sub)}
       >
