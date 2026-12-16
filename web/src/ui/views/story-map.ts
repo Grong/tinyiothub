@@ -68,7 +68,15 @@ export class StoryMapView extends LitElement {
   @state() private openNotes = new Set<string>();
   @state() private noteFocus: string | null = null;
   @state() private nowScroll = { overflow: false, thumb: 1, top: 0 };
-  @state() private tip: { x: number; y: number; text: string; width: number } | null = null;
+  @state() private tip: {
+    x: number;
+    y: number;
+    text: string;
+    width: number;
+    above: boolean;
+    maxHeight: number;
+  } | null = null;
+  private tipTimer: number | null = null;
 
   private timeline = new TimelineModel();
   private closeEvents: (() => void) | null = null;
@@ -263,25 +271,50 @@ export class StoryMapView extends LitElement {
     }
   }
 
-  private showTip(event: Event, text: string): void {
+  private showTip(event: Event, text: string, force = false): void {
     const el = event.currentTarget as HTMLElement;
-    if (!text || el.scrollWidth <= el.clientWidth + 1) return;
+    if (!text) return;
+    const overflowing =
+      el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+    if (!force && !overflowing) return;
+    this.cancelHideTip();
     const rect = el.getBoundingClientRect();
     const width = Math.min(360, window.innerWidth - 24);
+    const spaceAbove = rect.top - 12;
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const above = spaceAbove > spaceBelow;
+    const maxHeight = Math.max(120, Math.min(360, above ? spaceAbove : spaceBelow));
     const x = Math.min(Math.max(rect.left, 12), window.innerWidth - width - 12);
-    this.tip = { x, y: rect.bottom + 6, text, width };
+    const y = above ? rect.top - 6 : rect.bottom + 6;
+    this.tip = { x, y, text, width, above, maxHeight };
   }
 
   private hideTip(): void {
-    this.tip = null;
+    this.cancelHideTip();
+    this.tipTimer = window.setTimeout(() => {
+      this.tip = null;
+      this.tipTimer = null;
+    }, 160);
+  }
+
+  private cancelHideTip(): void {
+    if (this.tipTimer !== null) {
+      window.clearTimeout(this.tipTimer);
+      this.tipTimer = null;
+    }
   }
 
   private toggleTip(event: Event, text: string): void {
     if (this.tip) {
-      this.tip = null;
+      this.callHideTipNow();
       return;
     }
-    this.showTip(event, text);
+    this.showTip(event, text, true);
+  }
+
+  private callHideTipNow(): void {
+    this.cancelHideTip();
+    this.tip = null;
   }
 
   private switchSection(event: Event): void {
@@ -330,8 +363,10 @@ export class StoryMapView extends LitElement {
         <svg class="map-beams" aria-hidden="true"></svg>
         ${this.tip
           ? html`<div
-              class="map-tip"
-              style=${`left:${this.tip.x}px; top:${this.tip.y}px; max-width:${this.tip.width}px`}
+              class=${`map-tip${this.tip.above ? ' map-tip--above' : ''}`}
+              style=${`left:${this.tip.x}px; top:${this.tip.y}px; max-width:${this.tip.width}px; max-height:${this.tip.maxHeight}px`}
+              @mouseenter=${() => this.cancelHideTip()}
+              @mouseleave=${() => this.hideTip()}
             >
               ${this.tip.text}
             </div>`
@@ -550,7 +585,7 @@ export class StoryMapView extends LitElement {
     if (element.scrollWidth <= element.clientWidth + 1) return;
     if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
     if (event.shiftKey) return;
-    if ((event.target as HTMLElement).closest('.map-card__rows')) return;
+    if ((event.target as HTMLElement).closest('.map-card__rows, .map-card__text')) return;
     event.preventDefault();
     element.scrollLeft += event.deltaY;
   }
@@ -644,8 +679,8 @@ export class StoryMapView extends LitElement {
 
   private onShellClick(event: MouseEvent): void {
     const target = event.target as HTMLElement;
-    if (target.closest('.map-card__name') || target.closest('.map-card__sub')) return;
-    this.tip = null;
+    if (target.closest('.map-card__name') || target.closest('.map-card__sub') || target.closest('.map-tip')) return;
+    this.callHideTipNow();
   }
 
   private async refreshAfterApproval(): Promise<void> {
@@ -809,7 +844,7 @@ export class StoryMapView extends LitElement {
       </header>
       <div
         class="map-card__sub"
-        @mouseenter=${(event: Event) => this.showTip(event, card.sub)}
+        @mouseenter=${(event: Event) => this.showTip(event, card.sub, true)}
         @mouseleave=${() => this.hideTip()}
         @click=${(event: Event) => this.toggleTip(event, card.sub)}
       >
@@ -827,7 +862,12 @@ export class StoryMapView extends LitElement {
         : nothing}
       ${card.metrics.length > 0
         ? html`<div class="map-card__rule"></div>
-            <div class="map-card__rows">
+            <div
+              class="map-card__rows"
+              @mouseenter=${(event: Event) =>
+                this.showTip(event, card.metrics.map((metric) => `${metric.label}：${metric.value}`).join('\n'))}
+              @mouseleave=${() => this.hideTip()}
+            >
               ${card.metrics.map(
                 (metric) => html`<div class="map-row">
                   <span>${metric.label}</span><b>${metric.value}</b>
@@ -837,7 +877,11 @@ export class StoryMapView extends LitElement {
         : nothing}
       ${kind === 'conclusion' && card.detail
         ? html`<div class="map-card__rule"></div>
-            <p class="map-card__text">${card.detail}</p>`
+            <p
+              class="map-card__text"
+              @mouseenter=${(event: Event) => this.showTip(event, card.detail ?? '')}
+              @mouseleave=${() => this.hideTip()}
+            >${card.detail}</p>`
         : nothing}
       <footer class="map-card__foot">
         ${onNote
