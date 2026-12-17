@@ -323,15 +323,12 @@ impl SessionRunner {
         {
             let skills = Arc::clone(sequencer);
             let session_key = context.session_key.clone();
-            let first_skill_pending = !agenda.is_empty();
             agent.set_tool_scope_provider(Some(Arc::new(move || {
-                // Before the first agenda skill loads, expose only get_skill.
-                // Otherwise the model reaches for list_devices first; the gate
-                // blocks it, but the blocked result still shows up as the
-                // round's first card.
-                if first_skill_pending && skills.active(&session_key).is_none() {
-                    return Some(PRE_SKILL_TOOLS.iter().map(|name| (*name).to_string()).collect());
-                }
+                // Until a skill declares `tools:`, the full tool set stays
+                // visible (a get_skill-only pre-skill surface confused the
+                // model). The gate still blocks pre-skill work tools and the
+                // timeline drops those guard results, so the round opens on
+                // the skill/plan, not a list_devices card.
                 skills.active_tools(&session_key).map(|mut tools| {
                     for harness in HARNESS_TOOLS {
                         if !tools.iter().any(|tool| tool == harness) {
@@ -991,12 +988,6 @@ fn is_device_write(tool: &str) -> bool {
 
 /// Harness plumbing tools that stay visible while a skill narrows the set.
 const HARNESS_TOOLS: &[&str] = &["get_skill", "complete_skill", "todo_write"];
-
-/// Before the first agenda skill loads, only `get_skill` is model-visible.
-/// Exposing work tools there invited `list_devices` (blocked, but rendered as
-/// the round's first card); exposing todo_write/complete_skill invited wasted
-/// calls, so the pre-skill surface is exactly one tool.
-const PRE_SKILL_TOOLS: &[&str] = &["get_skill"];
 
 fn agenda_todos(agenda: &[AgendaItem]) -> Vec<Todo> {
     agenda

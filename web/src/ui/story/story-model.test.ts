@@ -525,6 +525,45 @@ describe('buildStory', () => {
     expect(skillStep?.skillOutcome).toBe('completed');
   });
 
+  it('turns the first assistant narration into an opening plan step', () => {
+    const model = timelineOf(
+      event(1, 'turn/start', { turnId: 't-open' }),
+      event(2, 'assistant/message', {
+        turnId: 't-open',
+        stepId: 't-open:s1',
+        messageId: 'm-open',
+        text: '先检查离线设备，再扫描高优先级告警。',
+      }),
+      event(3, 'assistant/message', {
+        turnId: 't-open',
+        stepId: 't-open:s2',
+        messageId: 'm-final',
+        text: '本轮结论：全部正常。',
+      }),
+      event(4, 'turn/end', { turnId: 't-open', outcome: 'completed' }),
+    );
+    const story = buildStory(model.blocks, []);
+    const opening = story.sections[0].steps.find((step) => step.id === 'opening:t-open');
+    expect(opening?.title).toBe('本轮开场');
+    expect(opening?.detail).toContain('先检查离线设备');
+    expect(story.sections[0].conclusion).toBe('本轮结论：全部正常。');
+  });
+
+  it('does not duplicate the only assistant message as an opening plan', () => {
+    const model = timelineOf(
+      event(1, 'turn/start', { turnId: 't-single' }),
+      event(2, 'assistant/message', {
+        turnId: 't-single',
+        stepId: 't-single:s1',
+        messageId: 'm-only',
+        text: '本轮结论：全部正常。',
+      }),
+      event(3, 'turn/end', { turnId: 't-single', outcome: 'completed' }),
+    );
+    const story = buildStory(model.blocks, []);
+    expect(story.sections[0].steps.some((step) => step.id === 'opening:t-single')).toBe(false);
+  });
+
   it('drops the pre-skill gate answer instead of turning it into a list_devices card', () => {
     const model = timelineOf(
       event(1, 'turn/start', { turnId: 't-gate' }),

@@ -163,13 +163,17 @@ TINYIOTHUB_PLAN_REPLAY_DB=data/agents/ws-default-001/harness/harness.db   TINYIO
 - 测试：prompt 60、thing 107、tool 99、runner 11；新增投影/文档策略/事件封顶/记忆截断单测。
 - **H1 计划之外仍未做**（spec H1 第 5b/6/7 条）：工具结果 `summary` 字段、单轮工具结果累计 8k 预算、重复调用短路。
 
-## 0.12 “每轮第一个卡片是 list_devices”的原因与修复（2026-12-17）
+## 0.12 “每轮第一个卡片是 list_devices”的原因与最终方案（2026-12-17）
 
-- **原因 1（技能门的前置尝试）**：唤醒轮开局曾暴露全部工具，模型在 `get_skill` 之前先调 `list_devices`；技能门把它拦下，但 `Skip` 只落一条 `tool/result`（没有 `tool/call`），位置在 `get_skill`/`skill/loaded` 之前。story-map 给每条工具结果建卡，于是它成了本轮第一张卡（落在技能泳道之前的开场区域），且 viewKey 是 `device.list`，看起来像一次成功扫描。
-- **原因 2（技能设计）**：加载 inspection 后第一步就是“检查离线设备”→ `list_devices`，`tools:` 声明也把它排第一；所以第一张**真实工作卡**同样是 `list_devices`（本轮还按设备/空间/仓库重复调用了 3 次）。
-- **修复**：唤醒轮在第一个技能激活前**只暴露 `get_skill`**（`PRE_SKILL_TOOLS`）；不再有 `list_devices`/`todo_write`/`complete_skill` 可乱调。技能加载后才切换为“技能声明工具 + 3 个 harness 工具”。前端 timeline 同时丢弃技能门 Skip 结果（`未执行 … 本轮 Agenda 有 …`），即使出现也不建卡；技能门保留作兜底。
-- **验证**：07:40 定时轮首个调用是 `get_skill`（07:24 轮此前是 `todo_write`×3 + `complete_skill` + `get_skill`），门拦截 0，5/5 技能完成，16 次模型调用 / 24 次工具调用（修复前 22/27）；前端 491 tests 全绿。
-- **仍可选的下一步**：第一张真实工作卡仍是 `list_devices`（inspection 的范围扫描）。若希望它不占第一张卡：A. story-map 把泳道开头的 `list_devices` 折叠成技能卡上的“扫描范围”chip；B. inspection 技能改用工作区快照/一次 `get_thing_tree` 代替多次 `list_devices`；C. 保留现状（范围扫描是证据）。
+- **原因 1（技能门前置尝试）**：唤醒轮开局暴露全部工具，模型先调 `list_devices`；技能门用 `Skip` 拦下后只落一条 `tool/result`（没有 `tool/call`），位置在 `get_skill`/`skill/loaded` 之前。story-map 给每条工具结果建卡，于是这张“未执行”的 list_devices 成了本轮第一张卡，且 viewKey 是 `device.list`，看起来像一次成功扫描。
+- **原因 2（缺少“头”）**：加载 inspection 后第一步就是设备范围扫描 `list_devices`；模型写的开场说明（如“巡检技能已加载，开始执行。先列出设备检查离线情况：”）此前**不进入 story-map**（只把最后一段 assistant 文本当结论），所以用户只看到一张没有来由的设备清单卡。
+- **试过并回退的方案**：把第一个技能前的可见工具缩到只剩 `get_skill`。结果 08:30–09:16 连续 4 轮 partial：模型在只看到 get_skill 时把工具调用写成正文文本，或在加载技能后声称“本轮可用工具受限（无设备清单/告警查询工具）”（日志显示实际请求带了 10 个工具）。属于模型对动态工具清单切换的不稳定反应，已回退：**第一个技能前保持全量工具**，技能门照旧拦截。
+- **最终方案**：
+  1. 前端 timeline 丢弃技能门 Skip 结果（`未执行 … 本轮 Agenda 有 …`），不建卡；pre-skill 的 list_devices 尝试不再出现在 story-map。
+  2. story-map 每轮把**第一段 assistant 说明**渲染成“本轮开场”计划卡（位于技能卡之后、第一张工具卡之前）；只在有多段 assistant 文本时生成，避免与最终结论重复。
+  3. inspection 的范围扫描保留（它是证据），但现在位于“本轮开场”之后：读者先看到本轮要做什么，再看到 list_devices。
+- **验证**：09:32 定时轮 5/5 完成，15 次模型调用 / 25 次工具调用；门拦截 1 次但卡片不显示；第一段 assistant 文本是“巡检技能已加载，开始执行。先列出设备检查离线情况：”，随后才是 list_devices；08:30–09:16 的 partial 回归消失。前端 493 tests 通过。
+- **可选后续**：把开头的 `list_devices` 再折叠成技能卡上的“扫描范围”chip（或让 inspection 用快照/一次 get_thing_tree 代替多次 list_devices）。
 
 ## 1. 问题与基线
 
