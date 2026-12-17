@@ -482,6 +482,13 @@ export class TimelineModel {
         const name = asString(payload.tool);
         if (name === 'canvas') break;
         const result = asString(payload.result);
+        // The wake-turn skill gate answers a work-tool call that happened
+        // before get_skill. It is a guard message, not work evidence; never
+        // let it become a card (otherwise list_devices opens every round).
+        if (result.startsWith('未执行 ') && result.includes('本轮 Agenda 有')) {
+          this.blocks = this.blocks.filter((item) => !(item.kind === 'tool' && item.id === id));
+          break;
+        }
         const evidence = Array.isArray(payload.evidence) ? payload.evidence : undefined;
         const error = toolFailure(result);
         const status = error ? 'failed' : 'ok';

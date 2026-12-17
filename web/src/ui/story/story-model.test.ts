@@ -525,6 +525,32 @@ describe('buildStory', () => {
     expect(skillStep?.skillOutcome).toBe('completed');
   });
 
+  it('drops the pre-skill gate answer instead of turning it into a list_devices card', () => {
+    const model = timelineOf(
+      event(1, 'turn/start', { turnId: 't-gate' }),
+      event(2, 'tool/result', {
+        toolCallId: 'c-list',
+        tool: 'list_devices',
+        viewKey: 'device.list',
+        result:
+          '未执行 list_devices：本轮 Agenda 有 5 个技能待执行，先加载技能「设备巡检」（inspection）。加载后按正文执行步骤，完成后再调用 complete_skill。',
+      }),
+      event(3, 'tool/call', { toolCallId: 'c-skill', tool: 'get_skill', args: { skill_name: 'inspection' } }),
+      event(4, 'skill/loaded', {
+        name: 'inspection',
+        skillId: 'inspection',
+        title: '设备巡检',
+        description: '检查设备',
+      }),
+      event(5, 'turn/end', { turnId: 't-gate', outcome: 'completed' }),
+    );
+    expect(
+      model.blocks.some((block) => block.kind === 'tool' && block.name === 'list_devices'),
+    ).toBe(false);
+    const story = buildStory(model.blocks, []);
+    expect(story.sections[0].steps.some((step) => step.tool === 'list_devices')).toBe(false);
+  });
+
   it('turns a failed turn into business copy and one retry summary', () => {
     const quota =
       'CompletionError: ProviderError: LLM streaming request failed: HTTP 429: rate_limit_error: 已达到 Token Plan 用量上限';
