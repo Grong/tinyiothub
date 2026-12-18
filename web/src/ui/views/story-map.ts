@@ -403,7 +403,7 @@ export class StoryMapView extends LitElement {
                   : nothing}
               </div>
               <div class="map-now__meta">
-                <span>${scene.lanes.length} 个技能</span>
+                <span>${scene.summary.skills.length} 个技能</span>
                 <i></i>
                 <span>${scene.summary.steps} 步</span>
               </div>
@@ -719,7 +719,7 @@ export class StoryMapView extends LitElement {
         <span class="map-lane__status is-${lane.status}">
           ${MAP_COPY.laneStatus[lane.status]}
         </span>
-        <span class="map-lane__count">${lane.steps} 步</span>
+        ${lane.role ? nothing : html`<span class="map-lane__count">${lane.steps} 步</span>`}
         ${lane.notes.length > 0 && !lane.prologue
           ? html`<button class="map-lane__notes" @click=${() => this.toggleNotes(lane.id)}>
               <span>${MAP_COPY.notesButton(lane.notes.length)}</span>

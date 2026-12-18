@@ -96,17 +96,100 @@ describe('buildScene', () => {
         ],
       }),
     );
-    expect(scene.lanes).toHaveLength(1);
+    expect(scene.lanes).toHaveLength(2);
     const cards = scene.lanes[0].cards;
     expect(cards[0].kind).toBe('skill');
     expect(cards[1].kind).toBe('device');
     expect(cards[1].items).toHaveLength(3);
     expect(cards[1].count).toBe(3);
-    expect(cards[2].kind).toBe('conclusion');
+    expect(cards).toHaveLength(2);
+    // 轮次结论在独立的收束行，不再挂在最后一个技能后面。
+    expect(scene.lanes[1]).toMatchObject({ role: 'closing', skill: '本轮总结' });
+    expect(scene.lanes[1].cards[0].kind).toBe('conclusion');
     // 思考不占卡片，挂在第 2 张卡之前
     expect(scene.lanes[0].notes).toHaveLength(1);
     expect(scene.lanes[0].notes[0]).toMatchObject({ index: 2, text: '负载上升' });
     expect(scene.summary.steps).toBe(5);
+  });
+
+  it('本轮开场与轮次收束各自成行，技能行不再挂轮次结论', () => {
+    const scene = buildScene(
+      story({
+        sections: [
+          section({
+            opening: '先检查离线设备，再扫描高优先级告警。',
+            openingAt: '2026-11-27T17:32:01.000Z',
+            steps: [
+              step({
+                id: 's0',
+                title: '巡检',
+                tone: 'skill',
+                skill: { name: 'inspection', title: '巡检', description: '检查设备' },
+              }),
+              step({ id: 's1', title: '读设备', tool: 'read_device' }),
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(scene.lanes.map((lane) => lane.role ?? 'skill')).toEqual(['opening', 'skill', 'closing']);
+    expect(scene.lanes[0].skill).toBe('开场思考');
+    expect(scene.lanes[0].cards[0]).toMatchObject({ kind: 'plan', title: '本轮开场' });
+    expect(scene.lanes[0].cards[0].detail).toContain('先检查离线设备');
+    expect(scene.lanes[1].cards.some((card) => card.kind === 'conclusion')).toBe(false);
+    expect(scene.lanes[2].skill).toBe('本轮总结');
+    expect(scene.lanes[2].cards[0]).toMatchObject({ kind: 'conclusion', title: '本轮已完成' });
+    expect(scene.lanes[2].cards[0].detail).toBe('空压站整体正常，3 号机压力已恢复。');
+    expect(scene.summary.skills).toEqual(['巡检']);
+    expect(scene.final?.meta).toContain('1 个技能');
+  });
+
+  it('开场说明并入已有的开场思考行', () => {
+    const scene = buildScene(
+      story({
+        sections: [
+          section({
+            opening: '先看现场。',
+            steps: [
+              step({ id: 't0', title: 'AI 在思考', tone: 'think', detail: '先确认现场。' }),
+              step({
+                id: 's0',
+                title: '巡检',
+                tone: 'skill',
+                skill: { name: 'inspection', title: '巡检', description: '检查设备' },
+              }),
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(scene.lanes.map((lane) => lane.role ?? 'skill')).toEqual(['opening', 'skill', 'closing']);
+    expect(scene.lanes[0].cards[0].title).toBe('本轮开场');
+    expect(scene.lanes[0].notes).toHaveLength(1);
+    expect(scene.lanes[0].notes[0].index).toBe(1);
+  });
+
+  it('部分完成轮次的收束行不写成已完成', () => {
+    const scene = buildScene(
+      story({
+        sections: [
+          section({
+            status: 'partial',
+            steps: [
+              step({
+                id: 's0',
+                title: '巡检',
+                tone: 'skill',
+                skill: { name: 'inspection', title: '巡检', description: '检查设备' },
+              }),
+            ],
+          }),
+        ],
+      }),
+    );
+    const closing = scene.lanes.find((lane) => lane.role === 'closing');
+    expect(closing?.status).toBe('partial');
+    expect(closing?.cards[0].title).toBe('本轮部分完成');
   });
 
   it('每个技能结算后追加一条技能结论卡', () => {
@@ -137,7 +220,8 @@ describe('buildScene', () => {
         ],
       }),
     );
-    expect(scene.lanes).toHaveLength(2);
+    expect(scene.lanes).toHaveLength(3);
+    expect(scene.lanes[2]).toMatchObject({ role: 'closing', skill: '本轮总结' });
     expect(
       scene.lanes[0].cards.find((card) => card.kind === 'conclusion')?.detail,
     ).toBe('巡检完成：全部在线。');
@@ -168,7 +252,9 @@ describe('buildScene', () => {
     );
     const cards = scene.lanes[0].cards;
     expect(cards.some((card) => card.title === '技能已完成')).toBe(false);
-    expect(cards.filter((card) => card.kind === 'conclusion')).toHaveLength(1);
+    expect(cards.some((card) => card.kind === 'conclusion')).toBe(false);
+    const closing = scene.lanes.find((lane) => lane.role === 'closing');
+    expect(closing?.cards.filter((card) => card.kind === 'conclusion')).toHaveLength(1);
   });
 
   it('同一技能内的不同工具不会叠在一起', () => {
@@ -199,7 +285,7 @@ describe('buildScene', () => {
     expect(scene.lanes[0].status).toBe('failed');
     expect(scene.lanes[0].cards.some((card) => card.kind === 'error')).toBe(true);
     expect(scene.final?.tone).toBe('warn');
-    expect(scene.final?.status).toBe('部分完成');
+    expect(scene.final?.status).toBe('失败');
   });
 
   it('提问与审批进入待确认，并带上计划中的下一步', () => {
@@ -267,7 +353,7 @@ describe('buildScene', () => {
         ],
       }),
     );
-    expect(scene.lanes).toHaveLength(2);
+    expect(scene.lanes).toHaveLength(3);
     expect(scene.lanes[1].skill).toBe('视频巡检');
   });
 
@@ -285,7 +371,7 @@ describe('buildScene', () => {
         ],
       }),
     );
-    expect(scene.lanes).toHaveLength(1);
+    expect(scene.lanes).toHaveLength(2);
     expect(scene.lanes[0].cards.filter((card) => card.kind === 'skill')).toHaveLength(1);
     const failed = scene.lanes[0].cards.find((card) => card.status === 'failed');
     expect(failed?.title).toBe('查阅作业规范');
@@ -310,7 +396,7 @@ describe('buildScene', () => {
         ],
       }),
     );
-    expect(scene.lanes).toHaveLength(1);
+    expect(scene.lanes).toHaveLength(2);
     expect(scene.lanes[0].skill).toBe('巡检');
     const skillCards = scene.lanes[0].cards.filter((card) => card.kind === 'skill');
     expect(skillCards).toHaveLength(1);
@@ -372,7 +458,7 @@ describe('buildScene', () => {
         ],
       }),
     );
-    expect(scene.lanes.map((lane) => lane.skill)).toEqual(['巡检']);
+    expect(scene.lanes.filter((lane) => !lane.role).map((lane) => lane.skill)).toEqual(['巡检']);
     expect(scene.lanes[0].cards.some((card) => card.tool === 'complete_skill')).toBe(false);
     expect(scene.lanes[0].cards.some((card) => card.status === 'failed')).toBe(true);
   });
@@ -407,7 +493,7 @@ describe('buildScene', () => {
         ],
       }),
     );
-    expect(scene.lanes).toHaveLength(1);
+    expect(scene.lanes).toHaveLength(2);
     expect(scene.lanes[0].skill).toBe('视频巡检');
     expect(scene.lanes[0].cards.filter((card) => card.kind === 'skill')).toHaveLength(1);
   });
@@ -432,7 +518,7 @@ describe('buildScene', () => {
         ],
       }),
     );
-    expect(scene.lanes).toHaveLength(1);
+    expect(scene.lanes).toHaveLength(2);
     expect(scene.lanes[0].cards.filter((card) => card.kind === 'skill')).toHaveLength(1);
   });
 
@@ -481,7 +567,9 @@ describe('buildScene', () => {
       }),
     );
     const scene = buildScene(story({ sections: [section({ steps })] }));
-    expect(scene.lanes).toHaveLength(12);
+    expect(scene.lanes).toHaveLength(13);
+    expect(scene.lanes[12].role).toBe('closing');
+    expect(scene.summary.skills).toHaveLength(12);
     expect(scene.hiddenSkills).toBe(2);
   });
 

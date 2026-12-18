@@ -131,7 +131,6 @@ export interface StorySection {
   /** 本轮第一段 AI 说明（中间叙述），用于开场计划卡；不参与结论。 */
   opening?: string;
   openingAt?: string;
-  openingStepIndex?: number;
   /** AI 私有推理，只在“判断依据”里展开。 */
   reasoning: string;
   findingCount: number;
@@ -683,7 +682,6 @@ export function buildStory(
         if (!section.opening) {
           section.opening = part.text;
           section.openingAt = part.at;
-          section.openingStepIndex = section.steps.length;
         }
         section.conclusion = part.text;
         break;
@@ -960,21 +958,10 @@ export function buildStory(
   // 右栏只回答“最近一轮发生了什么”。若最新一轮只有文字（例如追问），
   // 回退到最近一轮真正查看了设备/画面的章节。
   for (const section of sections) {
-    if (section.opening && section.opening !== section.conclusion) {
-      const step: StoryStep = {
-        id: `opening:${section.id}`,
-        title: '本轮开场',
-        detail: section.opening,
-        at: section.openingAt || section.startedAt,
-        status: 'done',
-        tone: 'plan',
-        visionIds: [],
-      };
-      section.steps.splice(section.openingStepIndex ?? 0, 0, step);
+    if (section.opening && section.opening === section.conclusion) {
+      section.opening = undefined;
+      section.openingAt = undefined;
     }
-    delete section.opening;
-    delete section.openingAt;
-    delete section.openingStepIndex;
   }
 
   const latestSection =

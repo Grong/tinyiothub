@@ -585,6 +585,24 @@ view-story-map {
   opacity: 1;
 }
 
+.map-lane__status.is-partial {
+  color: var(--warn);
+}
+
+.map-lane__status.is-partial::before {
+  background: var(--warn);
+  opacity: 0.9;
+}
+
+.map-lane__status.is-cancelled {
+  color: var(--muted);
+}
+
+.map-lane__status.is-cancelled::before {
+  background: var(--muted);
+  opacity: 0.5;
+}
+
 .map-flow {
   display: flex;
   align-items: center;

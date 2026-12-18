@@ -1022,6 +1022,17 @@ export class StoryView extends LitElement {
               : nothing
           }
         </header>
+        ${
+          section.opening
+            ? html`<div class="story-conclusion story-opening">
+                <div class="story-conclusion__head">
+                  <span class="story-conclusion__avatar" aria-hidden="true">脑</span>
+                  本轮开场
+                </div>
+                <div class="story-conclusion__body">${unsafeHTML(md(section.opening))}</div>
+              </div>`
+            : nothing
+        }
         ${this.renderProcess(section, isLast)}
         ${
           section.conclusion
