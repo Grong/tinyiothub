@@ -9,6 +9,7 @@
 import { LitElement, html, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
+import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import {
   connectSessionEvents,
   fetchSessionEvents,
@@ -40,6 +41,7 @@ import { MapBeams } from '../story/story-map-beams.js';
 import { MAP_COPY } from '../story/story-map-copy.js';
 import { MapOrb } from '../story/story-map-orb.js';
 import { formatClock, pickDefaultSession, sessionLabel } from '../story/story-session.js';
+import { md } from '../shared/markdown.js';
 import '../../styles/views/story-map.css';
 
 const SESSION_KEY = 'tinyiothub_story_map_session';
@@ -934,7 +936,7 @@ export class StoryMapView extends LitElement {
         </span>
       </div>
       ${this.answerOpen
-        ? html`<div class="map-final__answer"><p>${final.fullText}</p></div>`
+        ? html`<div class="map-final__answer">${unsafeHTML(md(final.fullText))}</div>`
         : nothing}
     </section>`;
   }

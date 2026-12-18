@@ -110,7 +110,7 @@ export interface SceneFinal {
   status: string;
   tone: 'ok' | 'warn';
   text: string;
-  /** 完整结论（清理 markdown 后），用于就地展开。 */
+  /** 完整结论（Markdown 原文），用于就地按 Markdown 展开。 */
   fullText: string;
   cols: Array<[string, string, string]>;
   meta: string;
@@ -759,7 +759,7 @@ export function buildScene(
     status: statusText,
     tone: failed ? 'warn' : 'ok',
     text: text,
-    fullText: clean(section.conclusion || text),
+    fullText: section.conclusion || text,
     cols: [
       [
         MAP_COPY.cols.did,

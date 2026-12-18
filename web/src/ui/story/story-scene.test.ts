@@ -522,6 +522,17 @@ describe('buildScene', () => {
     expect(scene.lanes[0].cards.filter((card) => card.kind === 'skill')).toHaveLength(1);
   });
 
+  it('完整回答保留 Markdown 原文供按格式展开', () => {
+    const scene = buildScene(
+      story({
+        sections: [section({ conclusion: '## 结论\n\n- **A** 正常\n- B 异常' })],
+      }),
+    );
+    expect(scene.final?.fullText).toContain('## 结论');
+    expect(scene.final?.fullText).toContain('**A**');
+    expect(scene.final?.text).not.toContain('**');
+  });
+
   it('相邻同名技能行会合并', () => {
     const card = (id: string, kind: SceneCard['kind'], title: string): SceneCard => ({
       id,

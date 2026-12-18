@@ -107,4 +107,34 @@ describe('view-story-map pending approvals', () => {
     await el.updateComplete;
     expect((el as any).timeline.pendingApprovals).toEqual([]);
   });
+
+  it('renders the full answer as Markdown', async () => {
+    hoisted.fetchSessionEvents.mockResolvedValue({
+      events: [
+        event(1, 'turn/start', { turnId: 't-md' }),
+        event(2, 'assistant/message', {
+          turnId: 't-md',
+          stepId: 't-md:s1',
+          messageId: 'm-md',
+          text: '## 结论\n\n- **A** 正常\n- B 异常',
+        }),
+        event(3, 'turn/end', { turnId: 't-md', outcome: 'completed' }),
+      ],
+      highWatermark: 3,
+    });
+    const el = document.createElement('view-story-map') as StoryMapView;
+    document.body.appendChild(el);
+    await vi.waitFor(() => expect(el.querySelector('.map-final')).toBeTruthy());
+    const button = Array.from(el.querySelectorAll('.map-final button')).find((item) =>
+      item.textContent?.includes('查看完整回答'),
+    ) as HTMLButtonElement | undefined;
+    expect(button).toBeTruthy();
+    button!.click();
+    await el.updateComplete;
+    const answer = el.querySelector('.map-final__answer');
+    expect(answer).toBeTruthy();
+    expect(answer!.querySelector('h2')).toBeTruthy();
+    expect(answer!.querySelector('strong')).toBeTruthy();
+    expect(answer!.textContent).not.toContain('**');
+  });
 });
