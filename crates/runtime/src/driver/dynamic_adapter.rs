@@ -477,9 +477,12 @@ impl ThingDriver for DynamicThingDriver {
         )?;
         let value: serde_json::Value = serde_json::from_str(&result_json)
             .map_err(|e| Error::DriverError(format!("execute_command JSON parse error: {e}")))?;
-        let success = value
-            .as_bool()
-            .ok_or_else(|| Error::DriverError(format!("execute result must be a JSON boolean, got {value}")))?;
+        let success = value.as_bool().ok_or_else(|| {
+            Error::DriverError(format!(
+                "execute result must be a JSON boolean, got {}",
+                truncate_body(&value.to_string())
+            ))
+        })?;
         Ok(CommandExecution {
             success,
             cancelled: false,
@@ -1046,7 +1049,8 @@ mod tests {
         done: DriverDone,
         user_data: *mut c_void,
     ) -> i32 {
-        done(user_data, 0, leak_json("1"));
+        let value = serde_json::Value::String("x".repeat(4096)).to_string();
+        done(user_data, 0, leak_json(&value));
         0
     }
 
@@ -1094,5 +1098,20 @@ mod tests {
             .execute_command_with_result(&test_command(), &CancelToken::new())
             .expect_err("non-boolean execute result must not be success");
         assert!(error.to_string().contains("bool"), "{error}");
+    }
+
+    #[test]
+    fn non_boolean_execute_error_body_is_bounded() {
+        let mut driver = test_driver(&NON_BOOL_EXECUTE_VTABLE);
+        let error = driver
+            .execute_command_with_result(&test_command(), &CancelToken::new())
+            .unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("must be a JSON boolean"), "{message}");
+        assert!(
+            message.len() <= 512,
+            "error body must be bounded, got {} bytes",
+            message.len()
+        );
     }
 }

@@ -360,6 +360,7 @@ mod tests {
         thing: Thing,
         reads_fail: bool,
         commands_fail: bool,
+        max_attempts: u32,
         execute_calls: Arc<AtomicUsize>,
     }
 
@@ -374,7 +375,7 @@ mod tests {
 
         fn retry_config(&self) -> RetryConfig {
             RetryConfig {
-                max_attempts: 1,
+                max_attempts: self.max_attempts,
                 ..RetryConfig::default()
             }
         }
@@ -432,12 +433,13 @@ mod tests {
         }
     }
 
-    fn wrapper(reads_fail: bool, commands_fail: bool) -> (DriverWrapper, Arc<AtomicUsize>) {
+    fn wrapper(reads_fail: bool, commands_fail: bool, max_attempts: u32) -> (DriverWrapper, Arc<AtomicUsize>) {
         let calls = Arc::new(AtomicUsize::new(0));
         let driver = ProbeDriver {
             thing: probe_thing(),
             reads_fail,
             commands_fail,
+            max_attempts,
             execute_calls: calls.clone(),
         };
         (DriverWrapper::new(Box::new(driver)), calls)
@@ -445,9 +447,13 @@ mod tests {
 
     #[test]
     fn command_runs_while_read_retry_is_in_backoff() {
-        let (mut wrapper, calls) = wrapper(true, false);
+        let (mut wrapper, calls) = wrapper(true, false, 3);
         assert!(wrapper.read_data_once_with(&CancelToken::new()).result.is_err());
         assert!(!wrapper.can_read_now(), "read retry must be in backoff");
+        assert!(
+            wrapper.retry_manager.state().next_retry_at.is_some(),
+            "a retry must be scheduled"
+        );
         let outcome = wrapper.execute_command_with_result(&probe_cmd(), &CancelToken::new());
         assert!(outcome.result.expect("command should execute").success);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -455,7 +461,7 @@ mod tests {
 
     #[test]
     fn command_failure_does_not_change_read_health() {
-        let (mut wrapper, _) = wrapper(false, true);
+        let (mut wrapper, _) = wrapper(false, true, 1);
         assert!(wrapper.read_data_once_with(&CancelToken::new()).result.is_ok());
         assert!(wrapper.is_online());
         assert!(
