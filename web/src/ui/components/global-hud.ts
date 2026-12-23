@@ -2,28 +2,60 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { fetchAssistantHud, type HudSnapshot } from '../../api/assistant.js';
 
-const STATUS_LABEL: Record<string, string> = {
-  idle: '待命',
-  working: '运行中',
-  waiting_for_user: '等待你',
-  paused: '已暂停',
-  error: '异常',
+export type StatusLocale = 'zh-CN' | 'en';
+
+export type LocalizedStatusText = Record<StatusLocale, string>;
+
+export const STATUS_LABELS: Record<string, LocalizedStatusText> = {
+  idle: { 'zh-CN': '待命', en: 'Idle' },
+  working: { 'zh-CN': '运行中', en: 'Working' },
+  waiting_for_user: { 'zh-CN': '等待你', en: 'Waiting for you' },
+  paused: { 'zh-CN': '已暂停', en: 'Paused' },
+  error: { 'zh-CN': '异常', en: 'Error' },
 };
 
-const EVENT_LABEL: Record<string, string> = {
-  'turn/start': '开始处理',
-  'turn/end': '本轮结束',
-  'tool/call': '调用工具',
-  'tool/result': '工具返回',
-  'skill/loaded': '载入技能',
-  'skill/completed': '结算技能',
-  'todo/write': '计划更新',
-  'question/asked': '向你提问',
-  'approval/requested': '请求审批',
-  'approval/resolved': '审批完成',
-  'subagent/started': '派出子代理',
-  'subagent/completed': '子代理返回',
+export const EVENT_LABELS: Record<string, LocalizedStatusText> = {
+  'turn/start': { 'zh-CN': '开始处理', en: 'Turn started' },
+  'turn/end': { 'zh-CN': '本轮结束', en: 'Turn ended' },
+  'tool/call': { 'zh-CN': '调用工具', en: 'Tool called' },
+  'tool/result': { 'zh-CN': '工具返回', en: 'Tool returned' },
+  'skill/loaded': { 'zh-CN': '载入技能', en: 'Skill loaded' },
+  'skill/completed': { 'zh-CN': '结算技能', en: 'Skill completed' },
+  'todo/write': { 'zh-CN': '计划更新', en: 'Plan updated' },
+  'question/asked': { 'zh-CN': '向你提问', en: 'Question asked' },
+  'approval/requested': { 'zh-CN': '请求审批', en: 'Approval requested' },
+  'approval/resolved': { 'zh-CN': '审批完成', en: 'Approval resolved' },
+  'subagent/started': { 'zh-CN': '派出子代理', en: 'Subagent started' },
+  'subagent/completed': { 'zh-CN': '子代理返回', en: 'Subagent completed' },
 };
+
+export const OUTCOME_LABELS: Record<string, LocalizedStatusText> = {
+  completed: { 'zh-CN': '完成', en: 'Completed' },
+  failed: { 'zh-CN': '失败', en: 'Failed' },
+  cancelled: { 'zh-CN': '已取消', en: 'Cancelled' },
+  skipped: { 'zh-CN': '已跳过', en: 'Skipped' },
+  unknown: { 'zh-CN': '未知', en: 'Unknown' },
+};
+
+const STATUS_TEXT: Record<string, LocalizedStatusText> = {
+  ...OUTCOME_LABELS,
+  ...EVENT_LABELS,
+  ...STATUS_LABELS,
+};
+
+/**
+ * Single accessor for HUD status copy. Defaults to `zh-CN` because the console
+ * still renders Chinese; callers switching the shell locale pass it explicitly.
+ */
+export function statusLabel(key: string, locale: StatusLocale = 'zh-CN'): string {
+  const entry = STATUS_TEXT[key];
+  return entry ? entry[locale] : key;
+}
+
+/** Flat `zh-CN` view kept for existing imports (new code uses `statusLabel`). */
+export const STATUS_LABEL: Record<string, string> = Object.fromEntries(
+  Object.entries(STATUS_LABELS).map(([key, entry]) => [key, entry['zh-CN']]),
+);
 
 function formatTime(value: string | null): string {
   if (!value) return '—';
@@ -33,21 +65,13 @@ function formatTime(value: string | null): string {
     : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
-const OUTCOME_LABEL: Record<string, string> = {
-  completed: '完成',
-  failed: '失败',
-  cancelled: '已取消',
-  skipped: '已跳过',
-  unknown: '未知',
-};
-
 function outcomeLabel(value: string | null): string {
   if (!value) return '—';
-  return OUTCOME_LABEL[value] ?? value;
+  return OUTCOME_LABELS[value] ? statusLabel(value) : value;
 }
 
 function eventLabel(eventType: string): string {
-  return EVENT_LABEL[eventType] ?? eventType;
+  return EVENT_LABELS[eventType] ? statusLabel(eventType) : eventType;
 }
 
 @customElement('global-hud')
@@ -66,14 +90,19 @@ export class GlobalHud extends LitElement {
       overflow: hidden;
       transition: border-color 120ms ease;
     }
-    .hud-rail[data-status="working"],
-    .hud-rail[data-status="waiting_for_user"] {
+    .hud-rail[data-status='working'],
+    .hud-rail[data-status='waiting_for_user'] {
       border-color: color-mix(in srgb, var(--accent) 55%, var(--glass-border));
+    }
+    .hud-row {
+      display: flex;
+      align-items: stretch;
     }
     .hud-card {
       display: flex;
       align-items: stretch;
-      width: 100%;
+      flex: 1;
+      min-width: 0;
       min-height: 46px;
       padding: 0;
       border: 0;
@@ -103,14 +132,12 @@ export class GlobalHud extends LitElement {
       background: var(--muted);
       flex: none;
     }
-    .beacon--working,
-    .beacon--waiting_for_user {
+    .beacon--working {
       background: var(--accent);
       box-shadow: 0 0 8px var(--accent-glow-strong);
     }
-    .beacon--working::after,
-    .beacon--waiting_for_user::after {
-      content: "";
+    .beacon--working::after {
+      content: '';
       position: absolute;
       inset: -3px;
       border: 1px solid var(--accent);
@@ -118,8 +145,11 @@ export class GlobalHud extends LitElement {
       box-shadow: 0 0 10px var(--accent-glow);
       animation: hud-pulse 2s ease-out infinite;
     }
-    .beacon--waiting_for_user::after {
-      animation-duration: 3.2s;
+    .beacon--waiting,
+    .beacon--waiting_for_user {
+      background: var(--warn);
+      box-shadow: 0 0 0 1px var(--warn);
+      animation: none;
     }
     .beacon--error {
       background: var(--danger);
@@ -131,22 +161,24 @@ export class GlobalHud extends LitElement {
     }
     .status__label {
       font-family: var(--asst-mono, monospace);
-      font-size: 10px;
-      letter-spacing: 0.16em;
+      font-size: var(--text-2xs);
+      letter-spacing: var(--tracking-wide);
       text-transform: uppercase;
       color: var(--asst-muted, #7c838a);
     }
     .status__value {
       font-family: var(--asst-display, sans-serif);
-      font-size: 15px;
+      font-size: var(--text-lg);
       font-weight: 600;
-      letter-spacing: 0.01em;
+      letter-spacing: var(--tracking-label);
       color: var(--asst-ink, #e9e6df);
       white-space: nowrap;
     }
-    .hud-rail[data-status="working"] .status__value,
-    .hud-rail[data-status="waiting_for_user"] .status__value {
+    .hud-rail[data-status='working'] .status__value {
       color: var(--asst-signal, #d9a441);
+    }
+    .hud-rail[data-status='waiting_for_user'] .status__value {
+      color: var(--warn-text);
     }
     .readouts {
       display: flex;
@@ -172,14 +204,14 @@ export class GlobalHud extends LitElement {
     }
     .readout b {
       font-family: var(--asst-display, sans-serif);
-      font-size: 15px;
+      font-size: var(--text-lg);
       font-weight: 600;
       color: var(--asst-ink, #e9e6df);
     }
     .readout span {
       font-family: var(--asst-mono, monospace);
-      font-size: 9.5px;
-      letter-spacing: 0.05em;
+      font-size: var(--text-2xs);
+      letter-spacing: var(--tracking-label);
       color: var(--asst-muted, #7c838a);
     }
     .readout--alert b {
@@ -191,6 +223,22 @@ export class GlobalHud extends LitElement {
     .readout--quiet b {
       color: var(--asst-ink-dim, #a8ada9);
     }
+    .pending-link {
+      flex: none;
+      padding: 0 14px;
+      border-right: 0;
+      border-left: 1px solid var(--asst-hairline, #282d33);
+      color: inherit;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .pending-link:hover {
+      background: var(--bg-accent);
+    }
+    .pending-link:focus-visible {
+      outline: 1px solid var(--asst-signal, #d9a441);
+      outline-offset: -2px;
+    }
     .schedule {
       display: flex;
       align-items: center;
@@ -199,8 +247,8 @@ export class GlobalHud extends LitElement {
       padding: 0 14px;
       border-left: 1px solid var(--asst-hairline, #282d33);
       font-family: var(--asst-mono, monospace);
-      font-size: 9.5px;
-      letter-spacing: 0.05em;
+      font-size: var(--text-2xs);
+      letter-spacing: var(--tracking-label);
       color: var(--asst-muted, #7c838a);
       white-space: nowrap;
     }
@@ -209,11 +257,11 @@ export class GlobalHud extends LitElement {
       font-weight: 500;
     }
     .chevron {
-      font-size: 9px;
+      font-size: var(--text-2xs);
       color: var(--asst-muted, #7c838a);
       transition: transform 140ms ease;
     }
-    .hud-card[aria-expanded="true"] .chevron {
+    .hud-card[aria-expanded='true'] .chevron {
       transform: rotate(180deg);
     }
     .detail {
@@ -232,7 +280,7 @@ export class GlobalHud extends LitElement {
       padding: 4px 0;
       border-bottom: 1px dotted var(--asst-hairline, #282d33);
       font-family: var(--asst-mono, monospace);
-      font-size: 10.5px;
+      font-size: var(--text-2xs);
       color: var(--asst-ink-dim, #a8ada9);
     }
     .detail__row span:first-child {
@@ -252,7 +300,7 @@ export class GlobalHud extends LitElement {
       border: 1px solid var(--asst-hairline, #282d33);
       border-radius: 999px;
       font-family: var(--asst-mono, monospace);
-      font-size: 9.5px;
+      font-size: var(--text-2xs);
       color: var(--asst-muted, #7c838a);
       overflow: hidden;
       text-overflow: ellipsis;
@@ -263,13 +311,13 @@ export class GlobalHud extends LitElement {
       padding: 0 14px 8px;
       color: var(--asst-danger, #d9615b);
       font-family: var(--asst-mono, monospace);
-      font-size: 10px;
+      font-size: var(--text-2xs);
     }
     .loading {
       padding: 12px 14px;
       color: var(--asst-muted, #7c838a);
       font-family: var(--asst-mono, monospace);
-      font-size: 10.5px;
+      font-size: var(--text-2xs);
     }
     @keyframes hud-pulse {
       0% {
@@ -282,7 +330,11 @@ export class GlobalHud extends LitElement {
       }
     }
     @media (max-width: 720px) {
+      .hud-row {
+        flex-wrap: wrap;
+      }
       .hud-card {
+        flex: 1 1 100%;
         flex-wrap: wrap;
         min-height: 0;
       }
@@ -311,11 +363,11 @@ export class GlobalHud extends LitElement {
         padding: 0 3px;
       }
       .readout b {
-        font-size: 13px;
+        font-size: var(--text-sm);
       }
       .readout span {
-        font-size: 8.5px;
-        letter-spacing: 0.03em;
+        font-size: var(--text-2xs);
+        letter-spacing: var(--tracking-label);
       }
       .readout:first-child {
         display: none;
@@ -326,6 +378,13 @@ export class GlobalHud extends LitElement {
       .readout:last-child {
         justify-content: flex-end;
         padding-right: 12px;
+      }
+      .pending-link {
+        flex: 0 0 100%;
+        justify-content: center;
+        padding: 6px 12px 7px;
+        border-left: 0;
+        border-top: 1px solid var(--asst-hairline, #282d33);
       }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -380,8 +439,30 @@ export class GlobalHud extends LitElement {
     this.expanded = !this.expanded;
   }
 
-  private statusText(status: string): string {
-    return STATUS_LABEL[status] ?? status;
+  private statusText(status: string, pending: number): string {
+    const label = STATUS_LABELS[status] ? statusLabel(status) : status;
+    return status === 'waiting_for_user' && pending > 0 ? `${label} · ${pending}` : label;
+  }
+
+  private beaconClass(status: string): string {
+    return status === 'waiting_for_user'
+      ? 'beacon beacon--waiting beacon--waiting_for_user'
+      : `beacon beacon--${status}`;
+  }
+
+  private pendingHref(snapshot: HudSnapshot): string {
+    // The snapshot does not carry the pending item's session key, so only a
+    // pending-producing event can identify it. Unrelated events are not a
+    // fallback: guessing would deep-link into the wrong conversation.
+    const types = [
+      ...(snapshot.pending.questions > 0 ? ['question/asked'] : []),
+      ...(snapshot.pending.approvals > 0 ? ['approval/requested'] : []),
+    ];
+    const event = snapshot.recentEvents
+      .filter((item) => types.includes(item.eventType) && item.sessionId)
+      .sort((a, b) => b.seq - a.seq)[0];
+    const sessionKey = event?.sessionId;
+    return sessionKey ? `#/assistant/sessions/${encodeURIComponent(sessionKey)}` : '#/assistant';
   }
 
   render() {
@@ -400,46 +481,79 @@ export class GlobalHud extends LitElement {
         : html`巡检待命`;
     return html`
       <section class="hud-rail" data-status=${status} aria-label="全局状态">
-        <button
-          class="hud-card"
-          aria-expanded=${String(this.expanded)}
-          aria-label="展开全局状态"
-          @click=${() => this.toggle()}
-        >
-          <span class="status">
-            <span class="beacon beacon--${status}" aria-hidden="true"></span>
-            <span class="status__text">
-              <span class="status__label">大脑</span>
-              <span class="status__value">${this.statusText(status)}</span>
+        <div class="hud-row">
+          <button
+            class="hud-card"
+            aria-expanded=${String(this.expanded)}
+            aria-controls="hud-detail"
+            aria-labelledby="hud-status-value hud-readouts"
+            @click=${() => this.toggle()}
+          >
+            <span class="status">
+              <span class="${this.beaconClass(status)}" aria-hidden="true"></span>
+              <span class="status__text">
+                <span class="status__label">大脑</span>
+                <span class="status__value" id="hud-status-value"
+                  >${this.statusText(status, pending)}</span
+                >
+              </span>
             </span>
-          </span>
-          <span class="readouts">
-            <span class="readout"><b>${snapshot.devices.total}</b><span>设备</span></span>
-            <span class="readout ${snapshot.devices.offline > 0 ? 'readout--warn' : 'readout--quiet'}">
-              <b>${snapshot.devices.offline}</b><span>离线</span>
+            <span class="readouts" id="hud-readouts">
+              <span class="readout"><b>${snapshot.devices.total}</b><span>设备</span></span>
+              <span
+                class="readout ${snapshot.devices.offline > 0 ? 'readout--warn' : 'readout--quiet'}"
+              >
+                <b>${snapshot.devices.offline}</b><span>离线</span>
+              </span>
+              <span
+                class="readout ${snapshot.alarms.highPriority > 0 ? 'readout--warn' : 'readout--quiet'}"
+              >
+                <b>${snapshot.alarms.highPriority}</b><span>高优告警</span>
+              </span>
             </span>
-            <span class="readout ${snapshot.alarms.highPriority > 0 ? 'readout--warn' : 'readout--quiet'}">
-              <b>${snapshot.alarms.highPriority}</b><span>高优告警</span>
-            </span>
-            <span class="readout ${pending > 0 ? 'readout--alert' : 'readout--quiet'}">
-              <b>${pending}</b><span>待你</span>
-            </span>
-          </span>
-          <span class="schedule">${scheduleText}<span class="chevron" aria-hidden="true">▾</span></span>
-        </button>
-        ${this.expanded
-          ? html`<div class="detail">
-              <div class="detail__row"><span>调度</span><span>${snapshot.schedule.enabled ? `每 ${Math.round(snapshot.schedule.intervalSeconds / 60)} 分钟` : '已关闭'}</span></div>
-              <div class="detail__row"><span>下次唤醒</span><span>${formatTime(snapshot.schedule.nextWakeAt)}</span></div>
-              <div class="detail__row"><span>活动会话</span><span>${snapshot.activity.activeSessions}</span></div>
-              <div class="detail__row"><span>待处理</span><span>${snapshot.pending.questions} 问 · ${snapshot.pending.approvals} 批</span></div>
-              <div class="detail__row"><span>最近唤醒</span><span>${outcomeLabel(snapshot.schedule.lastOutcome)}</span></div>
-              <div class="detail__row"><span>Assistant 结论</span><span>${outcomeLabel(snapshot.assistant.lastOutcome)}</span></div>
-              <ul class="events">
-                ${snapshot.recentEvents.slice(0, 6).map((event) => html`<li>${eventLabel(event.eventType)}</li>`)}
-              </ul>
-            </div>`
-          : nothing}
+            <span class="schedule"
+              >${scheduleText}<span class="chevron" aria-hidden="true">▾</span></span
+            >
+          </button>
+          <a
+            class="readout pending-link ${pending > 0 ? 'readout--alert' : 'readout--quiet'}"
+            href=${this.pendingHref(snapshot)}
+          >
+            <b>${pending}</b><span>待你</span>
+          </a>
+        </div>
+        ${
+          this.expanded
+            ? html`<div class="detail" id="hud-detail">
+                <div class="detail__row">
+                  <span>调度</span
+                  ><span
+                    >${snapshot.schedule.enabled ? `每 ${Math.round(snapshot.schedule.intervalSeconds / 60)} 分钟` : '已关闭'}</span
+                  >
+                </div>
+                <div class="detail__row">
+                  <span>下次唤醒</span><span>${formatTime(snapshot.schedule.nextWakeAt)}</span>
+                </div>
+                <div class="detail__row">
+                  <span>活动会话</span><span>${snapshot.activity.activeSessions}</span>
+                </div>
+                <div class="detail__row">
+                  <span>待处理</span
+                  ><span>${snapshot.pending.questions} 问 · ${snapshot.pending.approvals} 批</span>
+                </div>
+                <div class="detail__row">
+                  <span>最近唤醒</span><span>${outcomeLabel(snapshot.schedule.lastOutcome)}</span>
+                </div>
+                <div class="detail__row">
+                  <span>Assistant 结论</span
+                  ><span>${outcomeLabel(snapshot.assistant.lastOutcome)}</span>
+                </div>
+                <ul class="events">
+                  ${snapshot.recentEvents.slice(0, 6).map((event) => html`<li>${eventLabel(event.eventType)}</li>`)}
+                </ul>
+              </div>`
+            : nothing
+        }
         ${this.error ? html`<div class="error">${this.error}</div>` : nothing}
       </section>
     `;

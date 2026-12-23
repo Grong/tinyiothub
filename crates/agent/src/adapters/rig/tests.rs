@@ -441,7 +441,7 @@ fn rig_tool_result_flattens_to_canonical_json() {
     assert_eq!(port[0].content, r#"{"content":"ok output","tool_call_id":"call_9"}"#);
 }
 
-// ── RigMinimaxAsPort round-trip ──────────────────────────────
+// ── RigModelAsPort round-trip ──────────────────────────────
 
 /// 记录收到的 CompletionRequest 并回放固定 CompletionResponse 的假 rig 模型。
 struct RecordingRigModel {
@@ -484,7 +484,7 @@ fn recording_rig_model(
     response: Vec<rig_core::message::AssistantContent>,
 ) -> (
     Arc<RecordingRigModel>,
-    crate::adapters::rig::provider::RigMinimaxAsPort<Arc<RecordingRigModel>>,
+    crate::adapters::rig::provider::RigModelAsPort<Arc<RecordingRigModel>>,
 ) {
     let model = Arc::new(RecordingRigModel {
         seen: Mutex::new(None),
@@ -499,14 +499,14 @@ fn recording_rig_model(
             reasoning_tokens: 0,
         },
     });
-    let port = crate::adapters::rig::provider::RigMinimaxAsPort::new(Arc::clone(&model));
+    let port = crate::adapters::rig::provider::RigModelAsPort::new(Arc::clone(&model));
     (model, port)
 }
 
 /// port ChatRequest（含 assistant tool_call canonical JSON）→ rig 请求结构化
 /// 还原；rig 响应 ToolCall → port ChatResponse.tool_calls。
 #[tokio::test]
-async fn rig_minimax_as_port_round_trip_tool_call() {
+async fn rig_model_as_port_round_trip_tool_call() {
     use crate::port::provider::ModelProvider;
     use rig_core::message::{AssistantContent, Message, ToolCallId, ToolFunction, UserContent};
 
@@ -611,7 +611,7 @@ async fn rig_minimax_as_port_round_trip_tool_call() {
 /// port ChatRequest（含 role=tool canonical JSON）→ rig 请求结构化 ToolResult；
 /// rig 文本响应 → port ChatResponse.text。
 #[tokio::test]
-async fn rig_minimax_as_port_round_trip_tool_result() {
+async fn rig_model_as_port_round_trip_tool_result() {
     use crate::port::provider::ModelProvider;
     use rig_core::message::{AssistantContent, Message, Reasoning, Text, UserContent};
 
@@ -1882,7 +1882,8 @@ async fn rig_loop_streams_tokens_and_tool_calls_from_real_sse() {
             .unwrap();
     });
 
-    let provider = super::provider::StreamingOpenAiPort::new(format!("http://{addr}/v1"), "test-key".into());
+    let provider =
+        super::provider::StreamingOpenAiPort::new(format!("http://{addr}/v1"), "test-key".into(), "test".into());
     let tool = RecordingTool {
         calls: Arc::new(Mutex::new(Vec::new())),
     };
@@ -1904,6 +1905,27 @@ async fn rig_loop_streams_tokens_and_tool_calls_from_real_sse() {
         max_tool_calls: 512,
     };
     let loop_handle = crate::adapters::rig::loop_::rig_loop_factory(cfg).expect("loop");
+    {
+        let guard = loop_handle.lock().await;
+        guard
+            .seed_history(&[crate::port::provider::ChatMessage::user("巡检")])
+            .await
+            .expect("seed");
+        let report = guard.envelope_report().expect("factory-built loop reports an envelope");
+        assert!(report.system_tokens > 0, "system prompt must be priced");
+        assert!(report.tools_tokens > 0, "exposed tool schemas must be priced");
+        assert_eq!(report.seeded_tokens, 2, "seeded history must be priced");
+        guard.clear_history().await;
+        assert_eq!(
+            guard.envelope_report().expect("envelope").seeded_tokens,
+            0,
+            "clearing history must reset the seeded count"
+        );
+        guard
+            .seed_history(&[crate::port::provider::ChatMessage::user("巡检")])
+            .await
+            .expect("re-seed");
+    }
     let (tx, mut rx) = tokio::sync::mpsc::channel(32);
     let result = loop_handle
         .lock()
@@ -1918,6 +1940,7 @@ async fn rig_loop_streams_tokens_and_tool_calls_from_real_sse() {
 
     {
         let bodies = request_bodies.lock().unwrap();
+        assert_eq!(bodies[0]["stream_options"]["include_usage"], true);
         let second = &bodies[1];
         let assistant = second["messages"]
             .as_array()
@@ -1938,9 +1961,15 @@ async fn rig_loop_streams_tokens_and_tool_calls_from_real_sse() {
     let mut chunks = String::new();
     let mut saw_tool = false;
     let mut saw_result = false;
+    let mut usages = Vec::new();
     while let Some(event) = rx.recv().await {
         match event {
             crate::port::events::TurnEvent::Chunk { delta } => chunks.push_str(&delta),
+            crate::port::events::TurnEvent::Usage {
+                input_tokens,
+                output_tokens,
+                ..
+            } => usages.push((input_tokens, output_tokens)),
             crate::port::events::TurnEvent::ToolCall { name, .. } => {
                 saw_tool = name == "recording_tool";
             }
@@ -1951,6 +1980,11 @@ async fn rig_loop_streams_tokens_and_tool_calls_from_real_sse() {
         }
     }
     assert_eq!(chunks, "先看设备final answer");
+    assert_eq!(
+        usages,
+        vec![(Some(10), Some(5)), (Some(20), Some(7))],
+        "usage in a choices-less final chunk must reach the loop"
+    );
     assert!(saw_tool, "tool call from SSE must reach the loop");
     assert!(saw_result, "tool result must be correlated back to the call");
 }
@@ -2139,6 +2173,10 @@ async fn remote_tokenizer_measures_the_exact_openai_request() {
         assert!(request.contains("\"max_tokens\":7"), "{request}");
         assert!(request.contains("\"temperature\":0.7"), "{request}");
         assert!(request.contains("\"tools\""), "{request}");
+        assert!(
+            !request.contains("stream_options"),
+            "the tokenizer request must not carry chat-only fields: {request}"
+        );
         let payload = "{\"inputTokens\":100,\"countingMethod\":\"fixture-v1\"}";
         let body = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -2147,8 +2185,9 @@ async fn remote_tokenizer_measures_the_exact_openai_request() {
         );
         std::io::Write::write_all(&mut stream, body.as_bytes()).expect("write response");
     });
-    let provider = super::provider::StreamingOpenAiPort::new("http://unused.invalid".into(), "test-key".into())
-        .with_context_budget(1000, format!("http://{address}/tokenize"), "fixture-v1".into());
+    let provider =
+        super::provider::StreamingOpenAiPort::new("http://unused.invalid".into(), "test-key".into(), "test".into())
+            .with_context_budget(1000, format!("http://{address}/tokenize"), "fixture-v1".into());
     let messages = vec![crate::port::provider::ChatMessage::system("budget")];
     let tools = vec![crate::port::tool::ToolSpec {
         name: "read_device".into(),
@@ -2695,10 +2734,14 @@ async fn production_provider_preserves_retryable_http_errors() {
         axum::routing::post(|| async { (axum::http::StatusCode::SERVICE_UNAVAILABLE, "upstream unavailable") }),
     );
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let provider = crate::provider::create_minimax_provider_with(&crate::provider::MinimaxSettings {
+    let provider = crate::provider::create_provider_with(&crate::provider::ProviderSettings {
+        name: "test".into(),
         base_url: format!("http://{addr}/v1"),
         auth_token: "test-key".into(),
         model: "test-model".into(),
+        context_window: None,
+        tokenize_url: None,
+        counting_method: None,
     })
     .expect("production provider");
     let messages = vec![ChatMessage::user("go")];
@@ -2720,4 +2763,32 @@ async fn production_provider_preserves_retryable_http_errors() {
         Some(ProviderError::Http { status: 503, .. })
     ));
     server.abort();
+}
+
+#[test]
+fn stream_body_requests_usage_in_the_final_chunk() {
+    let body = crate::adapters::rig::provider::build_stream_body("MiniMax-M3.1-Flash", vec![], vec![], None, None);
+    assert_eq!(body["stream"], true);
+    assert_eq!(body["stream_options"]["include_usage"], true);
+}
+
+#[test]
+fn usage_parses_nested_cached_tokens() {
+    let usage = crate::adapters::rig::provider::parse_usage(&serde_json::json!({
+        "prompt_tokens": 100,
+        "completion_tokens": 10,
+        "prompt_tokens_details": { "cached_tokens": 60 }
+    }))
+    .expect("usage");
+    assert_eq!(usage.input_tokens, Some(100));
+    assert_eq!(usage.output_tokens, Some(10));
+    assert_eq!(usage.cached_input_tokens, Some(60));
+}
+
+#[test]
+fn with_window_replaces_the_configured_window() {
+    let port = super::provider::StreamingOpenAiPort::new("http://unused.invalid".into(), "k".into(), "test".into())
+        .with_window(Some(4096));
+    assert_eq!(port.context_window(), Some(4096));
+    assert_eq!(port.with_window(None).context_window(), None);
 }

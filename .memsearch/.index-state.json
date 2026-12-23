@@ -1,0 +1,12 @@
+{
+  "collection": "ms_tinyiothub_3a30030c",
+  "last_started_at": "2026-12-15T09:58:27.651730Z",
+  "milvus_uri": "~/.memsearch/milvus.db",
+  "operation": "index",
+  "paths": [
+    "/Users/chenguorong/code/my/tinyiothub/.memsearch/memory"
+  ],
+  "schema_version": 1,
+  "status": "running",
+  "updated_at": "2026-12-15T09:58:27.651730Z"
+}

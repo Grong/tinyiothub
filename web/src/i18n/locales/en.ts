@@ -829,6 +829,116 @@ export const en: TranslationMap = {
       nameRequiredShort: "Name required.",
     },
   },
+  shell: {
+    navGroups: {
+      things: "Things",
+      monitor: "Monitoring & Alarms",
+      intelligence: "Intelligence",
+      system: "System",
+    },
+    navItems: {
+      workspace: "Workspace",
+      dashboard: "Overview",
+      things: "Things",
+      marketplace: "Marketplace",
+      alarms: "Alarm Center",
+      tickets: "Tickets",
+      events: "Event Log",
+      monitoring: "System Monitoring",
+      driverHealth: "Driver Health",
+      cron: "Scheduled Tasks",
+      agents: "Agent Management",
+      memoryDashboard: "Memory Panel",
+      story: "AI Story",
+      storyMap: "AI Flow",
+      chat: "AI Assistant",
+      users: "User Management",
+      settings: "System Settings",
+    },
+    pages: {
+      workspace: {
+        title: "Workspace",
+        subtitle: "AI-driven visual analysis and 3D scene canvas",
+      },
+      dashboard: {
+        title: "Overview",
+        subtitle: "Thing status, alarm overview, and system metrics",
+      },
+      devices: {
+        title: "Things",
+        subtitle: "Manage every connected IoT thing",
+      },
+      things: {
+        title: "Things",
+        subtitle: "Browse and manage the thing hierarchy",
+      },
+      thingDetail: {
+        title: "Thing Detail",
+        subtitle: "Inspect properties, events, actions, and knowledge",
+      },
+      marketplace: {
+        title: "Marketplace",
+        subtitle: "Browse and install templates and drivers",
+      },
+      alarms: {
+        title: "Alarm Center",
+        subtitle: "View and manage thing alarms",
+      },
+      tickets: {
+        title: "Tickets",
+        subtitle: "Handle tickets escalated by the agent",
+      },
+      events: {
+        title: "Event Log",
+        subtitle: "Inspect thing event logs",
+      },
+      monitoring: {
+        title: "System Monitoring",
+        subtitle: "System resource and performance monitoring",
+      },
+      driverHealth: {
+        title: "Driver Health",
+        subtitle: "Runtime status of loaded dynamic drivers",
+      },
+      cron: {
+        title: "Scheduled Tasks",
+        subtitle: "Manage scheduled tasks and jobs",
+      },
+      agents: {
+        title: "Agent Management",
+        subtitle: "Manage and configure agents",
+      },
+      memoryDashboard: {
+        title: "Memory Panel",
+        subtitle: "Inspect agent memory and the reflection queue",
+      },
+      story: {
+        title: "AI Story",
+        subtitle: "Inspection, resolution, and energy saving in business language",
+      },
+      storyMap: {
+        title: "AI Story · Nebula",
+        subtitle: "Brain, skill flow, and cards for the current turn",
+      },
+      chat: {
+        title: "AI Chat",
+        subtitle: "Converse with the AI agent",
+      },
+      users: {
+        title: "User Management",
+        subtitle: "Manage users and permissions",
+      },
+      settings: {
+        title: "System Settings",
+        subtitle: "System configuration and parameters",
+      },
+    },
+  },
+  settings: {
+    preferences: "Preferences",
+    language: "Interface language",
+    languageHint: "Applies immediately and is remembered for next visit.",
+  },
   gatewayPairing: {
     title: "Add Gateway Thing",
     description: "Enter the 6-digit code shown on your gateway screen.",

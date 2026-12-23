@@ -26,7 +26,7 @@ export type SceneCardKind =
   | 'conclusion'
   | 'error';
 
-export type SceneStatus = 'running' | 'done' | 'failed';
+export type SceneStatus = 'running' | 'done' | 'failed' | 'partial' | 'cancelled';
 
 export interface SceneMetric {
   label: string;
@@ -67,6 +67,8 @@ export interface SceneNote {
 
 export interface SceneLane {
   id: string;
+  /** Round-level row (opening plan / closing conclusion), never a skill. */
+  role?: 'opening' | 'closing';
   /** 技能标识（inspection / video-inspection…），用于合并重复标记。 */
   skillKey?: string;
   skill: string;
@@ -108,7 +110,7 @@ export interface SceneFinal {
   status: string;
   tone: 'ok' | 'warn';
   text: string;
-  /** 完整结论（清理 markdown 后），用于就地展开。 */
+  /** 完整结论（Markdown 原文），用于就地按 Markdown 展开。 */
   fullText: string;
   cols: Array<[string, string, string]>;
   meta: string;
@@ -336,11 +338,19 @@ function sectionStats(section: StorySection) {
   return { devices: devices.size, vision, actions, failedActions, findings, steps };
 }
 
+function skillConclusionTitle(outcome?: string): string {
+  if (outcome === 'skipped') return '技能已跳过';
+  if (outcome === 'blocked') return '技能已阻塞';
+  return '技能已完成';
+}
+
 function laneStatus(section: StorySection, cards: SceneCard[]): SceneStatus {
   if (section.status === 'failed') return 'failed';
   if (section.status === 'running' || cards.some((card) => card.status === 'running')) {
     return 'running';
   }
+  if (section.status === 'partial') return 'partial';
+  if (section.status === 'cancelled') return 'cancelled';
   return 'done';
 }
 
@@ -374,9 +384,24 @@ function buildLanes(section: StorySection, story: StoryView): SceneLane[] {
   const lanes: SceneLane[] = [];
   let lane: SceneLane | null = null;
   let cards: SceneCard[] = [];
+  let laneConclusion: { summary: string; outcome?: string; at?: string } | null = null;
 
   const flush = () => {
     if (!lane) return;
+    if (laneConclusion) {
+      cards.push({
+        id: `${lane.id}-skill-conclusion`,
+        kind: 'conclusion',
+        // `at` is the ISO timestamp of the skill settlement.
+        at: laneConclusion.at || lane.at,
+        title: skillConclusionTitle(laneConclusion.outcome),
+        sub: firstSentence(laneConclusion.summary, 90),
+        status: 'done',
+        metrics: [],
+        detail: laneConclusion.summary,
+      });
+    }
+    laneConclusion = null;
     const repeats = mergeRepeats(cards);
     const { groups, positions } = groupCardsMapped(repeats.cards);
     // 重复合并 + 叠卡都会改变卡片数量，思考标记的位置要跟着重映射。
@@ -406,6 +431,7 @@ function buildLanes(section: StorySection, story: StoryView): SceneLane[] {
           skill: MAP_COPY.initialLane,
           at: section.startedAt,
           status: 'done',
+          role: 'opening',
           prologue: true,
           cards: [],
           notes: [],
@@ -429,6 +455,7 @@ function buildLanes(section: StorySection, story: StoryView): SceneLane[] {
           skill: MAP_COPY.initialLane,
           at: section.startedAt,
           status: 'done',
+          role: 'opening',
           prologue: true,
           cards: [],
           notes: [],
@@ -451,6 +478,13 @@ function buildLanes(section: StorySection, story: StoryView): SceneLane[] {
         cards.length === 1 &&
         lane.notes.length === 0
       ) {
+        if (step.skillConclusion && !step.skillAuto) {
+          laneConclusion = {
+            summary: step.skillConclusion,
+            outcome: step.skillOutcome,
+            at: step.skillCompletedAt,
+          };
+        }
         lane.steps += 1;
         continue;
       }
@@ -477,6 +511,14 @@ function buildLanes(section: StorySection, story: StoryView): SceneLane[] {
           detail: step.skill?.description,
         },
       ];
+      laneConclusion =
+        step.skillConclusion && !step.skillAuto
+          ? {
+              summary: step.skillConclusion,
+              outcome: step.skillOutcome,
+              at: step.skillCompletedAt,
+            }
+          : null;
       lane.steps += 1;
       continue;
     }
@@ -487,6 +529,7 @@ function buildLanes(section: StorySection, story: StoryView): SceneLane[] {
         skill: MAP_COPY.initialLane,
         at: section.startedAt,
         status: 'done',
+        role: 'opening',
         prologue: true,
         cards: [],
         notes: [],
@@ -524,27 +567,94 @@ function buildLanes(section: StorySection, story: StoryView): SceneLane[] {
         metrics: [],
       });
     }
-    if (item === lanes[lanes.length - 1] && section.conclusion) {
-      item.cards.push({
-        id: `${item.id}-conclusion`,
-        kind: 'conclusion',
-        at: section.completedAt || item.at,
-        title: finalTitle(section),
-        sub: firstSentence(section.conclusion, 90),
-        status: section.status === 'failed' ? 'failed' : section.status === 'running' ? 'running' : 'done',
-        metrics: [],
-        detail: section.conclusion,
+    item.status = laneStatus(section, item.cards);
+  }
+
+  // Round-level rows. The opening narration and the closing conclusion belong
+  // to the round, not to whichever skill happened to be active at that moment.
+  if (section.opening) {
+    const openingCard: SceneCard = {
+      id: `opening:${section.id}`,
+      kind: 'plan',
+      at: section.openingAt || section.startedAt,
+      title: '本轮开场',
+      sub: section.opening,
+      status: 'done',
+      metrics: [],
+      detail: section.opening,
+    };
+    const first = lanes[0];
+    if (first && first.role === 'opening') {
+      first.cards.unshift(openingCard);
+      // Prepending a card shifts every inline note position in this row.
+      for (const note of first.notes) note.index += 1;
+      first.at = section.startedAt;
+    } else {
+      lanes.unshift({
+        id: `opening:${section.id}`,
+        role: 'opening',
+        skill: MAP_COPY.initialLane,
+        at: section.startedAt,
+        status: laneStatus(section, [openingCard]),
+        prologue: true,
+        cards: [openingCard],
+        notes: [],
+        steps: 0,
       });
     }
-    item.status = laneStatus(section, item.cards);
+  }
+
+  if (section.conclusion) {
+    const closingCards: SceneCard[] = [];
+    if (section.status === 'failed') {
+      closingCards.push({
+        id: `closing:${section.id}:error`,
+        kind: 'error',
+        at: section.completedAt || section.startedAt,
+        title: '执行中断',
+        sub: section.error || '步骤执行失败',
+        status: 'failed',
+        metrics: [],
+      });
+    }
+    closingCards.push({
+      id: `closing:${section.id}:conclusion`,
+      kind: 'conclusion',
+      at: section.completedAt || section.startedAt,
+      title: finalTitle(section),
+      sub: firstSentence(section.conclusion, 90),
+      status: sectionResultStatus(section),
+      metrics: [],
+      detail: section.conclusion,
+    });
+    lanes.push({
+      id: `closing:${section.id}`,
+      role: 'closing',
+      skill: MAP_COPY.finalEyebrow,
+      at: section.completedAt || section.startedAt,
+      status: laneStatus(section, closingCards),
+      cards: closingCards,
+      notes: [],
+      steps: 0,
+    });
   }
 
   return lanes;
 }
 
+function sectionResultStatus(section: StorySection): SceneStatus {
+  if (section.status === 'failed') return 'failed';
+  if (section.status === 'running') return 'running';
+  if (section.status === 'partial') return 'partial';
+  if (section.status === 'cancelled') return 'cancelled';
+  return 'done';
+}
+
 function finalTitle(section: StorySection): string {
   if (section.status === 'failed') return MAP_COPY.finalTitle.failed;
   if (section.status === 'running') return MAP_COPY.finalTitle.running;
+  if (section.status === 'partial') return MAP_COPY.finalTitle.partial;
+  if (section.status === 'cancelled') return MAP_COPY.finalTitle.cancelled;
   return MAP_COPY.finalTitle.done;
 }
 
@@ -598,11 +708,16 @@ export function buildScene(
   }
 
   const allLanes = mergeDuplicateLanes(buildLanes(section, story));
-  const lanes = allLanes.slice(0, MAX_LANES);
+  const roundLanes = allLanes.filter((lane) => lane.role === 'opening' || lane.role === 'closing');
+  const skillLanes = allLanes.filter((lane) => !lane.role && lane.skill !== MAP_COPY.initialLane);
+  const visibleSkills = skillLanes.slice(0, MAX_LANES);
+  const lanes = [
+    ...roundLanes.filter((lane) => lane.role === 'opening'),
+    ...visibleSkills,
+    ...roundLanes.filter((lane) => lane.role === 'closing'),
+  ];
   const stats = sectionStats(section);
-  const skills = lanes
-    .map((lane) => lane.skill)
-    .filter((skill) => skill !== MAP_COPY.initialLane);
+  const skills = visibleSkills.map((lane) => lane.skill);
   const failed = section.status === 'failed';
   const running = section.status === 'running';
   const statusText = MAP_COPY.turnStatus[section.status] ?? MAP_COPY.turnStatus.done;
@@ -644,7 +759,7 @@ export function buildScene(
     status: statusText,
     tone: failed ? 'warn' : 'ok',
     text: text,
-    fullText: clean(section.conclusion || text),
+    fullText: section.conclusion || text,
     cols: [
       [
         MAP_COPY.cols.did,
@@ -677,6 +792,6 @@ export function buildScene(
     final,
     totalSteps: stats.steps,
     earlierTurns,
-    hiddenSkills: Math.max(0, allLanes.length - lanes.length),
+    hiddenSkills: Math.max(0, skillLanes.length - visibleSkills.length),
   };
 }

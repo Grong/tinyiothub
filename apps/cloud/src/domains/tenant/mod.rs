@@ -24,7 +24,7 @@ pub use workspace::WorkspaceService;
 /// (cloud/src/state.rs).
 ///
 /// AI tag-suggestion seam for workspace resources. Cloud implements this
-/// over the minimax model provider (`shared::config::create_minimax_provider`
+/// over the configured model provider (`shared::config::create_provider`
 /// — a zeroclaw type the tenant crate must not depend on). Error strings
 /// are user-facing messages, byte-identical to the former inline handler.
 #[async_trait::async_trait]

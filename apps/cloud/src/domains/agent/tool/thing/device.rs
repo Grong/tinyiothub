@@ -118,20 +118,6 @@ impl Tool for ToolAlias {
     }
 }
 
-fn list_devices_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "thingType": { "type": "string", "description": "device, space, line, building" },
-            "parentId": { "type": "string", "description": "父节点 ID（可选）" },
-            "q": { "type": "string", "description": "名称/描述关键词" },
-            "tags": { "type": "string", "description": "标签（逗号分隔）" },
-            "limit": { "type": "integer", "default": 50 },
-            "offset": { "type": "integer", "default": 0 }
-        }
-    })
-}
-
 fn call_device_schema() -> Value {
     json!({
         "type": "object",
@@ -144,17 +130,12 @@ fn call_device_schema() -> Value {
     })
 }
 
-/// list_devices：固定形态的设备清单（实现复用 list_things）。
+/// list_devices：紧凑投影的设备清单（不暴露 list_things 的完整字段）。
 pub(super) fn list_devices_tool(thing_service: Arc<ThingService>, workspace_id: String) -> Box<dyn Tool> {
-    Box::new(ToolAlias::new(
-        Box::new(super::list::ListThingsTool {
-            thing_service,
-            workspace_id,
-        }),
-        "list_devices",
-        "列出工作区内的物/设备（分页）。需要总览时优先用它，而不是逐物查询。",
-        list_devices_schema,
-    ))
+    Box::new(super::list::ListDevicesTool {
+        thing_service,
+        workspace_id,
+    })
 }
 
 /// call_device：固定形态的动作调用（实现复用 invoke_action 的确认/仲裁/下发）。
@@ -368,11 +349,8 @@ impl Tool for ReadDeviceTool {
     }
 
     fn description(&self) -> &str {
-        "读取单个设备的实时摘要：state（属性值）+ health（ok/attention/bad/unknown）\
-         + zone（空间归属）+ online，并附一句给模型的 text。\
-         需要属性定义和动作时用 get_device_profile；需要知识文档正文时用 read_device_knowledge。\
-         properties 可选——只回指定属性；缺省回全部已上报值。\
-         sources 可选——按 Source ID 读取 detections 或一张图片。"
+        "读取设备实时摘要：state、health（ok/attention/bad/unknown）、zone、online，并附 text。\
+         属性定义、动作与知识文档用 get_device_profile；properties 只取指定属性；sources 按 Source ID 读 detections 或图片。"
     }
 
     fn parameters_schema(&self) -> Value {
@@ -383,12 +361,12 @@ impl Tool for ReadDeviceTool {
                 "properties": {
                     "type": "array",
                     "items": { "type": "string" },
-                    "description": "只返回这些属性名（可选）"
+                    "description": "只返回这些属性名"
                 },
                 "sources": {
                     "type": "array",
                     "items": { "type": "string" },
-                    "description": "按 Source ID 读取 detections 或一张 JPEG/PNG 图片；video 不供模型读取"
+                    "description": "Source ID：detections 或 JPEG/PNG 图片；video 不供模型读取"
                 }
             },
             "required": ["thingId"]

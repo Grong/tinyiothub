@@ -18,7 +18,7 @@ use sha2::Digest;
 
 use crate::harness::{GuardDecision, ToolGuard};
 use crate::port::events::TurnEvent;
-use crate::port::runtime::{AgentLoop, AgentLoopConfig, AgentLoopHandle, SteeringBuffer};
+use crate::port::runtime::{AgentLoop, AgentLoopConfig, AgentLoopHandle, SteeringBuffer, ToolGate, ToolScopeProvider};
 
 use super::memory::PortMemoryAsConversation;
 use super::provider::{PortModelAsRig, port_messages_to_rig};
@@ -27,6 +27,38 @@ use super::tools::to_dynamic_tool;
 /// 固定会话 id：现状 zeroclaw 各 turn 独立、无显式会话（Global Constraints #6）。
 const CONVERSATION_ID: &str = "default";
 const MAX_SEEDED_HISTORY_MESSAGES: usize = 120;
+
+/// Turn-invariant envelope sizes: the system prompt plus every model-visible
+/// tool schema. Per-call growth (tool results produced during the turn) is not
+/// part of this report.
+pub(crate) fn envelope_of(
+    preamble: &str,
+    specs: &[crate::port::tool::ToolSpec],
+    sections: Vec<crate::context::SectionTokens>,
+) -> crate::context::EnvelopeReport {
+    use crate::context::estimate_tokens;
+    let tools_tokens = specs
+        .iter()
+        .map(|spec| {
+            let rendered = format!("{}{}{}", spec.name, spec.description, spec.parameters);
+            estimate_tokens(&rendered)
+        })
+        .sum();
+    crate::context::EnvelopeReport {
+        system_tokens: estimate_tokens(preamble),
+        tools_tokens,
+        seeded_tokens: 0,
+        sections,
+    }
+}
+
+/// Seeded-history size for one turn: message text only, attachments excluded.
+pub(crate) fn estimate_seeded_tokens(messages: &[crate::port::provider::ChatMessage]) -> u64 {
+    messages
+        .iter()
+        .map(|message| crate::context::estimate_tokens(&message.content))
+        .sum()
+}
 
 fn compact_seeded_messages(
     mut messages: Vec<crate::port::provider::ChatMessage>,
@@ -78,6 +110,18 @@ pub struct RigAgentLoop {
     checkpoint_before_tool: bool,
     max_tool_calls: usize,
     retry_events: super::provider::RetryEvents,
+    /// Turn-invariant envelope sizes (system prompt + tool schemas).
+    envelope: crate::context::EnvelopeReport,
+    /// Seeded-history size for the current turn, written by `seed_history`.
+    seeded_tokens: std::sync::atomic::AtomicU64,
+    /// Per-turn provider of the model-visible tool set (read at each request).
+    tool_scope_provider: Arc<std::sync::Mutex<Option<ToolScopeProvider>>>,
+    /// Per-turn pre-execute gate, checked before a tool call is dispatched.
+    tool_gate: Arc<std::sync::Mutex<Option<ToolGate>>>,
+    /// Per-tool schema token cost, for measuring the narrowed tool set.
+    tool_tokens: Arc<std::collections::HashMap<String, u64>>,
+    /// Last (tool count, tokens) scope logged for the measurement line.
+    tool_scope_logged: Arc<std::sync::Mutex<Option<(usize, u64)>>>,
 }
 
 impl RigAgentLoop {
@@ -91,6 +135,12 @@ impl RigAgentLoop {
             checkpoint_before_tool: false,
             max_tool_calls: 512,
             retry_events: super::provider::RetryEvents::default(),
+            envelope: crate::context::EnvelopeReport::default(),
+            seeded_tokens: std::sync::atomic::AtomicU64::new(0),
+            tool_scope_provider: Arc::new(std::sync::Mutex::new(None)),
+            tool_gate: Arc::new(std::sync::Mutex::new(None)),
+            tool_tokens: Arc::new(std::collections::HashMap::new()),
+            tool_scope_logged: Arc::new(std::sync::Mutex::new(None)),
         }
     }
 
@@ -109,8 +159,18 @@ impl RigAgentLoop {
         self
     }
 
+    pub fn with_envelope(mut self, envelope: crate::context::EnvelopeReport) -> Self {
+        self.envelope = envelope;
+        self
+    }
+
     pub fn with_tool_budget(mut self, max_tool_calls: usize) -> Self {
         self.max_tool_calls = max_tool_calls.max(1);
+        self
+    }
+
+    pub fn with_tool_tokens(mut self, tokens: Arc<std::collections::HashMap<String, u64>>) -> Self {
+        self.tool_tokens = tokens;
         self
     }
 
@@ -291,6 +351,58 @@ impl AgentHook for ToolCheckpointHook {
     }
 }
 
+/// Skips a tool call when the per-turn pre-execute gate gives a reason.
+struct ToolGateHook {
+    gate: Arc<std::sync::Mutex<Option<ToolGate>>>,
+}
+
+impl AgentHook for ToolGateHook {
+    async fn on_tool_call(&self, _ctx: &HookContext, event: ToolCallEvent<'_>) -> ToolCallAction {
+        let gate = self.gate.lock().unwrap_or_else(|error| error.into_inner()).clone();
+        match gate.and_then(|gate| gate(event.tool_name)) {
+            Some(reason) => ToolCallAction::Skip(reason),
+            None => ToolCallAction::Run,
+        }
+    }
+}
+
+/// Narrows the advertised tools for each model request from the shared slot.
+struct ToolScopeHook {
+    provider: Arc<std::sync::Mutex<Option<ToolScopeProvider>>>,
+    tool_tokens: Arc<std::collections::HashMap<String, u64>>,
+    logged: Arc<std::sync::Mutex<Option<(usize, u64)>>>,
+}
+
+impl AgentHook for ToolScopeHook {
+    async fn on_completion_call(&self, _ctx: &HookContext, _event: CompletionCallEvent<'_>) -> CompletionCallAction {
+        let provider = self.provider.lock().unwrap_or_else(|error| error.into_inner()).clone();
+        let scope = provider.and_then(|provider| provider());
+        match scope {
+            Some(tools) => {
+                let tokens: u64 = tools.iter().filter_map(|name| self.tool_tokens.get(name)).sum();
+                let measured = (tools.len(), tokens);
+                let mut logged = self.logged.lock().unwrap_or_else(|error| error.into_inner());
+                if *logged != Some(measured) {
+                    *logged = Some(measured);
+                    let breakdown = tools
+                        .iter()
+                        .map(|name| format!("{name}={}", self.tool_tokens.get(name).copied().unwrap_or(0)))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    tracing::info!(
+                        tool_count = measured.0,
+                        tool_tokens = measured.1,
+                        %breakdown,
+                        "scoped tool set advertised"
+                    );
+                }
+                CompletionCallAction::Patch(RequestPatch::new().active_tools(tools))
+            }
+            None => CompletionCallAction::Continue,
+        }
+    }
+}
+
 /// Enforces the harness tool-call budget and semantic repeat guard before
 /// every dispatch. It is intentionally a hook, not a tool wrapper: tool
 /// behavior, approval, and Effect handling stay with the tool layer.
@@ -439,12 +551,21 @@ impl AgentLoop for RigAgentLoop {
                 events: event_tx.clone(),
             });
         }
-        let mut request = request.add_hook(ToolGuardHook {
-            guard: Arc::new(std::sync::Mutex::new(ToolGuard::new(crate::harness::ToolGuardPolicy {
-                max_tool_calls: self.max_tool_calls,
-                ..Default::default()
-            }))),
-        });
+        let mut request = request
+            .add_hook(ToolGuardHook {
+                guard: Arc::new(std::sync::Mutex::new(ToolGuard::new(crate::harness::ToolGuardPolicy {
+                    max_tool_calls: self.max_tool_calls,
+                    ..Default::default()
+                }))),
+            })
+            .add_hook(ToolScopeHook {
+                provider: Arc::clone(&self.tool_scope_provider),
+                tool_tokens: Arc::clone(&self.tool_tokens),
+                logged: Arc::clone(&self.tool_scope_logged),
+            })
+            .add_hook(ToolGateHook {
+                gate: Arc::clone(&self.tool_gate),
+            });
         // conversation_memory=false：历史由 cloud DB 每轮 seed，经 .history() 传入。
         let seeded = self.seeded_history().await;
         if !seeded.is_empty() {
@@ -568,6 +689,7 @@ impl AgentLoop for RigAgentLoop {
 
     async fn clear_history(&self) {
         self.seeded.lock().await.clear();
+        self.seeded_tokens.store(0, std::sync::atomic::Ordering::Relaxed);
         if let Some(memory) = &self.memory {
             // port Memory 无会话级删除原语（Global Constraints #6），no-op。
             let _ = rig_core::memory::ConversationMemory::clear(memory.as_ref(), CONVERSATION_ID).await;
@@ -576,6 +698,8 @@ impl AgentLoop for RigAgentLoop {
 
     async fn seed_history(&self, messages: &[crate::port::provider::ChatMessage]) -> anyhow::Result<()> {
         let compacted = compact_seeded_messages(messages.to_vec());
+        self.seeded_tokens
+            .store(estimate_seeded_tokens(&compacted), std::sync::atomic::Ordering::Relaxed);
         let rig_messages = port_messages_to_rig(&compacted)?;
         if let Some(memory) = &self.memory {
             rig_core::memory::ConversationMemory::append(memory.as_ref(), CONVERSATION_ID, rig_messages)
@@ -585,6 +709,23 @@ impl AgentLoop for RigAgentLoop {
             *self.seeded.lock().await = rig_messages;
         }
         Ok(())
+    }
+
+    fn envelope_report(&self) -> Option<crate::context::EnvelopeReport> {
+        let mut report = self.envelope.clone();
+        report.seeded_tokens = self.seeded_tokens.load(std::sync::atomic::Ordering::Relaxed);
+        Some(report)
+    }
+
+    fn set_tool_scope_provider(&self, provider: Option<ToolScopeProvider>) {
+        *self
+            .tool_scope_provider
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = provider;
+    }
+
+    fn set_tool_gate(&self, gate: Option<ToolGate>) {
+        *self.tool_gate.lock().unwrap_or_else(|error| error.into_inner()) = gate;
     }
 }
 
@@ -630,13 +771,26 @@ pub fn rig_loop_factory(cfg: AgentLoopConfig) -> anyhow::Result<AgentLoopHandle>
         })
         .collect();
 
-    let preamble = cfg.prompt_builder.build(&crate::port::prompt::PromptContext {
-        workspace_dir: &cfg.workspace_dir,
-        agent_workspace_dir: &cfg.workspace_dir,
-        model_name: &cfg.model_name,
-        tool_specs,
-        security_summary: cfg.security_summary.clone(),
-    })?;
+    let envelope_specs = tool_specs.clone();
+    let (preamble, sections) = cfg
+        .prompt_builder
+        .build_with_report(&crate::port::prompt::PromptContext {
+            workspace_dir: &cfg.workspace_dir,
+            agent_workspace_dir: &cfg.workspace_dir,
+            model_name: &cfg.model_name,
+            tool_specs,
+            security_summary: cfg.security_summary.clone(),
+        })?;
+    let envelope = envelope_of(&preamble, &envelope_specs, sections);
+    let tool_tokens: Arc<std::collections::HashMap<String, u64>> = Arc::new(
+        envelope_specs
+            .iter()
+            .map(|spec| {
+                let rendered = format!("{}{}{}", spec.name, spec.description, spec.parameters);
+                (spec.name.clone(), crate::context::estimate_tokens(&rendered))
+            })
+            .collect(),
+    );
 
     let memory = if cfg.conversation_memory {
         Some(Arc::new(PortMemoryAsConversation::new(Arc::clone(&cfg.memory))))
@@ -672,6 +826,8 @@ pub fn rig_loop_factory(cfg: AgentLoopConfig) -> anyhow::Result<AgentLoopHandle>
             .with_tool_call_ids(cfg.tool_call_ids)
             .with_checkpoints(cfg.checkpoint_before_tool)
             .with_tool_budget(cfg.max_tool_calls)
+            .with_tool_tokens(tool_tokens)
+            .with_envelope(envelope)
             .with_retry_events(retry_events),
     ));
     Ok(handle)
@@ -795,5 +951,28 @@ mod tests {
         assert!(!serialized.contains("abc"), "{serialized}");
         assert!(!serialized.contains("def"), "{serialized}");
         assert!(serialized.contains("[REDACTED]"), "{serialized}");
+    }
+
+    #[test]
+    fn envelope_report_sums_preamble_and_tool_schemas() {
+        let spec = crate::port::tool::ToolSpec {
+            name: "read_device".into(),
+            description: "读取设备".into(),
+            parameters: serde_json::json!({"type": "object"}),
+        };
+        let report = envelope_of("system prompt 中文", &[spec], vec![]);
+        assert!(report.system_tokens > 0);
+        assert!(report.tools_tokens > 0);
+        assert_eq!(report.seeded_tokens, 0);
+    }
+
+    #[test]
+    fn seeded_tokens_sum_message_text() {
+        let messages = vec![crate::port::provider::ChatMessage {
+            role: "user".into(),
+            content: "巡检".into(),
+            attachments: vec![],
+        }];
+        assert_eq!(estimate_seeded_tokens(&messages), 2);
     }
 }

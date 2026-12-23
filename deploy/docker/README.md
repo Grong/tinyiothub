@@ -67,7 +67,7 @@ docker build -t tinyiothub:local .
 docker run -d --name tinyiothub \
   -p 3002:3002 \
   -e TINYIOTHUB__SECURITY__JWT__SECRET='replace-with-a-random-secret-at-least-32-chars' \
-  -e TINYIOTHUB__MINIMAX__AUTH_TOKEN='your-token' \
+  -e TINYIOTHUB__LLM__PROVIDERS__MINIMAX__AUTH_TOKEN='your-token' \
   -v "$PWD/data:/app/data" \
   -v "$PWD/logs:/app/logs" \
   tinyiothub:local
@@ -103,7 +103,7 @@ docker buildx build \
 ```bash
 TINYIOTHUB__DATABASE__URL=/app/data/tinyiothub.db
 TINYIOTHUB__SECURITY__JWT__SECRET=...
-TINYIOTHUB__MINIMAX__AUTH_TOKEN=...
+TINYIOTHUB__LLM__PROVIDERS__MINIMAX__AUTH_TOKEN=...
 TINYIOTHUB__MQTT__PRIMARY__HOST=tinyiothub-mqtt
 TINYIOTHUB__MQTT__PRIMARY__USERNAME=...
 TINYIOTHUB__MQTT__PRIMARY__PASSWORD=...
@@ -154,7 +154,7 @@ ARM64 设备部署见 [鸿蒙部署](https://docs.tinyiothub.com/deployment/harm
 
 | 现象 | 检查 |
 |---|---|
-| 容器启动即退出 | `docker compose logs tinyiothub-api`；JWT secret、`[minimax]`、数据库权限、实例锁 |
+| 容器启动即退出 | `docker compose logs tinyiothub-api`；JWT secret、`[llm]`、数据库权限、实例锁 |
 | 前端 404 | 镜像内 `/app/wwwroot/index.html` 是否存在 |
 | MQTT 连不上 | `TINYIOTHUB__MQTT__PRIMARY__HOST` 是否指向容器可达的 broker |
 | 端口冲突 | 生产对外端口在 Nginx；API 仅容器内 3002 |

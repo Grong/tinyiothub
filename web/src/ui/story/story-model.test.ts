@@ -501,6 +501,94 @@ describe('buildStory', () => {
     expect(story.sections[0].conclusion).not.toContain('中间过程');
   });
 
+  it('attaches the skill conclusion to its skill step', () => {
+    const model = timelineOf(
+      event(1, 'turn/start', { turnId: 't-skill' }),
+      event(2, 'skill/loaded', {
+        name: 'inspection',
+        skillId: 'inspection',
+        title: '设备巡检',
+        description: '检查设备',
+      }),
+      event(3, 'skill/completed', {
+        name: 'inspection',
+        skillId: 'inspection',
+        title: '设备巡检',
+        status: 'completed',
+        summary: '巡检完成：全部在线。',
+      }),
+      event(4, 'turn/end', { turnId: 't-skill', outcome: 'completed' }),
+    );
+    const story = buildStory(model.blocks, []);
+    const skillStep = story.sections[0].steps.find((item) => item.viewKey === 'skill.load');
+    expect(skillStep?.skillConclusion).toBe('巡检完成：全部在线。');
+    expect(skillStep?.skillOutcome).toBe('completed');
+  });
+
+  it('keeps the first assistant narration as the section opening', () => {
+    const model = timelineOf(
+      event(1, 'turn/start', { turnId: 't-open' }),
+      event(2, 'assistant/message', {
+        turnId: 't-open',
+        stepId: 't-open:s1',
+        messageId: 'm-open',
+        text: '先检查离线设备，再扫描高优先级告警。',
+      }),
+      event(3, 'assistant/message', {
+        turnId: 't-open',
+        stepId: 't-open:s2',
+        messageId: 'm-final',
+        text: '本轮结论：全部正常。',
+      }),
+      event(4, 'turn/end', { turnId: 't-open', outcome: 'completed' }),
+    );
+    const story = buildStory(model.blocks, []);
+    expect(story.sections[0].opening).toContain('先检查离线设备');
+    expect(story.sections[0].steps.some((step) => step.id.startsWith('opening:'))).toBe(false);
+    expect(story.sections[0].conclusion).toBe('本轮结论：全部正常。');
+  });
+
+  it('does not duplicate the only assistant message as an opening plan', () => {
+    const model = timelineOf(
+      event(1, 'turn/start', { turnId: 't-single' }),
+      event(2, 'assistant/message', {
+        turnId: 't-single',
+        stepId: 't-single:s1',
+        messageId: 'm-only',
+        text: '本轮结论：全部正常。',
+      }),
+      event(3, 'turn/end', { turnId: 't-single', outcome: 'completed' }),
+    );
+    const story = buildStory(model.blocks, []);
+    expect(story.sections[0].opening).toBeUndefined();
+  });
+
+  it('drops the pre-skill gate answer instead of turning it into a list_devices card', () => {
+    const model = timelineOf(
+      event(1, 'turn/start', { turnId: 't-gate' }),
+      event(2, 'tool/result', {
+        toolCallId: 'c-list',
+        tool: 'list_devices',
+        viewKey: 'device.list',
+        result:
+          '未执行 list_devices：本轮 Agenda 有 5 个技能待执行，先加载技能「设备巡检」（inspection）。加载后按正文执行步骤，完成后再调用 complete_skill。',
+      }),
+      event(3, 'tool/call', { toolCallId: 'c-skill', tool: 'get_skill', args: { skill_name: 'inspection' } }),
+      event(4, 'skill/loaded', {
+        name: 'inspection',
+        skillId: 'inspection',
+        title: '设备巡检',
+        description: '检查设备',
+      }),
+      event(5, 'turn/end', { turnId: 't-gate', outcome: 'completed' }),
+    );
+    expect(
+      model.blocks.some((block) => block.kind === 'tool' && block.name === 'list_devices'),
+    ).toBe(false);
+    const story = buildStory(model.blocks, []);
+    expect(story.sections[0].steps.some((step) => step.tool === 'list_devices')).toBe(false);
+  });
+
   it('turns a failed turn into business copy and one retry summary', () => {
     const quota =
       'CompletionError: ProviderError: LLM streaming request failed: HTTP 429: rate_limit_error: 已达到 Token Plan 用量上限';

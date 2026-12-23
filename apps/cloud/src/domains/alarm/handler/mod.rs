@@ -428,7 +428,7 @@ async fn acknowledge_alarm(
         .await
     {
         Ok(Some(alarm)) => {
-            if !alarm.can_acknowledge() {
+            if !acknowledge_allowed(&alarm) {
                 return ApiResponseBuilder::error_with_code(409, "告警已确认或已解决，无法重复确认");
             }
         }
@@ -438,12 +438,23 @@ async fn acknowledge_alarm(
 
     match state
         .alarm_service
-        .acknowledge_alarm(&id, claims.0.user_id, &claims.0.workspace_id, req.note)
+        .acknowledge_alarm(
+            &id,
+            crate::domains::alarm::AcknowledgeActor::user(claims.0.user_id),
+            &claims.0.workspace_id,
+            req.note,
+        )
         .await
     {
-        Ok(()) => ApiResponseBuilder::success(()),
+        Ok(_) => ApiResponseBuilder::success(()),
         Err(e) => ApiResponseBuilder::error(format!("确认告警失败: {}", e)),
     }
+}
+
+/// 可确认的条件：active；或 AI 确认过但无人认领（此时人工确认 = 认领）。
+fn acknowledge_allowed(alarm: &crate::domains::alarm::Alarm) -> bool {
+    alarm.can_acknowledge()
+        || (alarm.status == crate::domains::alarm::AlarmStatus::Acknowledged && alarm.acknowledged_actor.is_some())
 }
 
 async fn resolve_alarm(
@@ -743,6 +754,36 @@ mod tests {
             .unwrap();
         let is_ack: bool = row.get("is_acknowledged");
         assert!(is_ack);
+    }
+
+    /// 人工认领 AI 已确认的告警必须放行；其余非 active 状态拒绝。
+    #[test]
+    fn acknowledge_allowed_lets_a_human_claim_an_ai_acknowledged_alarm() {
+        use crate::domains::alarm::{Alarm, AlarmLevel, AlarmStatus, AlarmType};
+
+        let mut alarm = Alarm::new(
+            "dev-1".to_string(),
+            None,
+            None,
+            AlarmType::PropertyThreshold,
+            AlarmLevel::Warning,
+            "ack".to_string(),
+            None,
+            None,
+            Some("ws-001".to_string()),
+        );
+        assert!(acknowledge_allowed(&alarm), "active 可确认");
+
+        alarm.status = AlarmStatus::Acknowledged;
+        alarm.acknowledged_actor = Some("agent:main".to_string());
+        assert!(acknowledge_allowed(&alarm), "AI 已确认未认领 → 人工认领");
+
+        alarm.acknowledged_actor = None;
+        assert!(!acknowledge_allowed(&alarm), "人工已确认 → 重复确认仍拒绝");
+
+        alarm.status = AlarmStatus::Resolved;
+        alarm.acknowledged_actor = Some("agent:main".to_string());
+        assert!(!acknowledge_allowed(&alarm), "已解决不可确认");
     }
 
     #[sqlx::test]

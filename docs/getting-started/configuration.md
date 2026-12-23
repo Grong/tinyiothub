@@ -147,14 +147,28 @@ observer_backend = "log"
 max_messages_before_compact = 50
 enable_compaction = true
 
-[minimax]
+[llm]
+default = "minimax"
+
+[llm.providers.minimax]
 base_url = "https://api.minimax.chat/v1"
 auth_token = "your-model-provider-token"
 model = "MiniMax-M2.7-highspeed"
+
+# 任何 OpenAI 兼容服务都能作为一个 provider：
+# [llm.providers.strata]
+# base_url = "http://llm.internal:8080/v1"
+# auth_token = ""
+# model = "iq3_s"
+# context_window = 131072
 ```
 
-- `[minimax]` 节必须存在，否则启动失败。
+- `[llm]` 必须至少配置一个 provider，否则启动失败。
+- `default` 省略时要求 `llm.providers` 里恰好一个；多个 provider 必须显式写 `default`。
+- `default` 指向不存在的 provider 时启动失败。
 - `auth_token` 为空时服务可启动，但模型调用不可用。
+- 每个 provider 支持 `context_window`、`tokenize_url`、`counting_method`（上下文预算测量用）。
+- 环境变量覆盖：`TINYIOTHUB__LLM__DEFAULT`、`TINYIOTHUB__LLM__PROVIDERS__<NAME>__AUTH_TOKEN` 等。
 - `[agent.system_prompts]` 可覆盖默认 prompt 目录与 persona，详见 `crates/core/src/config.rs`。
 
 ## 种子数据
@@ -219,7 +233,7 @@ server: {
 ## 生产检查清单
 
 - [ ] `security.jwt.secret` 已替换为随机值，且不进入版本库
-- [ ] `[minimax] auth_token` 通过环境变量注入
+- [ ] `[llm.providers.<name>] auth_token` 通过环境变量注入
 - [ ] `[seed] demo_data = false`
 - [ ] `database.url` 指向持久化目录
 - [ ] `cors_origins` 收敛到实际域名

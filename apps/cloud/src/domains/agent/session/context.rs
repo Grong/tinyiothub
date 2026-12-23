@@ -25,6 +25,18 @@ pub struct TurnContext {
     pub depth: u8,
     /// 本 Turn 的权限模式；由 Session 行注入，子代理继承父 Turn。
     pub permission_mode: PermissionMode,
+    /// Per-Turn Turn Brief override. Event wakes replace the workspace brief so
+    /// the agenda matches the wake instead of the routine inspection round.
+    pub turn_brief: Option<String>,
+    /// Wake turns must load agenda skills in agenda order; chat turns keep
+    /// free skill choice so `/skill-name` still works.
+    pub enforce_agenda_order: bool,
+    /// Carried agenda for a scheduled resume; `None` reads the workspace brief.
+    pub resume_agenda: Option<Vec<tinyiothub_agent::harness::AgendaItem>>,
+    /// Plan metadata recorded on `agenda/set` for the open-plan projection.
+    pub plan_kind: Option<String>,
+    pub plan_template: Option<tinyiothub_agent::harness::PlanTemplate>,
+    pub plan_rounds: u32,
 }
 
 impl TurnContext {
@@ -37,11 +49,29 @@ impl TurnContext {
             depth,
             turn_id: Uuid::new_v4().to_string(),
             permission_mode: PermissionMode::Ask,
+            turn_brief: None,
+            enforce_agenda_order: false,
+            resume_agenda: None,
+            plan_kind: None,
+            plan_template: None,
+            plan_rounds: 1,
         }
     }
 
     pub fn with_permission_mode(mut self, mode: PermissionMode) -> Self {
         self.permission_mode = mode;
+        self
+    }
+
+    /// Replace the workspace Turn Brief for this turn only.
+    pub fn with_turn_brief(mut self, brief: impl Into<String>) -> Self {
+        self.turn_brief = Some(brief.into());
+        self
+    }
+
+    /// Wake turns load agenda skills in agenda order.
+    pub fn with_agenda_order(mut self) -> Self {
+        self.enforce_agenda_order = true;
         self
     }
 }

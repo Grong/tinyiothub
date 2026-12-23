@@ -240,7 +240,10 @@ max_messages_before_compact = 50
 enable_compaction = true
 workspace_dir = "./data/agents/default"
 
-[minimax]
+[llm]
+default = "minimax"
+
+[llm.providers.minimax]
 base_url = "https://api.minimax.chat/v1"
 auth_token = ""
 model = "MiniMax-M2.7-highspeed"

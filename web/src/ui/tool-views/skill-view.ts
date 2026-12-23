@@ -13,14 +13,14 @@ export class SkillView extends LitElement {
     }
     .title {
       color: var(--text);
-      font-size: 12px;
+      font-size: var(--text-xs);
       white-space: nowrap;
     }
     .description {
       min-width: 0;
       overflow: hidden;
       color: var(--muted);
-      font-size: 11px;
+      font-size: var(--text-2xs);
       text-overflow: ellipsis;
       white-space: nowrap;
     }

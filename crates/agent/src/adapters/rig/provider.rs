@@ -629,24 +629,24 @@ fn port_response_to_rig(resp: crate::port::provider::ChatResponse) -> Completion
 /// [`PortModelAsRig`] 的镜像：port canonical ChatRequest 按
 /// [`port_messages_to_rig`] 解析回 rig 结构化 CompletionRequest，调 rig
 /// `completion()`，响应逆映射回 port ChatResponse。
-pub struct RigMinimaxAsPort<M> {
+pub struct RigModelAsPort<M> {
     inner: M,
 }
 
-impl<M> RigMinimaxAsPort<M> {
+impl<M> RigModelAsPort<M> {
     pub fn new(inner: M) -> Self {
         Self { inner }
     }
 }
 
-impl<M> crate::port::attribution::Attributable for RigMinimaxAsPort<M> {
+impl<M> crate::port::attribution::Attributable for RigModelAsPort<M> {
     fn role(&self) -> crate::port::attribution::Role {
         crate::port::attribution::Role::Provider(crate::port::attribution::ProviderKind::Model(
-            crate::port::attribution::ModelProviderKind::Minimax,
+            crate::port::attribution::ModelProviderKind::Custom,
         ))
     }
     fn alias(&self) -> &str {
-        "minimax"
+        "model"
     }
 }
 
@@ -688,7 +688,7 @@ fn rig_response_to_port(resp: CompletionResponse) -> crate::port::provider::Chat
 }
 
 #[async_trait::async_trait]
-impl<M: CompletionModel> ModelProvider for RigMinimaxAsPort<M> {
+impl<M: CompletionModel> ModelProvider for RigModelAsPort<M> {
     fn supports_vision(&self) -> bool {
         true
     }
@@ -1082,6 +1082,7 @@ fn emit_content_delta(
 pub struct StreamingOpenAiPort {
     base_url: String,
     api_key: String,
+    label: String,
     model: String,
     client: reqwest::Client,
     context_window: Option<u64>,
@@ -1090,21 +1091,38 @@ pub struct StreamingOpenAiPort {
 }
 
 impl StreamingOpenAiPort {
-    pub fn new(base_url: String, api_key: String) -> Self {
+    pub fn new(base_url: String, api_key: String, label: String) -> Self {
         Self {
             base_url: base_url.trim_end_matches('/').to_string(),
             api_key,
+            label,
             model: crate::config::default_model(),
             client: reqwest::Client::builder()
                 .no_proxy()
                 .build()
                 .unwrap_or_else(|_| reqwest::Client::new()),
-            context_window: std::env::var("TINYIOTHUB__MINIMAX__CONTEXT_WINDOW")
-                .ok()
-                .and_then(|value| value.parse::<u64>().ok()),
-            tokenize_url: std::env::var("TINYIOTHUB__MINIMAX__TOKENIZE_URL").ok(),
-            counting_method: std::env::var("TINYIOTHUB__MINIMAX__COUNTING_METHOD").ok(),
+            context_window: None,
+            tokenize_url: None,
+            counting_method: None,
         }
+    }
+
+    /// Context window from composition config.
+    pub fn with_window(mut self, window: Option<u64>) -> Self {
+        self.context_window = window;
+        self
+    }
+
+    /// Provider-owned token counting endpoint, when the provider exposes one.
+    pub fn with_tokenizer(mut self, tokenize_url: Option<String>, counting_method: Option<String>) -> Self {
+        self.tokenize_url = tokenize_url;
+        self.counting_method = counting_method;
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn context_window(&self) -> Option<u64> {
+        self.context_window
     }
 
     pub fn with_context_budget(mut self, context_window: u64, tokenize_url: String, counting_method: String) -> Self {
@@ -1118,11 +1136,11 @@ impl StreamingOpenAiPort {
 impl crate::port::attribution::Attributable for StreamingOpenAiPort {
     fn role(&self) -> crate::port::attribution::Role {
         crate::port::attribution::Role::Provider(crate::port::attribution::ProviderKind::Model(
-            crate::port::attribution::ModelProviderKind::Minimax,
+            crate::port::attribution::ModelProviderKind::Custom,
         ))
     }
     fn alias(&self) -> &str {
-        "minimax"
+        &self.label
     }
 }
 
@@ -1163,10 +1181,23 @@ fn openai_request_body(request: ChatRequest<'_>, model: &str, temperature: Optio
             }})
         })
         .collect();
+    build_stream_body(model, messages, tools, temperature, request.max_tokens)
+}
+
+/// OpenAI-compatible streaming body. `include_usage` makes the provider send
+/// token usage in a final chunk whose `choices` array is empty.
+pub(crate) fn build_stream_body(
+    model: &str,
+    messages: Vec<serde_json::Value>,
+    tools: Vec<serde_json::Value>,
+    temperature: Option<f64>,
+    max_tokens: Option<u64>,
+) -> serde_json::Value {
     let mut body = serde_json::json!({
         "model": model,
         "messages": messages,
         "stream": true,
+        "stream_options": { "include_usage": true },
     });
     if !tools.is_empty() {
         body["tools"] = serde_json::Value::Array(tools);
@@ -1175,10 +1206,25 @@ fn openai_request_body(request: ChatRequest<'_>, model: &str, temperature: Optio
     if let Some(temperature) = temperature {
         body["temperature"] = serde_json::json!(temperature);
     }
-    if let Some(max_tokens) = request.max_tokens {
+    if let Some(max_tokens) = max_tokens {
         body["max_tokens"] = serde_json::json!(max_tokens);
     }
     body
+}
+
+/// Parse an OpenAI-compatible `usage` object. Cache hits appear either at the
+/// top level or nested under `prompt_tokens_details`, depending on provider.
+pub(crate) fn parse_usage(u: &serde_json::Value) -> Option<crate::port::provider::TokenUsage> {
+    let cached = u.get("cached_tokens").and_then(serde_json::Value::as_u64).or_else(|| {
+        u.get("prompt_tokens_details")
+            .and_then(|details| details.get("cached_tokens"))
+            .and_then(serde_json::Value::as_u64)
+    });
+    Some(crate::port::provider::TokenUsage {
+        input_tokens: u.get("prompt_tokens").and_then(serde_json::Value::as_u64),
+        output_tokens: u.get("completion_tokens").and_then(serde_json::Value::as_u64),
+        cached_input_tokens: cached,
+    })
 }
 
 #[async_trait::async_trait]
@@ -1200,7 +1246,12 @@ impl ModelProvider for StreamingOpenAiPort {
             return Ok(None);
         };
         let model_name = if model.is_empty() { self.model.as_str() } else { model };
-        let body = openai_request_body(request, model_name, temperature);
+        let mut body = openai_request_body(request, model_name, temperature);
+        // The tokenizer endpoint only needs the prompt; `stream_options` is a
+        // chat-completions field and is not sent there.
+        if let Some(object) = body.as_object_mut() {
+            object.remove("stream_options");
+        }
         let response = self
             .client
             .post(tokenize_url)
@@ -1317,12 +1368,8 @@ impl ModelProvider for StreamingOpenAiPort {
                     }
                     .into());
                 }
-                if let Some(u) = payload.get("usage") {
-                    usage = Some(crate::port::provider::TokenUsage {
-                        input_tokens: u.get("prompt_tokens").and_then(serde_json::Value::as_u64),
-                        output_tokens: u.get("completion_tokens").and_then(serde_json::Value::as_u64),
-                        cached_input_tokens: u.get("cached_tokens").and_then(serde_json::Value::as_u64),
-                    });
+                if let Some(parsed) = payload.get("usage").and_then(parse_usage) {
+                    usage = Some(parsed);
                 }
                 for choice in payload
                     .get("choices")

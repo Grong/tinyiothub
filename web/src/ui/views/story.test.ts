@@ -18,6 +18,7 @@ const hoisted = vi.hoisted(() => ({
   getWorkspaceId: vi.fn(() => 'ws-1'),
   brainList: vi.fn(),
   brainSummary: vi.fn(),
+  answerApproval: vi.fn(),
 }));
 
 vi.mock('../../api/assistant.js', () => hoisted);
@@ -194,6 +195,39 @@ describe('view-story', () => {
     document.body.appendChild(el);
     await vi.waitFor(() => expect(el.querySelector('approval-card')).toBeTruthy());
     expect(el.querySelector('.story-waiting--approval')).toBeTruthy();
+    expect(el.querySelector('approval-card')?.getAttribute('data-danger')).toBe('true');
+  });
+
+  it('keeps a stale approval card in place until the user closes it', async () => {
+    const { ApiError } = await import('../../api/client.js');
+    hoisted.answerApproval.mockRejectedValue(new ApiError(404, '审批不存在或已处理'));
+    hoisted.fetchSessionEvents.mockResolvedValueOnce({
+      events: [
+        event(1, 'trigger/received', { trigger: 'schedule' }),
+        event(2, 'turn/start', { turnId: 't-approval' }),
+        event(3, 'approval/requested', {
+          turnId: 't-approval',
+          approvalId: 'a1',
+          action: 'set_device',
+          title: '冷却塔 A · 调整设备属性',
+          description: '设备：dev-cooling-tower-a\n内容：调整属性值',
+          summary: JSON.stringify({ thingId: 'dev-cooling-tower-a', properties: { t: 26 } }),
+        }),
+      ],
+      highWatermark: 3,
+    });
+    const el = document.createElement('view-story') as StoryView;
+    document.body.appendChild(el);
+    await vi.waitFor(() => expect(el.querySelector('approval-card')).toBeTruthy());
+    const card = el.querySelector('approval-card')!;
+    (card.shadowRoot!.querySelector('.approval-deny') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(hoisted.answerApproval).toHaveBeenCalled());
+    await card.updateComplete;
+    expect(el.querySelector('approval-card')).not.toBeNull();
+    expect(card.shadowRoot!.textContent).toContain('审批已失效，请刷新会话确认执行结果');
+    (card.shadowRoot!.querySelector('.approval-close') as HTMLButtonElement).click();
+    await el.updateComplete;
+    expect((el as any).timeline.pendingApprovals).toEqual([]);
   });
 
   it('catches up events from the projection high watermark', async () => {

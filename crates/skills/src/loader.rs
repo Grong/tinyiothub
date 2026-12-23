@@ -52,6 +52,9 @@ pub struct LoadedSkill {
     pub trigger: Option<String>,
     /// Full markdown body (frontmatter stripped).
     pub body: String,
+    /// Tools the skill declares in `tools:`; `None` means "no declaration"
+    /// (show every tool). A declared list narrows the model-visible tool set.
+    pub tools: Option<Vec<String>>,
 }
 
 /// Result of matching a `/trigger` against the loaded skills.
@@ -136,6 +139,13 @@ pub fn parse_skill(file_stem: &str, content: &str) -> Option<LoadedSkill> {
 
     let trigger = fm_str("trigger").map(|t| if t.starts_with('/') { t } else { format!("/{}", t) });
 
+    let tools = fm_str("tools").map(|list| {
+        list.split(',')
+            .map(|name| name.trim().trim_matches('"').to_string())
+            .filter(|name| !name.is_empty())
+            .collect::<Vec<_>>()
+    });
+
     let title = fm_str("title")
         .or_else(|| {
             body.lines()
@@ -160,6 +170,7 @@ pub fn parse_skill(file_stem: &str, content: &str) -> Option<LoadedSkill> {
         inject,
         trigger,
         body: body.to_string(),
+        tools,
     })
 }
 

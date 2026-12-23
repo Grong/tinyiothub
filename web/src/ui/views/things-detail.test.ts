@@ -11,22 +11,75 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "lit";
-import { renderDetailProperties } from "./things-detail.js";
+import { renderDetailAlarms, renderDetailEvents, renderDetailProperties } from "./things-detail.js";
+import { formatDateTime, levelLabel } from "../shared/format.js";
 import type { DevicesView } from "./things.js";
 import type { ThingProfile, ThingProperty } from "../../types/index.js";
 import { thingApi } from "../../api/things.js";
+
+const getProfileMock = vi.hoisted(() => vi.fn());
+const getAlarmsMock = vi.hoisted(() => vi.fn());
+const listThingsMock = vi.hoisted(() => vi.fn());
+const getEventsMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../../api/things.js", async (importOriginal) => {
   const orig = await importOriginal<typeof import("../../api/things.js")>();
   return {
     ...orig,
-    thingApi: { ...orig.thingApi, updatePropertyDef: vi.fn() },
+    thingApi: {
+      ...orig.thingApi,
+      updatePropertyDef: vi.fn(),
+      getProfile: getProfileMock,
+      list: listThingsMock,
+    },
   };
 });
+vi.mock("../../api/alarms.js", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("../../api/alarms.js")>();
+  return { ...orig, alarmApi: { ...orig.alarmApi, getAlarms: getAlarmsMock } };
+});
+vi.mock("../../api/drivers.js", () => ({
+  driverApi: {
+    getDriverNames: vi.fn().mockResolvedValue({ result: [] }),
+    getDrivers: vi.fn().mockResolvedValue({ result: [] }),
+    getDriverConfig: vi.fn().mockResolvedValue({ result: null }),
+  },
+}));
+vi.mock("../../api/tags.js", () => ({
+  tagApi: { getTags: vi.fn().mockResolvedValue({ result: { data: [] } }) },
+}));
+vi.mock("../../api/events.js", () => ({ eventApi: { getEvents: getEventsMock } }));
+vi.mock("../../stores/thing-cache.js", () => ({
+  thingCache: {
+    $devicesMap: { get: () => new Map() },
+    getDevices: vi.fn().mockResolvedValue([]),
+    setDeviceProperties: vi.fn(),
+  },
+}));
 vi.mock("../components/toast.js", () => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }));
 
+import "./things.js";
+
 const mounted: HTMLElement[] = [];
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  listThingsMock.mockResolvedValue({ result: { items: [], total: 0 } });
+  getProfileMock.mockResolvedValue({
+    result: {
+      id: "t1",
+      name: "meter1",
+      displayName: "电表1",
+      status: "online",
+      properties: [],
+      actions: [],
+      knowledgeDocs: [],
+    },
+  });
+  getAlarmsMock.mockResolvedValue({
+    result: { data: [], pagination: { totalCount: 0 } },
+  });
+  getEventsMock.mockResolvedValue({ result: { items: [] } });
+});
 afterEach(() => {
   while (mounted.length) mounted.pop()?.remove();
 });
@@ -247,3 +300,205 @@ describe("物详情属性 Tab — 派生状态卡与行动作（Task 5）", () =
     expect(host.loadDeviceDetail).toHaveBeenCalledWith("t1");
   });
 });
+
+// ---------------------------------------------------------------------------
+// Task 3.2：活跃告警数据来源 + 历史曲线模态框可访问性
+// ---------------------------------------------------------------------------
+
+async function createThingsView(): Promise<DevicesView> {
+  const el = document.createElement("view-things") as DevicesView;
+  document.body.appendChild(el);
+  mounted.push(el);
+  await el.updateComplete;
+  await vi.waitFor(() => expect(el.initialLoading).toBe(false));
+  return el;
+}
+
+describe("物详情 — activeAlarms 数据来源（Task 3.2）", () => {
+  it("overview.activeAlarms 来自 alarmApi.getAlarms 的 active 条数（2 条 → 2）", async () => {
+    getAlarmsMock.mockResolvedValue({
+      result: {
+        data: [
+          { id: "a1", thingId: "t1", status: "active" },
+          { id: "a2", thingId: "t1", status: "active" },
+        ],
+        pagination: { totalCount: 2 },
+      },
+    });
+
+    const el = await createThingsView();
+    await el.loadDeviceDetail("t1");
+
+    expect(getAlarmsMock).toHaveBeenCalled();
+    expect(el.selectedDevice?.overview.activeAlarms).toBe(2);
+  });
+
+  it("告警接口失败不阻塞详情渲染（activeAlarms 保持 0）", async () => {
+    getAlarmsMock.mockRejectedValue(new Error("告警接口 500"));
+
+    const el = await createThingsView();
+    await el.loadDeviceDetail("t1");
+
+    expect(el.selectedDevice?.overview.activeAlarms).toBe(0);
+  });
+
+  it("计数优先用 pagination.totalCount，不被默认分页 20 截断（25 条 → 25）", async () => {
+    getAlarmsMock.mockResolvedValue({
+      result: {
+        // 后端默认 page_size=20：data 只有当前页，totalCount 才是真实总数
+        data: Array.from({ length: 20 }, (_, i) => ({
+          id: `a${i}`,
+          thingId: "t1",
+          status: "active",
+        })),
+        pagination: { totalCount: 25 },
+      },
+    });
+
+    const el = await createThingsView();
+    await el.loadDeviceDetail("t1");
+
+    expect(getAlarmsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceIds: ["t1"], statuses: ["active"], pageSize: 100 }),
+    );
+    expect(el.selectedDevice?.overview.activeAlarms).toBe(25);
+  });
+});
+
+describe("历史曲线模态框（Task 3.2）", () => {
+  it("关闭后焦点归还触发元素", async () => {
+    const el = await createThingsView();
+
+    const trigger = document.createElement("button");
+    trigger.textContent = "曲线";
+    document.body.appendChild(trigger);
+    mounted.push(trigger);
+    trigger.focus();
+
+    el.selectedDevice = profile([prop()]);
+    await el.updateComplete;
+    el.openPropertyHistory("power", "kW");
+    await el.updateComplete;
+
+    const overlay = el.querySelector(".history-modal-overlay") as HTMLElement;
+    expect(overlay).toBeTruthy();
+    expect(overlay.contains(document.activeElement)).toBe(true);
+
+    el.closeHistoryDialog();
+    await el.updateComplete;
+    expect(document.activeElement).toBe(trigger);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task 4.4：属性表语义 + 级别/时间统一
+// ---------------------------------------------------------------------------
+
+describe("物详情属性表语义（Task 4.4）", () => {
+  it("每个 th 都有 scope=\"col\"，表格有 caption.sr-only", () => {
+    const el = mount(hostStub(profile([prop({ displayName: "功率" })])));
+
+    const table = el.querySelector("table")!;
+    expect(table).toBeTruthy();
+    const caption = table.querySelector("caption");
+    expect(caption?.classList.contains("sr-only")).toBe(true);
+    expect(caption?.textContent?.trim()).toBeTruthy();
+
+    const headers = [...table.querySelectorAll("th")];
+    expect(headers.length).toBeGreaterThan(0);
+    for (const th of headers) expect(th.getAttribute("scope")).toBe("col");
+  });
+
+  it("等待数据状态点 aria-hidden=\"true\"，旁边有文字", () => {
+    const el = mount(hostStub(profile([
+      prop({
+        source: "derived",
+        expression: "{a.x}",
+        refs: "[]",
+        derivedStatus: { stale: true, staleReason: null, lastEvalAt: null },
+      }),
+    ])));
+
+    const dot = el.querySelector(".prop-stale .status-dot")!;
+    expect(dot.getAttribute("aria-hidden")).toBe("true");
+    expect(el.querySelector(".prop-stale")?.textContent).toContain("等待数据");
+  });
+
+  it("时间列走 formatDateTime（不出现 ISO 的 T）", () => {
+    const el = mount(hostStub(profile([prop({ updatedAt: "2026-10-19T10:00:00" })])));
+
+    const cells = [...el.querySelectorAll("tbody td.prop-type")];
+    const timeCell = cells[cells.length - 1]!;
+    expect(timeCell.textContent).not.toContain("T");
+    expect(timeCell.textContent?.trim()).toBe(formatDateTime("2026-10-19T10:00:00"));
+  });
+
+  it("事件级别统一走共享 levelLabel（error → 严重）", () => {
+    const p = profile([prop()]);
+    p.recentEvents = [
+      {
+        id: "e1",
+        thingId: "t1",
+        eventType: "alarm",
+        level: "error",
+        title: "压力越限",
+        message: "出口压力超过上限",
+        createdAt: "2026-10-19T10:00:00",
+        status: "active",
+      },
+    ] as unknown as ThingProfile["recentEvents"];
+    const el = mountEvents(hostStub(p));
+
+    expect(el.querySelector(".event-badge")?.textContent?.trim()).toBe("严重");
+  });
+
+  it("告警页签与规则徽标也走共享 levelLabel（Error → 严重，不再出现「错误」）", () => {
+    const p = profile([prop()]);
+    const host = {
+      ...hostStub(p),
+      deviceAlarms: [
+        { id: "a1", thingId: "t1", alarmLevel: "Error", message: "压力越限" },
+      ],
+      deviceAlarmsError: "",
+      alarmsLoading: false,
+      alarmRules: [
+        {
+          id: "r1",
+          name: "压力规则",
+          alarmLevel: "Error",
+          condition: {},
+          isEnabled: true,
+          propertyId: "p1",
+        },
+      ],
+      rulesLoading: false,
+      rulesError: "",
+      loadDeviceAlarms: vi.fn(),
+      openNewRule: vi.fn(),
+      formatCondition: () => "",
+      toggleRule: vi.fn(),
+      openEditRule: vi.fn(),
+      deleteRule: vi.fn(),
+    } as unknown as DevicesView;
+
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    mounted.push(el);
+    render(renderDetailAlarms(host), el);
+
+    const badges = [...el.querySelectorAll(".alarm-rule-badge")].map((b) => b.textContent?.trim());
+    expect(badges.length).toBe(2);
+    for (const label of badges) {
+      expect(label).toBe(levelLabel("Error"));
+      expect(label).toBe("严重");
+    }
+  });
+});
+
+function mountEvents(host: DevicesView): HTMLElement {
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  mounted.push(el);
+  render(renderDetailEvents(host), el);
+  return el;
+}

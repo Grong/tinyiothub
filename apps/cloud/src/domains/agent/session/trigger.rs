@@ -1495,7 +1495,6 @@ mod tests {
         use crate::domains::agent::session::context::TurnContextRegistry;
         use crate::domains::agent::session::events::test_support::RecordingSink;
         use crate::domains::agent::session::runner::SessionRunner;
-        use crate::domains::agent::session::todos::TodoStore;
         use crate::domains::agent::session::wake::WakeRunner;
         use tinyiothub_agent::port::attribution::{Attributable, ModelProviderKind, ProviderKind, Role};
         use tinyiothub_agent::port::memory::NoopMemory;
@@ -1576,13 +1575,7 @@ mod tests {
         let sink = Arc::new(RecordingSink::default());
         let contexts = Arc::new(TurnContextRegistry::default());
         let runner = Arc::new(SessionRunner::new(sink.clone(), contexts));
-        let wake = Arc::new(WakeRunner::from_parts(
-            db.clone(),
-            agent_pool,
-            sink.clone(),
-            Arc::new(TodoStore::default()),
-            runner,
-        ));
+        let wake = Arc::new(WakeRunner::from_parts(db.clone(), agent_pool, sink.clone(), runner));
         let router = Arc::new(TriggerRouter::new(db.clone(), wake).with_clock(move || now));
 
         for handle in router.tick(now).await {
@@ -1728,7 +1721,6 @@ mod tests {
         use crate::domains::agent::session::runner::SessionRunner;
         use crate::domains::agent::session::suppression::SuppressionMode;
         use crate::domains::agent::session::suppression::registry::SnapshotProviderSlot;
-        use crate::domains::agent::session::todos::TodoStore;
         use crate::domains::agent::session::wake::{WakeRunner, assistant_agent_id};
         use tinyiothub_agent::port::attribution::{Attributable, ModelProviderKind, ProviderKind, Role};
         use tinyiothub_agent::port::memory::NoopMemory;
@@ -1833,7 +1825,7 @@ mod tests {
             Arc::new(TurnContextRegistry::default()),
         ));
         let wake = Arc::new(
-            WakeRunner::from_parts(db.clone(), agent_pool, sessions, Arc::new(TodoStore::default()), runner)
+            WakeRunner::from_parts(db.clone(), agent_pool, sessions, runner)
                 .with_memory_source(Arc::new(EmptyMemory))
                 .with_snapshot_provider(Arc::new(SnapshotProviderSlot::with(
                     tinyiothub_runtime::watch::live_state::WorkspaceSnapshot {

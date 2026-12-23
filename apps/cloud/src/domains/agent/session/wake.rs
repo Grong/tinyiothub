@@ -4,6 +4,9 @@
 
 use std::sync::Arc;
 
+use sha2::{Digest, Sha256};
+use tinyiothub_agent::harness::{AgendaItem, PlanSkillVersion, PlanTemplate};
+
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -26,6 +29,7 @@ use crate::domains::agent::pool::AgentPool;
 use crate::domains::agent::prompt::PromptMemorySource;
 use crate::domains::agent::session::chat::service::ensure_agent;
 use crate::domains::agent::session::context::TurnContext;
+use crate::domains::agent::session::derivation::carry::{carry_block, turn_digest};
 use crate::domains::agent::session::events::{SessionEventSink, session_event, session_started_payload};
 use crate::domains::agent::session::runner::{SessionRunner, TurnCancellation, TurnCounts, TurnOutcome};
 use crate::domains::agent::session::suppression::SuppressionMode;
@@ -44,8 +48,7 @@ use crate::domains::agent::session::suppression::registry::{
     self, ResolvedSource, SemanticSessionEvent, SessionEventsCapture, SourceContext, SourceRegistry,
     WorkspaceSnapshotProvider,
 };
-use crate::domains::agent::session::todos::TodoStore;
-use crate::domains::agent::session::types::{PermissionMode, Todo, TodoStatus};
+use crate::domains::agent::session::types::PermissionMode;
 
 /// Assistant agent id 前缀。**不含冒号**：session key 的规范形状是
 /// `agent:<ws>:<assistant>/<session>`，id 里多一个 `:` 会让 `SessionKey::parse`
@@ -263,6 +266,86 @@ impl SuppressionNotifier for SessionEventNotifier {
     }
 }
 
+/// A scheduled plan may be resumed at most this many rounds before starting
+/// a fresh one (bounded continuation; design §3.2/§3.10).
+const MAX_PLAN_ROUNDS: u32 = 6;
+
+struct PlanDecision {
+    agenda: Option<Vec<AgendaItem>>,
+    kind: Option<String>,
+    template: Option<PlanTemplate>,
+    rounds: u32,
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+impl WakeRunner {
+    /// Decide whether this scheduled wake resumes the open plan.
+    ///
+    /// Event and manual wakes start their own plan. A scheduled wake resumes
+    /// only when the brief and every skill version match the open plan and its
+    /// round budget is not spent; otherwise it starts fresh.
+    async fn plan_decision(&self, origin: &SessionOrigin<'_>, session_key: &str) -> PlanDecision {
+        let kind = origin.kind.to_string();
+        if kind != "scheduled" {
+            return PlanDecision {
+                agenda: None,
+                kind: Some(kind),
+                template: None,
+                rounds: 1,
+            };
+        }
+        let workspace_dir = crate::domains::agent::prompt::paths::workspace_dir(origin.workspace_id);
+        let brief = tokio::fs::read_to_string(workspace_dir.join("TURN_BRIEF.md"))
+            .await
+            .unwrap_or_default();
+        let skills = crate::domains::agent::pool::load_workspace_skills(&workspace_dir);
+        let agenda = crate::domains::agent::session::agenda::parse_turn_brief(&brief, &skills);
+        let template = PlanTemplate {
+            brief_hash: sha256_hex(brief.as_bytes()),
+            skills: agenda
+                .iter()
+                .map(|item| PlanSkillVersion {
+                    key: item.key.clone(),
+                    version: skills
+                        .iter()
+                        .find(|skill| skill.name == item.key)
+                        .map(|skill| skill.version.clone())
+                        .unwrap_or_default(),
+                })
+                .collect(),
+        };
+        let open = crate::domains::agent::session::projection::load_open_scheduled_plan(
+            &self.db,
+            origin.workspace_id,
+            session_key,
+        )
+        .await
+        .ok()
+        .flatten();
+        if let Some(open) = open
+            && open.template.as_ref() == Some(&template)
+            && open.rounds < MAX_PLAN_ROUNDS
+        {
+            return PlanDecision {
+                agenda: Some(open.carried_items()),
+                kind: Some(kind),
+                template: Some(template),
+                rounds: open.rounds + 1,
+            };
+        }
+        PlanDecision {
+            agenda: None,
+            kind: Some(kind),
+            template: Some(template),
+            rounds: 1,
+        }
+    }
+}
+
 impl WakeRunner {
     fn suppression_recovery(&self) -> SuppressionRecovery {
         SuppressionRecovery::new(
@@ -373,16 +456,13 @@ impl WakeRunner {
     /// Recurring inspections otherwise re-report the same unresolved state.
     /// Add the last conclusion plus delta rules to the turn input; the event
     /// log remains the source and no new memory store is introduced.
-    async fn with_previous_conclusion(&self, workspace_id: &str, assistant_id: &str, turn_input: String) -> String {
-        let session_key = format!("agent:{workspace_id}:{assistant_id}/main");
-        let Ok(Some(previous)) = self.db.latest_assistant_message(workspace_id, &session_key).await else {
-            return turn_input;
-        };
-        let previous = previous.chars().take(4000).collect::<String>();
+    /// Continuation rules for a follow-up inspection turn. The previous
+    /// conclusion itself travels in the seeded carry block; replaying the full
+    /// report here duplicated it and cost ~3k tokens per turn.
+    fn with_continuation_rules(turn_input: String) -> String {
         format!(
-            "{turn_input}\n\n## 上一轮结论（同一巡检会话）\n{previous}\n\n\
-             ## 连续巡检规则\n\
-             - 先对比上一轮结论与当前证据；优先报告新增、变化、已解决和仍待处理的项。\n\
+            "{turn_input}\n\n## 连续巡检规则\n\
+             - 上一轮结论（如有）只作背景：先对比它与当前证据，优先报告新增、变化、已解决和仍待处理的项。\n\
              - 未变化的设备/告警不要逐条重复，用一行汇总即可。\n\
              - 仍未解决的项保留，并写明首次发现或持续时长（有证据时）；没有证据不要标记为已解决。\n\
              - 不要因为上一轮提过就当作当前已验证；以本轮工具读数为准。"
@@ -400,10 +480,10 @@ impl WakeRunner {
         semantic_events: &[SemanticSessionEvent],
         observation: Option<&SuppressionObservation>,
         continuation: bool,
+        brief_override: Option<&str>,
     ) -> anyhow::Result<crate::domains::agent::prompt::assistant::PromptPackage> {
         let turn_input = if continuation {
-            self.with_previous_conclusion(workspace_id, assistant_id, turn_input)
-                .await
+            Self::with_continuation_rules(turn_input)
         } else {
             turn_input
         };
@@ -423,7 +503,7 @@ impl WakeRunner {
             Some(provider) => provider.workspace_snapshot(workspace_id).await,
             None => None,
         };
-        crate::domains::agent::prompt::assistant::build_assistant_prompt_with_sources(
+        crate::domains::agent::prompt::assistant::build_assistant_prompt_with_sources_and_brief(
             &self.system_prompts,
             workspace_id,
             assistant_id,
@@ -431,6 +511,7 @@ impl WakeRunner {
             self.memory_source.as_ref(),
             snapshot.as_ref(),
             semantic_events,
+            brief_override,
         )
         .await
     }
@@ -1019,6 +1100,7 @@ impl WakeRunner {
                     &semantic_events,
                     Some(&observation),
                     true,
+                    None,
                 )
                 .await
             {
@@ -1312,7 +1394,6 @@ pub struct WakeRunner {
     pub(crate) db: Arc<Db>,
     pool: Arc<AgentPool>,
     events: Arc<dyn SessionEventSink>,
-    todos: Arc<TodoStore>,
     runner: Arc<SessionRunner>,
     system_prompts: Arc<tinyiothub_core::config::SystemPromptsConfig>,
     /// The same long-term memory selection the chat path injects.
@@ -1369,7 +1450,6 @@ impl WakeRunner {
             db,
             pool,
             events: runtime.events.clone(),
-            todos: runtime.todos.clone(),
             runner: runtime.runner.clone(),
             system_prompts: runtime.system_prompts.clone(),
             memory_source,
@@ -1384,7 +1464,6 @@ impl WakeRunner {
         db: Arc<Db>,
         pool: Arc<AgentPool>,
         events: Arc<dyn SessionEventSink>,
-        todos: Arc<TodoStore>,
         runner: Arc<SessionRunner>,
     ) -> Self {
         let memory_source = Some(default_memory_source(&db));
@@ -1392,7 +1471,6 @@ impl WakeRunner {
             db,
             pool,
             events,
-            todos,
             runner,
             system_prompts: Arc::new(tinyiothub_core::config::SystemPromptsConfig::default()),
             memory_source,
@@ -1533,6 +1611,7 @@ impl WakeRunner {
                 &semantic_events,
                 observation.as_ref(),
                 true,
+                None,
             )
             .await
         {
@@ -1710,6 +1789,7 @@ impl WakeRunner {
                 &semantic_events,
                 None,
                 false,
+                Some(event_wake_brief(wake.trigger.as_str())),
             )
             .await
         {
@@ -1776,53 +1856,30 @@ impl WakeRunner {
         .await
     }
 
+    /// Seed only the cross-turn carry block. The full history stays in the
+    /// session log: replaying it cost ~111k input tokens per turn for eight
+    /// near-identical reports (91% of the seeded volume).
     async fn reseed_session_history(
         &self,
         agent: &dyn tinyiothub_agent::port::runtime::AgentLoop,
         workspace_id: &str,
         session_key: &str,
     ) -> anyhow::Result<()> {
-        let filter = tinyiothub_storage::harness_event::EventFilter {
-            session_id: Some(session_key.to_string()),
-            run_id: None,
-            task_id: None,
-            execution_mode: tinyiothub_core::harness::ExecutionMode::Production,
-        };
-        let mut messages = Vec::new();
-        let mut after = 0;
-        loop {
-            let page = self.db.session_event_page(workspace_id, &filter, after, 200).await?;
-            let Some(last) = page.events.last() else {
-                break;
-            };
-            after = last.seq;
-            for event in page.events {
-                let role = match event.event_type.as_str() {
-                    "assistant/message" => "assistant",
-                    "user/message" => "user",
-                    _ => continue,
-                };
-                if role != "user" && role != "assistant" {
-                    continue;
-                }
-                let Some(text) = event.payload_json["text"].as_str() else {
-                    continue;
-                };
-                if text.is_empty() {
-                    continue;
-                }
-                messages.push(tinyiothub_agent::port::provider::ChatMessage {
-                    role: role.to_string(),
-                    content: text.to_string(),
-                    attachments: vec![],
-                });
-            }
-            if after >= page.high_watermark {
-                break;
-            }
-        }
         agent.clear_history().await;
-        agent.seed_history(&messages).await
+        let payloads = self.db.recent_turn_ends(workspace_id, session_key, 3).await?;
+        let digests: Vec<crate::domains::agent::session::derivation::carry::TurnDigest> =
+            payloads.iter().map(turn_digest).collect();
+        let omitted = self.db.count_session_messages(workspace_id, session_key).await?;
+        let Some(block) = carry_block(&digests, omitted) else {
+            return Ok(());
+        };
+        agent
+            .seed_history(&[tinyiothub_agent::port::provider::ChatMessage {
+                role: "user".into(),
+                content: block,
+                attachments: Vec::new(),
+            }])
+            .await
     }
 
     async fn run_session_with_agent(
@@ -1940,12 +1997,17 @@ impl WakeRunner {
         if let Some(reason) = origin.force_full_reason {
             tracing::info!(%session_key, reason, "suppression: forced full Turn");
         }
-        let context = wake_context(
+        let plan = self.plan_decision(&origin, &session_key).await;
+        let mut context = wake_context(
             &origin,
             session_key.clone(),
             permission_mode,
             attempt.as_ref().map(|attempt| attempt.turn_id.clone()),
         );
+        context.resume_agenda = plan.agenda;
+        context.plan_kind = plan.kind;
+        context.plan_template = plan.template;
+        context.plan_rounds = plan.rounds;
         let wake_event_id = attempt
             .as_ref()
             .map(|attempt| attempt.wake_event_id.clone())
@@ -2015,7 +2077,7 @@ impl WakeRunner {
             turn
         };
         let (mut outcome, turn_health, turn_counts) = match turn {
-            Some((turn, health, counts)) => (outcome_with_todos(turn, &self.todos.get(&session_key)), health, counts),
+            Some((turn, health, counts)) => (outcome_with_partial(turn, counts.partial), health, counts),
             None => (WakeOutcome::Cancelled, Default::default(), TurnCounts::default()),
         };
         // Missing lifecycle/terminal events are failed evidence, never a
@@ -2487,6 +2549,31 @@ impl WakeExecutor for WakeRunner {
 /// 构造 wake Turn 的上下文。scheduled / event 两个入口共用，确保 schedule
 /// 的 `permission_mode` 一定进入 `TurnContext`（`PermissionGuardTool` 读它做
 /// 工具层写拒绝）。
+/// Event wakes carry their own brief.
+///
+/// The workspace brief schedules the routine inspection round. Mixing it into
+/// an alarm turn made the model abandon one or the other and then report both
+/// as done; the brief and the agenda are now the same text for this wake.
+const EVENT_ALARM_BRIEF: &str = "# 本轮任务说明\n\n\
+1. 使用 `alarm-management` 技能处理本轮唤醒的告警：判断严重程度、核对证据、给出处置建议。\n\
+2. 使用 `troubleshooting` 技能定位根因或确认误报；证据不足时说明还缺什么，不编造原因。\n\n\
+## 本轮边界\n\n\
+- 只处理本次唤醒的事件，不重新执行整轮巡检。\n\
+- 常规巡检与环境分析任务由下一次定时唤醒执行；未完成的项不要标记为完成。\n";
+
+const EVENT_STATE_BRIEF: &str = "# 本轮任务说明\n\n\
+1. 使用 `troubleshooting` 技能判断本次设备值守命中：核对当前读数与事件，给出是否需要处置的结论。\n\n\
+## 本轮边界\n\n\
+- 只处理本次命中的设备与事件，不重新执行整轮巡检。\n\
+- 常规巡检与环境分析任务由下一次定时唤醒执行；未完成的项不要标记为完成。\n";
+
+pub(crate) fn event_wake_brief(trigger: &str) -> &'static str {
+    match trigger {
+        "watch" | "thing_event" => EVENT_STATE_BRIEF,
+        _ => EVENT_ALARM_BRIEF,
+    }
+}
+
 fn wake_context(
     origin: &SessionOrigin<'_>,
     session_key: String,
@@ -2500,18 +2587,21 @@ fn wake_context(
         Uuid::new_v4().to_string(),
         0,
     )
-    .with_permission_mode(permission_mode);
+    .with_permission_mode(permission_mode)
+    .with_agenda_order();
+    if origin.kind == "event" {
+        context = context.with_turn_brief(event_wake_brief(origin.trigger));
+    }
     if let Some(turn_id) = turn_id {
         context.turn_id = turn_id;
     }
     context
 }
 
-fn outcome_with_todos(outcome: TurnOutcome, todos: &[Todo]) -> WakeOutcome {
+/// The plan fold decides partial; todos are the model's view only.
+fn outcome_with_partial(outcome: TurnOutcome, partial: bool) -> WakeOutcome {
     match outcome {
-        TurnOutcome::Completed { .. } if todos.iter().any(|todo| todo.status != TodoStatus::Completed) => {
-            WakeOutcome::Partial
-        }
+        TurnOutcome::Completed { .. } if partial => WakeOutcome::Partial,
         TurnOutcome::Completed { .. } => WakeOutcome::Completed,
         TurnOutcome::Cancelled { .. } => WakeOutcome::Cancelled,
         TurnOutcome::Failed { error } => WakeOutcome::Failed { error },
@@ -2648,6 +2738,7 @@ mod tests {
         crate::domains::agent::prompt::assistant::PromptPackage {
             system_prompt: "test-prompt".into(),
             turn_input: String::new(),
+            sections: Vec::new(),
         }
     }
 
@@ -2699,8 +2790,7 @@ mod tests {
         let sink = Arc::new(RecordingSink::default());
         let contexts = Arc::new(TurnContextRegistry::default());
         let runner = Arc::new(SessionRunner::new(sink.clone(), contexts));
-        let todos = Arc::new(TodoStore::default());
-        let wake = WakeRunner::from_parts(db.clone(), agent_pool.clone(), sink.clone(), todos, runner);
+        let wake = WakeRunner::from_parts(db.clone(), agent_pool.clone(), sink.clone(), runner);
         (wake, agent_pool, sink)
     }
 
@@ -2734,6 +2824,7 @@ mod tests {
             inject: tinyiothub_skills::InjectMode::Trigger,
             trigger: Some("/inspection".into()),
             body: "# 巡检\n## 执行步骤\n1. 检查离线设备".into(),
+            tools: None,
         };
         let message = build_wake_message(&schedule(""), Some(&skill), &[task("旧任务", false)]).unwrap();
         assert!(message.contains("检查离线设备"));
@@ -2743,29 +2834,24 @@ mod tests {
     }
 
     #[test]
-    fn outcome_with_todos_marks_partial() {
-        let incomplete = vec![Todo {
-            content: "巡检".into(),
-            status: TodoStatus::InProgress,
-            active_form: "巡检中".into(),
-        }];
+    fn outcome_with_partial_follows_the_plan_not_todos() {
         assert_eq!(
-            outcome_with_todos(
+            outcome_with_partial(
                 TurnOutcome::Completed {
                     text: String::new(),
                     tool_calls: 0
                 },
-                &incomplete
+                true
             ),
             WakeOutcome::Partial
         );
         assert_eq!(
-            outcome_with_todos(
+            outcome_with_partial(
                 TurnOutcome::Completed {
                     text: String::new(),
                     tool_calls: 0
                 },
-                &[]
+                false
             ),
             WakeOutcome::Completed
         );
@@ -2784,8 +2870,14 @@ mod tests {
             wake.db
                 .append_session_event(&session_event(
                     &context,
-                    "user/message",
-                    json!({ "messageId": uuid::Uuid::new_v4().to_string(), "role": "user", "text": text }),
+                    "turn/end",
+                    json!({
+                        "turnId": uuid::Uuid::new_v4().to_string(),
+                        "outcome": "completed",
+                        "text": text,
+                        "pendingTodos": [],
+                        "pendingAgenda": [],
+                    }),
                 ))
                 .await
                 .unwrap();
@@ -2800,6 +2892,8 @@ mod tests {
         assert_eq!(report.outcome, WakeOutcome::Completed);
         let state = state.lock().await;
         let seeded = state.seeds.iter().flatten().collect::<Vec<_>>();
+        assert_eq!(seeded.len(), 1, "only the carry block is seeded");
+        assert!(seeded[0].content.contains("跨轮携带"), "{}", seeded[0].content);
         assert!(
             seeded
                 .iter()
@@ -2826,7 +2920,7 @@ mod tests {
         });
 
         let package = wake
-            .wake_prompt("ws", "assistant", "turn".into(), &[], None, true)
+            .wake_prompt("ws", "assistant", "turn".into(), &[], None, true, None)
             .await
             .unwrap();
         assert!(package.system_prompt.contains("configured-workspace-marker"));
@@ -2889,13 +2983,15 @@ mod tests {
                 &capture.events,
                 None,
                 true,
+                None,
             )
             .await
             .unwrap();
         assert_eq!(package.system_prompt.matches("short-term-wake-marker").count(), 1);
         assert_eq!(package.system_prompt.matches("wake-device-marker").count(), 1);
         assert_eq!(package.system_prompt.matches("wake-event-marker").count(), 1);
-        assert_eq!(package.turn_input, "turn");
+        assert!(package.turn_input.starts_with("turn"));
+        assert_eq!(package.turn_input.matches("连续巡检规则").count(), 1);
     }
 
     #[tokio::test]
@@ -3085,6 +3181,38 @@ mod tests {
             .unwrap()
             .expect("schedule ensured");
         assert!(!row.enabled, "legacy off must persist as paused");
+    }
+
+    #[test]
+    fn event_wake_context_carries_the_event_brief() {
+        let origin = SessionOrigin {
+            workspace_id: "ws",
+            assistant_id: "assistant",
+            kind: "event",
+            trigger: "alarm",
+            source_id: None,
+            planned_wake_at: None,
+            suppression: None,
+            force_full_reason: None,
+            prepared: None,
+        };
+        let context = wake_context(&origin, "agent:ws:assistant/main".into(), PermissionMode::Ask, None);
+        assert!(
+            context
+                .turn_brief
+                .as_deref()
+                .is_some_and(|brief| brief.contains("alarm-management")),
+            "event wakes must carry the event brief"
+        );
+        let scheduled = SessionOrigin {
+            kind: "scheduled",
+            ..origin
+        };
+        let scheduled = wake_context(&scheduled, "agent:ws:assistant/main".into(), PermissionMode::Ask, None);
+        assert!(
+            scheduled.turn_brief.is_none(),
+            "scheduled wakes keep the workspace brief"
+        );
     }
 
     #[test]
@@ -3471,13 +3599,13 @@ mod tests {
             )
             .expect("agent pool"),
         );
-        let todos = Arc::new(TodoStore::default());
         let sessions: Arc<dyn SessionEventSink> = sink.clone();
         let runner = Arc::new(SessionRunner::new(
             sessions.clone(),
             Arc::new(TurnContextRegistry::default()),
         ));
-        let mut wake = WakeRunner::from_parts(db.clone(), agent_pool.clone(), sessions, todos.clone(), runner)
+        let todos = Arc::new(TodoStore::default());
+        let mut wake = WakeRunner::from_parts(db.clone(), agent_pool.clone(), sessions, runner)
             .with_memory_source(Arc::new(EmptyMemory));
         let snapshot_provider = with_snapshot.then(empty_workspace_snapshot_provider);
         if let Some(provider) = &snapshot_provider {
@@ -3635,9 +3763,8 @@ mod tests {
                 sessions.clone(),
                 Arc::new(TurnContextRegistry::default()),
             ));
-            let mut wake =
-                WakeRunner::from_parts(self.db.clone(), self.pool.clone(), sessions, self.todos.clone(), runner)
-                    .with_memory_source(Arc::new(EmptyMemory));
+            let mut wake = WakeRunner::from_parts(self.db.clone(), self.pool.clone(), sessions, runner)
+                .with_memory_source(Arc::new(EmptyMemory));
             if let Some(provider) = &self.snapshot_provider {
                 wake = wake.with_snapshot_provider(provider.clone());
             }
@@ -3791,7 +3918,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn partial_todos_fail_the_full_attempt() {
+    async fn pending_todos_do_not_fail_a_complete_plan() {
         let fixture = lifecycle_fixture(SuppressionMode::Enforce, None, true).await;
         fixture.todos.replace(
             &lifecycle_session_key(),
@@ -3803,12 +3930,11 @@ mod tests {
         );
 
         let report = fixture.run().await;
-        assert_eq!(report.outcome, WakeOutcome::Partial);
-        let state = fixture.state().await;
-        assert_eq!(state.latest_outcome, "full_failed");
-        assert!(state.baseline_state_id.is_none());
-        assert!(!state.baseline_is_eligible());
-        assert!(!fixture.preflight().await.would_skip);
+        assert_eq!(
+            report.outcome,
+            WakeOutcome::Completed,
+            "todos are the model's view, not the plan"
+        );
     }
 
     #[tokio::test]
@@ -4310,13 +4436,7 @@ mod tests {
             sink.clone(),
             Arc::new(TurnContextRegistry::default()),
         ));
-        let wake = WakeRunner::from_parts(
-            db.clone(),
-            fixture.pool.clone(),
-            sink,
-            Arc::new(TodoStore::default()),
-            runner,
-        );
+        let wake = WakeRunner::from_parts(db.clone(), fixture.pool.clone(), sink, runner);
         wake.record_confirmed_false_skip(
             "ws",
             "turn-false-skip",

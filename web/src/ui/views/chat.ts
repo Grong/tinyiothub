@@ -27,7 +27,7 @@ import {
   timelineFromHistory,
   type PendingQuestion,
 } from '../chat/timeline-model.js';
-import { renderTimeline } from '../chat/timeline-render.js';
+import { renderPendingDock, renderTimeline } from '../chat/timeline-render.js';
 import { A2uiRendererEngine } from '../chat/a2ui/a2ui-renderer.js';
 import '../chat/session-drawer.js';
 import '../chat/question-card.js';
@@ -36,7 +36,19 @@ import '../components/global-hud.js';
 
 const AGENT_ID = 'default';
 
+/** The pending window is rebuilt from events; the server exposes no pending-items endpoint. */
+const PENDING_WINDOW_TURNS = 20;
+
+const FULL_ACCESS_CONFIRM_MS = 5000;
+
+/** A2UI surfaces may only navigate; every other functionId is refused. */
+const A2UI_NAVIGATION_ACTIONS = ['viewDevice', 'controlDevice', 'selectDevice'];
+
 type PermissionMode = 'read_only' | 'ask' | 'full_access';
+
+function isPermissionMode(value: unknown): value is PermissionMode {
+  return value === 'read_only' || value === 'ask' || value === 'full_access';
+}
 
 const SUGGESTIONS = [
   { label: '巡检当前设备', prompt: '巡检当前设备，先看离线和高优告警，再给我结论。' },
@@ -83,6 +95,10 @@ export class ChatView extends LitElement {
   );
   private a2uiHydrated = false;
   @state() private stickToBottom = true;
+  @state() private unread = 0;
+  @state() private confirmingFullAccess = false;
+  private sessionHasExplicitMode = false;
+  private fullAccessTimer: number | null = null;
   private threadObserver: ResizeObserver | null = null;
   private historyBefore: number | null = null;
   private historyHasMore = false;
@@ -98,6 +114,7 @@ export class ChatView extends LitElement {
     this.closeEvents = null;
     this.threadObserver?.disconnect();
     this.threadObserver = null;
+    this.clearFullAccessConfirm();
     super.disconnectedCallback();
   }
 
@@ -145,6 +162,9 @@ export class ChatView extends LitElement {
     this.sending = false;
     this.loading = true;
     this.stickToBottom = true;
+    this.unread = 0;
+    this.sessionHasExplicitMode = false;
+    this.clearFullAccessConfirm();
     this.historyBefore = null;
     this.historyHasMore = false;
     this.loadingOlder = false;
@@ -179,11 +199,13 @@ export class ChatView extends LitElement {
         onEvent: (event) => {
           if (this.sessionKey !== sessionKey) return;
           this.timeline.ingestEvent(event);
+          if (!this.stickToBottom) this.unread += 1;
           this.requestUpdate();
         },
         onLive: (frame) => {
           if (this.sessionKey !== sessionKey) return;
           this.timeline.applyLive(frame);
+          if (!this.stickToBottom) this.unread += 1;
           this.requestUpdate();
         },
         onError: (error) => {
@@ -200,7 +222,7 @@ export class ChatView extends LitElement {
     const chatState = this.chatState;
     try {
       const [page, projection] = await Promise.all([
-        fetchSessionEvents(key, 0, 200, { turns: 5 }),
+        fetchSessionEvents(key, 0, 200, { turns: PENDING_WINDOW_TURNS }),
         fetchSessionProjection(key).catch(() => null),
       ]);
       if (key !== this.sessionKey) return;
@@ -284,7 +306,10 @@ export class ChatView extends LitElement {
     const previousTop = thread.scrollTop;
     this.loadingOlder = true;
     try {
-      const page = await fetchSessionEvents(key, 0, 200, { turns: 5, before });
+      const page = await fetchSessionEvents(key, 0, 200, {
+        turns: PENDING_WINDOW_TURNS,
+        before,
+      });
       if (key !== this.sessionKey) return;
       this.timeline.ingest(page);
       this.historyBefore = page.nextBefore ?? null;
@@ -303,7 +328,17 @@ export class ChatView extends LitElement {
     const thread = this.querySelector('.assistant-thread') as HTMLElement | null;
     if (!thread) return;
     this.stickToBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+    if (this.stickToBottom) this.unread = 0;
     if (thread.scrollTop <= 24) void this.loadOlderTimeline(thread);
+  }
+
+  private jumpToLatest(): void {
+    const thread = this.querySelector('.assistant-thread') as HTMLElement | null;
+    if (!thread) return;
+    this.stickToBottom = true;
+    this.unread = 0;
+    thread.scrollTop = thread.scrollHeight;
+    this.requestUpdate();
   }
 
   private answerPending(): void {
@@ -319,14 +354,16 @@ export class ChatView extends LitElement {
 
   private handleA2uiAction(functionId: string, data: Record<string, unknown>): void {
     const thingId = (data.thingId ?? data.deviceId) as string | undefined;
-    if ((functionId === 'viewDevice' || functionId === 'controlDevice') && thingId) {
+    if (A2UI_NAVIGATION_ACTIONS.includes(functionId) && thingId) {
       window.history.pushState({}, '', `/things/${thingId}`);
       window.dispatchEvent(new PopStateEvent('popstate'));
       return;
     }
-    if (this.chatState) {
-      void sendChatMessage(this.chatState, `[操作] ${functionId}: ${JSON.stringify(data)}`);
-    }
+    // A model-authored surface may only navigate. Anything else is refused:
+    // never relay its functionId/payload into the chat stream, where it would
+    // become user input for the next turn.
+    console.warn('[A2UI] unsupported action refused', functionId, data);
+    this.timeline.pushSystemNotice(`此操作暂不支持（${functionId}）`);
     this.requestUpdate();
   }
 
@@ -338,7 +375,8 @@ export class ChatView extends LitElement {
       this.sessionLabel = current.label ?? '';
       this.sessionKind = current.kind;
       const mode = current.permissionMode;
-      if (mode === 'read_only' || mode === 'ask' || mode === 'full_access') {
+      this.sessionHasExplicitMode = isPermissionMode(mode);
+      if (isPermissionMode(mode)) {
         this.permissionMode = mode;
       }
       await this.syncWorkspacePolicy(current.sessionKey);
@@ -347,12 +385,14 @@ export class ChatView extends LitElement {
     }
   }
 
+  /** A session that already carries an explicit mode keeps it; the workspace policy only fills the gap. */
   private async syncWorkspacePolicy(sessionKey: string): Promise<void> {
     const policy = await getWorkspacePermissionPolicy(this.workspaceId).catch(() => null);
     if (!policy) return;
     this.workspacePolicy = policy;
     const mode = policy.permissionMode;
-    if (mode !== 'read_only' && mode !== 'ask' && mode !== 'full_access') return;
+    if (!isPermissionMode(mode)) return;
+    if (this.sessionHasExplicitMode) return;
     if (mode === this.permissionMode) return;
     const previous = this.permissionMode;
     this.permissionMode = mode;
@@ -363,24 +403,30 @@ export class ChatView extends LitElement {
     }
   }
 
+  private clearFullAccessConfirm(): void {
+    if (this.fullAccessTimer !== null) {
+      window.clearTimeout(this.fullAccessTimer);
+      this.fullAccessTimer = null;
+    }
+    this.confirmingFullAccess = false;
+  }
+
   private async handlePermissionChange(mode: PermissionMode): Promise<void> {
     if (mode === this.permissionMode) return;
+    if (mode === 'full_access' && !this.confirmingFullAccess) {
+      this.confirmingFullAccess = true;
+      this.fullAccessTimer = window.setTimeout(() => {
+        this.fullAccessTimer = null;
+        this.confirmingFullAccess = false;
+      }, FULL_ACCESS_CONFIRM_MS);
+      return;
+    }
+    this.clearFullAccessConfirm();
     const key = this.sessionKey;
     const previous = this.permissionMode;
     this.permissionMode = mode;
     try {
-      try {
-        const policy = this.workspacePolicy ?? (await getWorkspacePermissionPolicy(this.workspaceId));
-        if (policy) {
-          this.workspacePolicy = await updateWorkspacePermissionPolicy(this.workspaceId, {
-            ...policy,
-            permissionMode: mode,
-          }) ?? { ...policy, permissionMode: mode };
-        }
-      } catch {
-        // Non-admin chat may not be allowed to edit workspace policy; the
-        // session override still works and the global tab remains admin-only.
-      }
+      // Session scope only: the workspace default is a separate, explicit action.
       await updateSessionPermission(key, mode);
       if (this.sessionKey !== key) return;
       this.refreshDrawer();
@@ -388,6 +434,20 @@ export class ChatView extends LitElement {
       if (this.sessionKey !== key) return;
       this.permissionMode = previous;
       this.error = (error as Error).message || '保存权限模式失败';
+    }
+  }
+
+  private async applyWorkspaceDefault(): Promise<void> {
+    const mode = this.permissionMode;
+    try {
+      const policy = this.workspacePolicy ?? (await getWorkspacePermissionPolicy(this.workspaceId));
+      if (!policy) return;
+      this.workspacePolicy = (await updateWorkspacePermissionPolicy(this.workspaceId, {
+        ...policy,
+        permissionMode: mode,
+      })) ?? { ...policy, permissionMode: mode };
+    } catch (error) {
+      this.error = (error as Error).message || '保存工作区默认权限失败';
     }
   }
 
@@ -501,7 +561,13 @@ export class ChatView extends LitElement {
         ></textarea>
         <div class="composer-bar">
           <span class="composer-hint"
-            >${fullAccess ? '完全访问：免逐次审批，不绕过急停/联锁' : 'Enter 发送 · Shift+Enter 换行'}</span
+            >${
+              this.confirmingFullAccess
+                ? '完全访问会关闭本会话的逐次审批；如需对整个工作区生效，请点『同时设为工作区默认』'
+                : fullAccess
+                  ? '完全访问：本会话免逐次审批，不绕过急停/联锁'
+                  : 'Enter 发送 · Shift+Enter 换行'
+            }</span
           >
           <div class="composer-controls">
             <div class="mode-switch permission-mode" role="group" aria-label="会话权限模式">
@@ -524,10 +590,10 @@ export class ChatView extends LitElement {
               <button
                 data-mode="full_access"
                 aria-pressed=${String(fullAccess)}
-                title="完全访问：会话内免逐次审批，但不绕过急停/联锁/Effect"
+                title="完全访问：本会话内免逐次审批，但不绕过急停/联锁/Effect；工作区默认需另点『同时设为工作区默认』"
                 @click=${() => this.handlePermissionChange('full_access')}
               >
-                完全访问
+                ${this.confirmingFullAccess ? '再点一次开启完全访问' : '完全访问'}
               </button>
             </div>
             ${
@@ -562,28 +628,7 @@ export class ChatView extends LitElement {
       Boolean(pending) ||
       this.timeline.pendingApprovals.length > 0 ||
       Boolean(this.liveText);
-    const turnActions =
-      pending || this.timeline.pendingApprovals.length > 0
-        ? html`
-            ${
-              pending
-                ? html`<question-card
-                    .sessionKey=${this.sessionKey}
-                    .pending=${pending}
-                    @answered=${() => this.answerPending()}
-                  ></question-card>`
-                : nothing
-            }
-            ${this.timeline.pendingApprovals.map(
-              (item) =>
-                html`<approval-card
-                  .sessionKey=${this.sessionKey}
-                  .pending=${item}
-                  @answered=${(event: CustomEvent<string>) => this.onApprovalAnswered(event)}
-                ></approval-card>`,
-            )}
-          `
-        : undefined;
+    const showJump = !this.stickToBottom && this.timeline.blocks.length > 0;
     return html`
       <div class="assistant-shell">
         <header class="assistant-topbar">
@@ -632,6 +677,28 @@ export class ChatView extends LitElement {
         <global-hud .workspaceId=${this.workspaceId} @hud-update=${this.onHudUpdate}></global-hud>
         <div class="assistant-thread" @scroll=${() => this.onThreadScroll()}>
           ${
+            this.permissionMode === 'full_access'
+              ? html`<div class="permission-banner" role="status">
+                  <span class="permission-banner__text"
+                    >完全访问已开启：本会话的设备动作不再逐次审批</span
+                  >
+                  <button
+                    class="permission-banner__default"
+                    @click=${() => this.applyWorkspaceDefault()}
+                  >
+                    同时设为工作区默认（新会话与自动任务）
+                  </button>
+                  <button
+                    class="permission-banner__close"
+                    aria-label="关闭完全访问"
+                    @click=${() => this.handlePermissionChange('ask')}
+                  >
+                    关闭
+                  </button>
+                </div>`
+              : nothing
+          }
+          ${
             !hasContent && !this.sending && !this.loading
               ? this.renderEmpty()
               : !hasContent && this.loading
@@ -643,7 +710,6 @@ export class ChatView extends LitElement {
                       sending: this.sending,
                       todos: this.timeline.todos,
                       waitingForUser: Boolean(pending) || this.timeline.pendingApprovals.length > 0,
-                      turnActions,
                     })}
                     ${this.a2uiRenderer.renderSurfacesByKind('inline')}
                     ${this.a2uiRenderer.renderSurfacesByKind('overlay')}
@@ -656,7 +722,21 @@ export class ChatView extends LitElement {
                     }
                   `
           }
+          ${
+            showJump
+              ? html`<button class="thread-jump" @click=${() => this.jumpToLatest()}>
+                  <span class="thread-jump__dot" aria-hidden="true"></span>
+                  跳到最新${this.unread > 0 ? `（${this.unread} 条新内容）` : ''}
+                  <span class="thread-jump__arrow" aria-hidden="true">↓</span>
+                </button>`
+              : nothing
+          }
         </div>
+        ${renderPendingDock(this.timeline.pendingApprovals, pending, {
+          sessionKey: this.sessionKey,
+          onApprovalAnswered: (event) => this.onApprovalAnswered(event),
+          onQuestionAnswered: () => this.answerPending(),
+        })}
         ${this.renderComposer()}
         <session-drawer
           .agentId=${AGENT_ID}

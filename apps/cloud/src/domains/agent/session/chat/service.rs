@@ -538,8 +538,8 @@ mod tests {
     use tinyiothub_agent::port::attribution::{Attributable, ProviderKind, Role};
     use tinyiothub_agent::port::provider::{ChatRequest, ChatResponse, ModelProvider};
 
-    /// Builds without touching provider config (the minimax factory requires a
-    /// `[minimax]` config section at build time).
+    /// Builds without touching provider config (the default factory requires a
+    /// registered `[llm]` provider table at build time).
     struct ScriptedProvider;
 
     #[async_trait::async_trait]
@@ -579,7 +579,7 @@ mod tests {
             &tinyiothub_core::config::AgentSettings::default(),
             Arc::new(tinyiothub_agent::port::memory::NoopMemory),
             Arc::new(tinyiothub_agent::port::observer::NoopObserver),
-            tinyiothub_agent::provider::minimax_provider_factory(),
+            tinyiothub_agent::provider::default_provider_factory(),
         )
         .expect("test AgentPool");
         let session_runtime = Arc::new(crate::domains::agent::session::SessionRuntime::new(
@@ -594,6 +594,7 @@ mod tests {
             crate::domains::agent::prompt::assistant::PromptPackage {
                 system_prompt: String::new(),
                 turn_input: "hi".into(),
+                sections: Vec::new(),
             },
             "r1",
             "ws_mine",
@@ -621,6 +622,7 @@ mod tests {
         let prompt = crate::domains::agent::prompt::assistant::PromptPackage {
             system_prompt: "stable-prompt".into(),
             turn_input: "input".into(),
+            sections: Vec::new(),
         };
         let cached = pool
             .create("agent_main", "ws-test", &config, vec![], false, &prompt)
@@ -658,11 +660,13 @@ mod tests {
         let prompt_a = crate::domains::agent::prompt::assistant::PromptPackage {
             system_prompt: "prompt-a".into(),
             turn_input: "input".into(),
+            sections: Vec::new(),
         };
         let prompt_same = prompt_a.clone();
         let prompt_b = crate::domains::agent::prompt::assistant::PromptPackage {
             system_prompt: "prompt-b".into(),
             turn_input: "input".into(),
+            sections: Vec::new(),
         };
 
         let first = ensure_agent(&pool, "agent_main", "ws-test", &config, false, &prompt_a)
@@ -748,6 +752,7 @@ mod tests {
         let prompt = crate::domains::agent::prompt::assistant::PromptPackage {
             system_prompt: "unique-system-prompt".into(),
             turn_input: "new-input".into(),
+            sections: Vec::new(),
         };
         let mut rx = send_message(
             &agent,

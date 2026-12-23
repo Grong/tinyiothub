@@ -262,6 +262,15 @@ pub struct Alarm {
     pub acknowledgement: Option<Acknowledgement>,
     pub resolution: Option<Resolution>,
     pub workspace_id: Option<String>,
+    /// 认领人（users.id）；人工确认即认领，AI/API Key 确认不认领。
+    pub assignee_id: Option<String>,
+    /// 确认后的处理时限；超时由巡检器升级。
+    pub ack_deadline_at: Option<DateTime<Utc>>,
+    /// 超时升级发生的时间（只升级一次）。
+    pub escalated_at: Option<DateTime<Utc>>,
+    /// 非用户 actor（`agent:main` / `api_key:xxx`）。此时数据库里的
+    /// `acknowledged_by` 为 NULL，取值为本字段，以保住 users 外键。
+    pub acknowledged_actor: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -294,6 +303,10 @@ impl Alarm {
             acknowledgement: None,
             resolution: None,
             workspace_id,
+            assignee_id: None,
+            ack_deadline_at: None,
+            escalated_at: None,
+            acknowledged_actor: None,
             created_at: now,
         }
     }
@@ -428,6 +441,14 @@ fn row_to_alarm(row: sqlx::sqlite::SqliteRow) -> Result<Alarm> {
     let alarm_time_str: String = row.get("alarm_time");
     let is_acknowledged: bool = row.get("is_acknowledged");
     let acknowledged_by: Option<String> = row.get("acknowledged_by");
+    let acknowledged_actor: Option<String> = row.get("acknowledged_actor");
+    let assignee_id: Option<String> = row.get("assignee_id");
+    let ack_deadline_at = row
+        .get::<Option<String>, _>("ack_deadline_at")
+        .and_then(|value| parse_db_datetime(&value).ok());
+    let escalated_at = row
+        .get::<Option<String>, _>("escalated_at")
+        .and_then(|value| parse_db_datetime(&value).ok());
     let acknowledged_at_str: Option<String> = row.get("acknowledged_at");
     let acknowledged_note: Option<String> = row.get("acknowledged_note");
     let is_resolved: bool = row.get("is_resolved");
@@ -458,7 +479,11 @@ fn row_to_alarm(row: sqlx::sqlite::SqliteRow) -> Result<Alarm> {
         let acknowledged_at = acknowledged_at_str.as_ref().and_then(|s| parse_db_datetime(s).ok());
 
         Some(Acknowledgement {
-            acknowledged_by: acknowledged_by.unwrap_or_default(),
+            // 非用户 actor 的确认人记在 acknowledged_actor（acknowledged_by 受
+            // users 外键约束，写不进去），读出时合成同一个名字。
+            acknowledged_by: acknowledged_by
+                .or_else(|| acknowledged_actor.clone())
+                .unwrap_or_default(),
             acknowledged_at: acknowledged_at.unwrap_or_else(Utc::now),
             note: acknowledged_note,
         })
@@ -518,8 +543,40 @@ fn row_to_alarm(row: sqlx::sqlite::SqliteRow) -> Result<Alarm> {
         acknowledgement,
         resolution,
         workspace_id,
+        assignee_id,
+        ack_deadline_at,
+        escalated_at,
+        acknowledged_actor,
         created_at,
     })
+}
+
+/// `acknowledged_by` 受 users 外键约束：非用户 actor（AI / API Key）的确认人
+/// 只写 `acknowledged_actor`，这一列必须留 NULL，否则整条写入被外键拒绝。
+fn acknowledged_by_binding(alarm: &Alarm) -> Option<&String> {
+    if alarm.acknowledged_actor.is_some() {
+        return None;
+    }
+    alarm.acknowledgement.as_ref().map(|a| &a.acknowledged_by)
+}
+
+/// 已确认但超过处理时限、尚未升级的告警（巡检器输入）。
+pub(crate) async fn find_ack_deadline_breaches(
+    pool: &SqlitePool,
+    now: DateTime<Utc>,
+    limit: i64,
+) -> Result<Vec<Alarm>> {
+    let rows = sqlx::query(
+        "SELECT * FROM thing_alarms \
+         WHERE is_acknowledged = true AND is_resolved = false AND is_suppressed = false \
+           AND escalated_at IS NULL AND ack_deadline_at IS NOT NULL AND ack_deadline_at < ? \
+         ORDER BY ack_deadline_at ASC LIMIT ?",
+    )
+    .bind(now.to_rfc3339())
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    rows.into_iter().map(row_to_alarm).collect()
 }
 
 pub(crate) async fn insert_alarm(pool: &SqlitePool, alarm: &Alarm) -> Result<()> {
@@ -530,8 +587,9 @@ pub(crate) async fn insert_alarm(pool: &SqlitePool, alarm: &Alarm) -> Result<()>
                 is_acknowledged, acknowledged_by, acknowledged_at, acknowledged_note,
                 is_resolved, resolved_by, resolved_at, resolved_note, resolution_type,
                 is_suppressed,
-                workspace_id, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                workspace_id, created_at,
+                assignee_id, ack_deadline_at, escalated_at, acknowledged_actor
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         "#;
 
     sqlx::query(query)
@@ -545,7 +603,7 @@ pub(crate) async fn insert_alarm(pool: &SqlitePool, alarm: &Alarm) -> Result<()>
         .bind(&alarm.threshold_value)
         .bind(alarm.alarm_time.to_rfc3339())
         .bind(alarm.acknowledgement.is_some())
-        .bind(alarm.acknowledgement.as_ref().map(|a| &a.acknowledged_by))
+        .bind(acknowledged_by_binding(alarm))
         .bind(alarm.acknowledgement.as_ref().map(|a| a.acknowledged_at.to_rfc3339()))
         .bind(alarm.acknowledgement.as_ref().and_then(|a| a.note.as_ref()))
         .bind(alarm.resolution.is_some())
@@ -556,6 +614,10 @@ pub(crate) async fn insert_alarm(pool: &SqlitePool, alarm: &Alarm) -> Result<()>
         .bind(alarm.status == AlarmStatus::Suppressed)
         .bind(&alarm.workspace_id)
         .bind(alarm.created_at.to_rfc3339())
+        .bind(&alarm.assignee_id)
+        .bind(alarm.ack_deadline_at.map(|at| at.to_rfc3339()))
+        .bind(alarm.escalated_at.map(|at| at.to_rfc3339()))
+        .bind(&alarm.acknowledged_actor)
         .execute(pool)
         .await?;
 
@@ -574,7 +636,11 @@ pub(crate) async fn update_alarm(pool: &SqlitePool, alarm: &Alarm) -> Result<()>
                 resolved_at = ?,
                 resolved_note = ?,
                 resolution_type = ?,
-                is_suppressed = ?
+                is_suppressed = ?,
+                assignee_id = ?,
+                ack_deadline_at = ?,
+                escalated_at = ?,
+                acknowledged_actor = ?
             WHERE id = ? AND is_resolved = 0
             -- 防丢失更新（对抗审查 F1）：已解决报警的 resolution 永不被
             -- 陈旧的 read-modify-write（suppress/unsuppress 路径）覆盖。
@@ -582,7 +648,7 @@ pub(crate) async fn update_alarm(pool: &SqlitePool, alarm: &Alarm) -> Result<()>
 
     sqlx::query(query)
         .bind(alarm.acknowledgement.is_some())
-        .bind(alarm.acknowledgement.as_ref().map(|a| &a.acknowledged_by))
+        .bind(acknowledged_by_binding(alarm))
         .bind(alarm.acknowledgement.as_ref().map(|a| a.acknowledged_at.to_rfc3339()))
         .bind(alarm.acknowledgement.as_ref().and_then(|a| a.note.as_ref()))
         .bind(alarm.resolution.is_some())
@@ -591,6 +657,10 @@ pub(crate) async fn update_alarm(pool: &SqlitePool, alarm: &Alarm) -> Result<()>
         .bind(alarm.resolution.as_ref().and_then(|r| r.note.as_ref()))
         .bind(alarm.resolution.as_ref().map(|r| r.resolution_type.as_str()))
         .bind(alarm.status == AlarmStatus::Suppressed)
+        .bind(&alarm.assignee_id)
+        .bind(alarm.ack_deadline_at.map(|at| at.to_rfc3339()))
+        .bind(alarm.escalated_at.map(|at| at.to_rfc3339()))
+        .bind(&alarm.acknowledged_actor)
         .bind(&alarm.id)
         .execute(pool)
         .await?;
@@ -945,6 +1015,33 @@ pub(crate) async fn count_active_alarms_by_thing(pool: &SqlitePool, thing_id: &s
     Ok(count as u32)
 }
 
+/// Active alarm counts for a batch of things in one query (list projections).
+pub(crate) async fn count_active_alarms_by_things(
+    pool: &SqlitePool,
+    thing_ids: &[String],
+) -> Result<std::collections::HashMap<String, u32>> {
+    if thing_ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    use sqlx::{QueryBuilder, Row};
+    let mut builder = QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT thing_id, COUNT(*) AS count FROM thing_alarms \
+         WHERE thing_id IN (",
+    );
+    let mut separated = builder.separated(", ");
+    for id in thing_ids {
+        separated.push_bind(id.as_str());
+    }
+    separated.push_unseparated(") AND is_resolved = 0 AND is_suppressed = 0 GROUP BY thing_id");
+    let mut counts = std::collections::HashMap::new();
+    for row in builder.build().fetch_all(pool).await? {
+        let thing_id: String = row.try_get("thing_id")?;
+        let count: i64 = row.try_get("count")?;
+        counts.insert(thing_id, count.max(0) as u32);
+    }
+    Ok(counts)
+}
+
 pub(crate) async fn count_all_active_alarms(pool: &SqlitePool) -> Result<u32> {
     let count: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM thing_alarms WHERE is_resolved = 0 AND is_suppressed = 0")
@@ -1089,6 +1186,11 @@ impl Db {
         find_alarm_by_id(self.pool(), id, workspace_id).await
     }
 
+    /// 已确认超时、待升级的告警。
+    pub async fn find_ack_deadline_breaches(&self, now: DateTime<Utc>, limit: i64) -> Result<Vec<Alarm>> {
+        find_ack_deadline_breaches(self.pool(), now, limit).await
+    }
+
     /// 按条件查询告警。
     pub async fn find_alarms_by_criteria(&self, criteria: &AlarmQueryCriteria) -> Result<Vec<Alarm>> {
         find_alarms_by_criteria(self.pool(), criteria).await
@@ -1127,6 +1229,14 @@ impl Db {
     /// 统计设备未解决告警数。
     pub async fn count_active_alarms_by_thing(&self, thing_id: &str) -> Result<u32> {
         count_active_alarms_by_thing(self.pool(), thing_id).await
+    }
+
+    /// 批量统计设备未解决告警数（列表投影用，一次查询）。
+    pub async fn count_active_alarms_by_things(
+        &self,
+        thing_ids: &[String],
+    ) -> Result<std::collections::HashMap<String, u32>> {
+        count_active_alarms_by_things(self.pool(), thing_ids).await
     }
 
     /// 统计全部未解决告警数。

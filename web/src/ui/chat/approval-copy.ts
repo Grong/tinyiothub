@@ -4,6 +4,8 @@ export interface ApprovalCopyInput {
   title?: string;
   description?: string;
   summary: string;
+  viewKey?: string;
+  danger?: boolean;
 }
 
 const ACTION_LABELS: Record<string, string> = {
@@ -26,6 +28,71 @@ const TOOL_LABELS: Record<string, string> = {
   write_properties: '调整设备属性',
 };
 
+const VIEW_KEY_LABELS: Record<string, string> = {
+  'device.write': '调整设备属性',
+  'device.action': '执行设备操作',
+  'device.stop': '停止设备操作',
+  'composite.run': '执行动作链',
+};
+
+/** View keys that write to the physical world and therefore need a second click. */
+const DANGER_VIEW_KEYS = ['device.write', 'device.action', 'device.stop', 'composite.run'];
+
+/**
+ * Canonical/alias tool names that touch the physical world. `approval/requested`
+ * carries only `action` (the tool name) — no viewKey and no danger flag — so this
+ * mapping is the only production source for the two-step confirm.
+ */
+const DANGER_TOOLS = new Set([
+  'set_device',
+  'write_properties',
+  'call_device',
+  'invoke_action',
+  'send_command',
+  'stop',
+  'run_composite',
+]);
+
+const SENSITIVE_PARAM = /token|secret|password|credential|authorization/i;
+
+function recordOf(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function paramText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (value === null || value === undefined) return '—';
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
+
+/** Extra parameters shown under a backend-provided description (e.g. set_device properties). */
+function supplementaryParams(args: Record<string, unknown> | null): string[] {
+  if (!args) return [];
+  const lines: string[] = [];
+  const properties = recordOf(args.properties);
+  if (properties) {
+    for (const [name, value] of Object.entries(properties)) {
+      if (SENSITIVE_PARAM.test(name)) continue;
+      lines.push(`属性：${name} → ${paramText(value)}`);
+    }
+  }
+  for (const key of ['params', 'args'] as const) {
+    const bag = recordOf(args[key]);
+    if (!bag) continue;
+    const entries = Object.entries(bag).filter(([name]) => !SENSITIVE_PARAM.test(name));
+    if (entries.length === 0) continue;
+    lines.push(
+      `${key === 'params' ? '参数' : '指令参数'}：${entries
+        .map(([name, value]) => `${name}=${paramText(value)}`)
+        .join(' · ')}`,
+    );
+  }
+  return lines;
+}
+
 function parseArgs(summary: string): Record<string, unknown> | null {
   try {
     const value = JSON.parse(summary);
@@ -35,6 +102,27 @@ function parseArgs(summary: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+function firstString(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value;
+  }
+  return '';
+}
+
+function viewKeyOf(input: ApprovalCopyInput, args: Record<string, unknown> | null): string {
+  return firstString(input.viewKey, args?.viewKey);
+}
+
+/** Danger is a property of the tool's view key, never of the model-written copy. */
+export function isDangerousApproval(input: ApprovalCopyInput): boolean {
+  if (input.danger === true) return true;
+  const args = parseArgs(input.summary);
+  if (args?.danger === true) return true;
+  const viewKey = viewKeyOf(input, args);
+  if (DANGER_VIEW_KEYS.some((danger) => viewKey.startsWith(danger))) return true;
+  return DANGER_TOOLS.has(input.tool);
 }
 
 function sanitized(summary: string): string {
@@ -48,22 +136,37 @@ function sanitized(summary: string): string {
 
 export function approvalCopy(input: ApprovalCopyInput): { title: string; description: string } {
   const args = parseArgs(input.summary);
-  const rawAction = typeof args?.action === 'string'
-    ? args.action
-    : typeof args?.actionName === 'string'
-      ? args.actionName
-      : '';
-  const title = input.title
-    || ACTION_LABELS[rawAction]
-    || TOOL_LABELS[input.tool]
-    || '设备操作需要批准';
-  if (input.description) return { title, description: input.description };
+  const rawAction =
+    typeof args?.action === 'string'
+      ? args.action
+      : typeof args?.actionName === 'string'
+        ? args.actionName
+        : '';
+  const viewKey = viewKeyOf(input, args);
   const thingId = typeof args?.thingId === 'string' ? args.thingId : '';
+  const deviceName = firstString(args?.thingName, args?.displayName, args?.name);
+  const device = deviceName || thingId;
+  const actionTitle =
+    ACTION_LABELS[rawAction] ||
+    TOOL_LABELS[input.tool] ||
+    VIEW_KEY_LABELS[viewKey] ||
+    '设备操作需要批准';
+  const title = input.title || (deviceName ? `${deviceName} · ${actionTitle}` : actionTitle);
+  if (input.description) {
+    // The backend description omits set_device properties, so keep it and append
+    // the sanitized parameters parsed from the raw summary underneath.
+    const extra = supplementaryParams(args);
+    return {
+      title,
+      description: extra.length > 0 ? `${input.description}\n${extra.join('\n')}` : input.description,
+    };
+  }
   if (rawAction || thingId) {
     const label = ACTION_LABELS[rawAction]?.replace('设备', '') || rawAction || '未提供';
-    const params = args?.params && typeof args.params === 'object' && !Array.isArray(args.params)
-      ? { ...(args.params as Record<string, unknown>) }
-      : null;
+    const params =
+      args?.params && typeof args.params === 'object' && !Array.isArray(args.params)
+        ? { ...(args.params as Record<string, unknown>) }
+        : null;
     if (params) {
       delete params.confirmationToken;
       delete params.confirmation_token;
@@ -71,7 +174,7 @@ export function approvalCopy(input: ApprovalCopyInput): { title: string; descrip
     return {
       title,
       description: [
-        thingId ? `设备：${thingId}` : '',
+        device ? `设备：${device}` : '',
         `动作：${label}（${rawAction || '未提供'}）`,
         params && Object.keys(params).length > 0 ? `参数：${JSON.stringify(params)}` : '',
       ]

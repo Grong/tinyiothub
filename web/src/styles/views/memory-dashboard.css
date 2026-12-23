@@ -26,7 +26,7 @@
 }
 
 .memory-card__body {
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.6;
   color: var(--text);
 }
@@ -39,7 +39,7 @@
 }
 
 .memory-card__meta {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
   display: flex;
   align-items: center;
@@ -85,7 +85,7 @@
 
 /* ── Queue card reasoning ── */
 .queue-card__reasoning {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
   padding: var(--space-2) var(--space-3);
   background: var(--bg-subtle);
@@ -102,7 +102,7 @@
 
 .audit-section__desc {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   margin: 0 0 var(--space-4);
   line-height: 1.5;
 }
@@ -111,7 +111,7 @@
   margin-top: var(--space-4);
   max-height: 360px;
   overflow: auto;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 /* ── Notification banner (view-scoped) ── */
@@ -132,7 +132,7 @@
   border-radius: var(--radius-md);
   padding: var(--space-3) var(--space-4);
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.5;
   box-shadow: var(--shadow-md);
   animation: notification-in 0.3s var(--ease-out);
@@ -148,7 +148,7 @@
   padding: var(--space-9);
   text-align: center;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 /* ── Loading ── */

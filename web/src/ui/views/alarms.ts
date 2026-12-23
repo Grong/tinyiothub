@@ -3,6 +3,7 @@ import { customElement, state } from "lit/decorators.js";
 import { alarmApi } from "../../api/alarms.js";
 import type { Alarm, AlarmStatistics, ResolutionType } from "../../types/index.js";
 import { success, error as toastError } from "../components/toast.js";
+import { levelLabel } from "../shared/format.js";
 
 const STATUS_TABS = [
   { key: "", label: "全部" },
@@ -13,10 +14,10 @@ const STATUS_TABS = [
 
 const LEVEL_CHIPS = [
   { key: "", label: "全部级别", color: "var(--muted)" },
-  { key: "Critical", label: "严重", color: "#ef4444" },
-  { key: "Error", label: "错误", color: "#f97316" },
-  { key: "Warning", label: "警告", color: "#eab308" },
-  { key: "Info", label: "信息", color: "#3b82f6" },
+  { key: "Critical", label: levelLabel("Critical"), color: "#ef4444" },
+  { key: "Error", label: levelLabel("Error"), color: "#f97316" },
+  { key: "Warning", label: levelLabel("Warning"), color: "#eab308" },
+  { key: "Info", label: levelLabel("Info"), color: "#3b82f6" },
 ] as const;
 
 @customElement("view-alarms")
@@ -80,10 +81,6 @@ export class AlarmsView extends LitElement {
   statusLabel(s: string): string {
     const m: Record<string, string> = { active: "活跃", acknowledged: "已确认", resolved: "已解决", suppressed: "已抑制" };
     return m[s?.toLowerCase()] || s || "—";
-  }
-  levelLabel(l: string): string {
-    const m: Record<string, string> = { Critical: "严重", Error: "错误", Warning: "警告", Info: "信息", critical: "严重", error: "错误", warning: "警告", info: "信息" };
-    return m[l] || l || "—";
   }
   levelColor(l: string): string {
     const m: Record<string, string> = { critical: "#ef4444", error: "#f97316", warning: "#eab308", info: "#3b82f6" };
@@ -183,7 +180,7 @@ export class AlarmsView extends LitElement {
                 <td>
                   <span class="status-badge">
                     <span class="status-dot" style="background: ${this.levelColor(a.alarmLevel)}"></span>
-                    <span class="status-badge__label">${this.levelLabel(a.alarmLevel)}</span>
+                    <span class="status-badge__label">${levelLabel(a.alarmLevel)}</span>
                   </span>
                 </td>
                 <td class="data-table__cell-sm">${a.deviceName || a.thingId?.slice(0, 12) || "—"}</td>
@@ -193,6 +190,9 @@ export class AlarmsView extends LitElement {
                     <span class="status-dot" style="background: ${this.statusColor(a.status)}"></span>
                     <span class="status-badge__label">${this.statusLabel(a.status)}</span>
                   </span>
+                  ${this.claimHint(a)
+                    ? html`<div class="cell-muted cell-truncate">${this.claimHint(a)}</div>`
+                    : nothing}
                 </td>
                 <td class="cell-muted">${(a.alarmTime || a.createdAt || "").slice(0, 16)}</td>
                 <td class="cell-actions">
@@ -203,6 +203,9 @@ export class AlarmsView extends LitElement {
                   ${a.status?.toLowerCase() === "acknowledged" ? html`
                     <button class="btn btn--ghost btn--sm btn--success-text" @click=${() => this.openResolve(a)}>解决</button>
                   ` : nothing}
+                  ${a.status?.toLowerCase() === "acknowledged" && a.acknowledgedActor && !a.assigneeId
+                    ? html`<button class="btn btn--ghost btn--sm" @click=${() => this.openAck(a)}>认领</button>`
+                    : nothing}
                   ${a.status?.toLowerCase() === "resolved" ? html`<span class="inline-muted">—</span>` : nothing}
                 </td>
               </tr>
@@ -211,6 +214,17 @@ export class AlarmsView extends LitElement {
         </table>
       </div>
     `;
+  }
+
+  /** 认领/超时提示：让"谁在处理、有没有超时"在列表里直接可见。 */
+  claimHint(a: Alarm): string {
+    const claimed = a.assigneeId ? `认领：${a.assigneeId}` : "";
+    if (a.escalatedAt) return claimed ? `超时已升级 · ${claimed}` : "超时未处理，已升级";
+    if (claimed) return claimed;
+    if (a.status?.toLowerCase() === "acknowledged" && a.acknowledgedActor) {
+      return "AI 已确认，待认领";
+    }
+    return "";
   }
 
   renderPagination() {

@@ -197,7 +197,7 @@ pub struct AppState {
     pub system_prompts: Arc<crate::shared::config::SystemPromptsConfig>,
     /// Workspace 创建/删除时的 agent 生命周期 seam（tenant 域）
     pub agent_lifecycle: Arc<AgentPoolLifecycle>,
-    /// AI 标签建议（无 minimax 配置时 None）
+    /// AI 标签建议（无 [llm] 配置时 None）
     pub tag_suggester: Option<Arc<dyn crate::domains::tenant::TagSuggester>>,
     /// 租户 tj_* token 密钥（启动时从 config 克隆）
     pub jwt_secret: String,
@@ -215,8 +215,8 @@ pub struct AppState {
     pub cors_origins: Vec<String>,
     /// 事件安全配置切片（secure event service 懒加载用）
     pub event_security: tinyiothub_core::config::EventSecurityConfig,
-    /// MiniMax 配置切片（llm provider / tag suggester 用；未配置时 None）
-    pub minimax: Option<tinyiothub_core::config::MinimaxConfig>,
+    /// LLM 配置切片（provider 注册表 / 标签建议用；未配置时 None）
+    pub llm: Option<tinyiothub_core::config::LlmConfig>,
     /// SMS 配置切片
     pub sms_config: tinyiothub_core::config::SmsConfig,
     /// 社交登录配置切片
@@ -315,6 +315,8 @@ impl AppState {
             database.clone(),
             sse_manager.clone(),
         )));
+        // ③ 状态迁移广播：确认/认领/解决/抑制/超时升级实时推送。
+        alarm_service.set_sse_manager(sse_manager.clone());
 
         // SSE Token 管理器 — 生成短期令牌用于 SSE 连接认证（替代 URL 中的 JWT）
         let sse_token_manager = Arc::new(tinyiothub_authn::sse_token::SseTokenManager::default());
@@ -353,19 +355,22 @@ impl AppState {
             .as_ref()
             .and_then(|config| RedisClient::new(&config.url).ok());
 
-        // Agent Runtime - 使用 zeroclaw 内置的 OpenAiCompatibleProvider (MiniMax)
-        // Validate minimax config exists (used by get_or_create_agent at provider creation time)
-        let minimax_config = settings
-            .minimax
+        // Agent Runtime — provider 表来自 [llm]；default 指向生效 provider。
+        let llm_config = settings
+            .llm
             .clone()
-            .expect("minimax config is required - set [minimax] in app_settings.toml");
-        // Register the agent crate's config ports (minimax provider settings
-        // + default model) — the agent crate no longer reads cloud's global
-        // config directly (P4-Task22).
-        tinyiothub_agent::provider::set_minimax_settings(tinyiothub_agent::provider::MinimaxSettings {
-            base_url: minimax_config.base_url.clone(),
-            auth_token: minimax_config.auth_token.clone(),
-            model: minimax_config.model.clone(),
+            .expect("[llm] section is required - set llm.default and at least one llm.providers entry");
+        let active_provider =
+            crate::shared::config::active_provider(&llm_config).expect("[llm] config is validated at load time");
+        // Register the agent crate's provider table (the agent crate no longer
+        // reads cloud's global config directly — P4-Task22).
+        tinyiothub_agent::provider::set_provider_registry(tinyiothub_agent::provider::ProviderRegistry {
+            default: active_provider.name.clone(),
+            providers: llm_config
+                .providers
+                .iter()
+                .map(|(name, cfg)| (name.clone(), crate::shared::config::provider_settings(name, cfg)))
+                .collect(),
         });
         let agent_settings = settings.agent.clone();
         tracing::info!(
@@ -398,7 +403,7 @@ impl AppState {
                 &agent_settings,
                 agent_memory,
                 agent_observer,
-                tinyiothub_agent::provider::minimax_provider_factory(),
+                tinyiothub_agent::provider::default_provider_factory(),
             )
             .expect("failed to build AgentPool"),
         );
@@ -512,10 +517,10 @@ impl AppState {
             pool: agent_pool.clone(),
             db_pool: database.pool().clone(),
         });
-        let tag_suggester: Option<Arc<dyn crate::domains::tenant::TagSuggester>> = settings
-            .minimax
-            .clone()
-            .map(|minimax| Arc::new(MinimaxTagSuggester { minimax }) as Arc<dyn crate::domains::tenant::TagSuggester>);
+        let tag_suggester: Option<Arc<dyn crate::domains::tenant::TagSuggester>> = settings.llm.as_ref().map(|llm| {
+            let provider = crate::shared::config::active_provider(llm).expect("[llm] config is validated at load time");
+            Arc::new(LlmTagSuggester { provider }) as Arc<dyn crate::domains::tenant::TagSuggester>
+        });
         let jwt_secret = settings.security.jwt.secret.clone();
         let network_defaults = settings.network.defaults.clone();
         let mqtt_primary = settings.mqtt.primary.clone();
@@ -541,7 +546,7 @@ impl AppState {
             dynamic_drivers_dir: settings.device.drivers.dynamic_drivers_dir.clone(),
             cors_origins: settings.server.cors_origins.clone(),
             event_security: settings.event.security.clone(),
-            minimax: settings.minimax.clone(),
+            llm: settings.llm.clone(),
             sms_config,
             social_config,
             harmonyos_enabled,
@@ -931,21 +936,21 @@ impl AgentPoolLifecycle {
 
 /// Tag-suggester seam adapter: prompt construction, provider creation and
 /// response parsing, byte-identical to the former inline workspace handler
-/// code. Keeps the zeroclaw provider type out of the tenant crate.
-/// Holds its MiniMax config slice (G6 — no process-global config reads).
-pub struct MinimaxTagSuggester {
-    pub minimax: tinyiothub_core::config::MinimaxConfig,
+/// code. Keeps the provider type out of the tenant crate.
+/// Holds the resolved provider settings (G6 — no process-global config reads).
+pub struct LlmTagSuggester {
+    pub provider: tinyiothub_agent::provider::ProviderSettings,
 }
 
 #[async_trait::async_trait]
-impl crate::domains::tenant::TagSuggester for MinimaxTagSuggester {
+impl crate::domains::tenant::TagSuggester for LlmTagSuggester {
     async fn suggest(
         &self,
         name: &str,
         resource_type_label: &str,
         description: Option<&str>,
     ) -> Result<Vec<String>, String> {
-        let model = self.minimax.model.clone();
+        let model = self.provider.model.clone();
 
         let prompt = format!(
             "你是一个资源标签生成助手。根据用户提供的资源信息，生成 3-5 个简洁的中文标签。\n\
@@ -957,7 +962,7 @@ impl crate::domains::tenant::TagSuggester for MinimaxTagSuggester {
             description.map_or(String::new(), |d| format!("\n- 描述：{}", d)),
         );
 
-        let provider = crate::shared::config::create_minimax_provider(&self.minimax).map_err(|e| {
+        let provider = crate::shared::config::create_provider(&self.provider).map_err(|e| {
             tracing::error!("Failed to create AI provider: {}", e);
             "AI 服务初始化失败".to_string()
         })?;

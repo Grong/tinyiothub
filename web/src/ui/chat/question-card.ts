@@ -14,26 +14,28 @@ export class QuestionCard extends LitElement {
       margin: 0 auto 14px;
     }
     .card {
-      max-height: min(40vh, 340px);
-      overflow-y: auto;
       padding: 13px 14px;
       border: 1px solid var(--border);
       border-radius: var(--radius-md);
       background: var(--card);
+    }
+    .card__body {
+      max-height: min(40vh, 340px);
+      overflow-y: auto;
     }
     .head {
       display: flex;
       align-items: center;
       gap: 7px;
       margin-bottom: 9px;
-      color: var(--accent);
+      color: var(--accent-text);
       font-family: var(--mono);
-      font-size: 9.5px;
-      letter-spacing: 0.14em;
+      font-size: var(--text-2xs);
+      letter-spacing: var(--tracking-wide);
       text-transform: uppercase;
     }
     .head::before {
-      content: "";
+      content: '';
       width: 5px;
       height: 5px;
       background: var(--accent);
@@ -45,13 +47,13 @@ export class QuestionCard extends LitElement {
       margin-bottom: 2px;
       color: var(--muted);
       font-family: var(--mono);
-      font-size: 9.5px;
-      letter-spacing: 0.04em;
+      font-size: var(--text-2xs);
+      letter-spacing: var(--tracking-label);
     }
     .question__title {
       margin-bottom: 7px;
       color: var(--text);
-      font-size: 13px;
+      font-size: var(--text-sm);
       line-height: 1.55;
     }
     .options {
@@ -62,52 +64,69 @@ export class QuestionCard extends LitElement {
     }
     .question-option {
       padding: 9px 12px;
-      border: 1px solid var(--border);
+      border: none;
       border-radius: var(--radius-md);
-      background: transparent;
+      background: var(--bg-muted);
       color: var(--text);
       cursor: pointer;
-      font-size: 12px;
+      font-size: var(--text-xs);
       line-height: 1.5;
       text-align: left;
+      transition: background var(--duration-fast) var(--ease-out);
     }
     .question-option:hover {
-      border-color: var(--asst-hairline-strong, #3a4047);
-      color: var(--asst-ink, #e9e6df);
+      background: var(--bg-hover-strong);
+      color: var(--text-strong);
     }
     .question-option[aria-pressed='true'] {
-      border-color: var(--accent);
       background: var(--accent-subtle);
-      color: var(--text);
+      color: var(--accent-text);
     }
     .question-option__desc {
       display: block;
       margin-top: 3px;
-      font-size: 10.5px;
+      font-size: var(--text-2xs);
       line-height: 1.5;
       color: var(--muted);
     }
+    .question-deadline {
+      margin-top: 9px;
+      color: var(--muted);
+      font-size: var(--text-xs);
+    }
     .footer {
+      position: sticky;
+      bottom: 0;
       display: flex;
       justify-content: flex-end;
+      padding-top: 9px;
+      background: var(--card);
     }
     .question-submit {
+      min-height: 36px;
       padding: 5px 13px;
       border: 0;
       border-radius: 6px;
-      background: var(--accent-gradient);
-      color: var(--accent-foreground);
+      background: var(--accent-solid);
+      color: var(--on-accent);
       cursor: pointer;
-      font-family: var(--mono);
-      font-size: 10.5px;
+      font-family: var(--font-body);
+      font-size: var(--text-xs);
     }
     .question-submit:disabled {
       opacity: 0.45;
       cursor: default;
     }
+    /* Touch targets: global CSS cannot reach into the shadow root. */
+    @media (pointer: coarse) {
+      .question-option,
+      .question-submit {
+        min-height: 44px;
+      }
+    }
     .error {
-      color: var(--danger);
-      font-size: 11px;
+      color: var(--danger-text);
+      font-size: var(--text-xs);
     }
   `;
 
@@ -119,6 +138,9 @@ export class QuestionCard extends LitElement {
   @state() private submitted = false;
   @state() private closed = false;
   @state() private error = '';
+  @state() private now = Date.now();
+
+  private deadlineTimer: number | null = null;
 
   protected willUpdate(changed: PropertyValues): void {
     if (changed.has('pending') && this.pending) {
@@ -126,7 +148,45 @@ export class QuestionCard extends LitElement {
       this.submitted = false;
       this.closed = false;
       this.error = '';
+      this.now = Date.now();
     }
+  }
+
+  protected updated(): void {
+    if (this.deadline && this.deadlineTimer === null) {
+      this.deadlineTimer = window.setInterval(() => {
+        this.now = Date.now();
+      }, 1000);
+      return;
+    }
+    if (!this.deadline && this.deadlineTimer !== null) this.clearDeadlineTimer();
+  }
+
+  disconnectedCallback(): void {
+    this.clearDeadlineTimer();
+    super.disconnectedCallback();
+  }
+
+  private clearDeadlineTimer(): void {
+    if (this.deadlineTimer !== null) {
+      window.clearInterval(this.deadlineTimer);
+      this.deadlineTimer = null;
+    }
+  }
+
+  /** The backend only sends a deadline when the question can time out. */
+  private get deadline(): string {
+    const pending = this.pending as
+      (PendingQuestion & { expiresAt?: string; deadline?: string }) | null;
+    return pending?.expiresAt ?? pending?.deadline ?? '';
+  }
+
+  private deadlineText(): string {
+    if (!this.deadline) return '不回答则本轮按超时继续';
+    const left = new Date(this.deadline).getTime() - this.now;
+    if (!Number.isFinite(left) || left <= 0) return '已超时，本轮按超时继续';
+    const seconds = Math.ceil(left / 1000);
+    return `剩余 ${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
   }
 
   private toggle(questionIndex: number, label: string, multiSelect: boolean): void {
@@ -178,33 +238,38 @@ export class QuestionCard extends LitElement {
     return html`
       <section class="card" aria-label="需要你决定">
         <div class="head">需要你决定</div>
-        ${this.pending.questions.map(
-          (question, index) => html`
-            <div class="question">
-              <div class="question__header">${question.header}</div>
-              <div class="question__title">${question.question}</div>
-              <div class="options">
-                ${question.options.map(
-                  (option) => html`
-                    <button
-                      class="question-option"
-                      aria-pressed=${String((this.selected[index] ?? []).includes(option.label))}
-                      @click=${() => this.toggle(index, option.label, question.multiSelect)}
-                    >
-                      ${option.label}
-                      ${
-                        option.description
-                          ? html`<span class="question-option__desc">${option.description}</span>`
-                          : ''
-                      }
-                    </button>
-                  `,
-                )}
+        <div class="card__body">
+          ${this.pending.questions.map(
+            (question, index) => html`
+              <div class="question">
+                <div class="question__header">${question.header}</div>
+                <div class="question__title" id=${`question-title-${index}`}>
+                  ${question.question}
+                </div>
+                <div class="options" role="group" aria-labelledby=${`question-title-${index}`}>
+                  ${question.options.map(
+                    (option) => html`
+                      <button
+                        class="question-option"
+                        aria-pressed=${String((this.selected[index] ?? []).includes(option.label))}
+                        @click=${() => this.toggle(index, option.label, question.multiSelect)}
+                      >
+                        ${option.label}
+                        ${
+                          option.description
+                            ? html`<span class="question-option__desc">${option.description}</span>`
+                            : ''
+                        }
+                      </button>
+                    `,
+                  )}
+                </div>
               </div>
-            </div>
-          `,
-        )}
-        ${this.error ? html`<div class="error">${this.error}</div>` : ''}
+            `,
+          )}
+          ${this.error ? html`<div class="error">${this.error}</div>` : ''}
+          <div class="question-deadline">${this.deadlineText()}</div>
+        </div>
         <div class="footer">
           ${
             this.closed
@@ -212,12 +277,12 @@ export class QuestionCard extends LitElement {
               : this.submitted
                 ? html`<span class="question-option__desc">已提交，等待大脑继续</span>`
                 : html`<button
-                  class="question-submit"
-                  ?disabled=${!this.complete || this.submitting}
-                  @click=${() => this.submit()}
-                >
-                  ${this.submitting ? '提交中…' : '提交'}
-                </button>`
+                    class="question-submit"
+                    ?disabled=${!this.complete || this.submitting}
+                    @click=${() => this.submit()}
+                  >
+                    ${this.submitting ? '提交中…' : '提交'}
+                  </button>`
           }
         </div>
       </section>

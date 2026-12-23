@@ -315,6 +315,14 @@ export interface Alarm {
   acknowledgedBy?: string;
   acknowledgedAt?: string;
   acknowledgedNote?: string;
+  /** 认领人（人工确认即认领）。 */
+  assigneeId?: string;
+  /** 非用户 actor（AI / API Key）的确认人；人工确认时为空。 */
+  acknowledgedActor?: string;
+  /** 确认后的处理时限。 */
+  ackDeadlineAt?: string;
+  /** 超时升级发生的时间。 */
+  escalatedAt?: string;
   isResolved: boolean;
   resolvedBy?: string;
   resolvedAt?: string;

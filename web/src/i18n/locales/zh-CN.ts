@@ -829,6 +829,116 @@ export const zh_CN: TranslationMap = {
       nameRequiredShort: "Name required.",
     },
   },
+  shell: {
+    navGroups: {
+      things: "物管理",
+      monitor: "监控告警",
+      intelligence: "智能管理",
+      system: "系统管理",
+    },
+    navItems: {
+      workspace: "工作空间",
+      dashboard: "概览",
+      things: "物列表",
+      marketplace: "应用市场",
+      alarms: "告警中心",
+      tickets: "工单",
+      events: "事件日志",
+      monitoring: "系统监控",
+      driverHealth: "驱动健康",
+      cron: "定时任务",
+      agents: "Agent 管理",
+      memoryDashboard: "记忆面板",
+      story: "AI 纪实",
+      storyMap: "AI 流水",
+      chat: "AI 助手",
+      users: "用户管理",
+      settings: "系统设置",
+    },
+    pages: {
+      workspace: {
+        title: "工作空间",
+        subtitle: "AI 驱动的可视化分析与 3D 场景画布",
+      },
+      dashboard: {
+        title: "概览",
+        subtitle: "物状态、告警概览和系统指标",
+      },
+      devices: {
+        title: "物管理",
+        subtitle: "管理所有接入的 IoT 物",
+      },
+      things: {
+        title: "物列表",
+        subtitle: "浏览和管理物层级结构",
+      },
+      thingDetail: {
+        title: "物详情",
+        subtitle: "查看物属性、事件、动作和知识",
+      },
+      marketplace: {
+        title: "应用市场",
+        subtitle: "浏览和安装模板与驱动",
+      },
+      alarms: {
+        title: "告警中心",
+        subtitle: "查看和管理物告警",
+      },
+      tickets: {
+        title: "工单",
+        subtitle: "处理 Agent 升级的人工工单",
+      },
+      events: {
+        title: "事件日志",
+        subtitle: "查看物事件日志",
+      },
+      monitoring: {
+        title: "系统监控",
+        subtitle: "系统资源和性能监控",
+      },
+      driverHealth: {
+        title: "驱动健康",
+        subtitle: "查看已加载动态驱动的运行状态",
+      },
+      cron: {
+        title: "定时任务",
+        subtitle: "管理定时执行的任务和作业",
+      },
+      agents: {
+        title: "Agent 管理",
+        subtitle: "管理和配置 Agent",
+      },
+      memoryDashboard: {
+        title: "记忆面板",
+        subtitle: "查看和管理 Agent 记忆与反思队列",
+      },
+      story: {
+        title: "AI 工作纪实",
+        subtitle: "巡检、处置和节能的完整过程——用业务语言看懂 AI 做了什么",
+      },
+      storyMap: {
+        title: "AI 工作纪实 · 星云",
+        subtitle: "大脑、技能流水与卡片——一眼看懂 AI 这一轮做了什么",
+      },
+      chat: {
+        title: "AI 聊天",
+        subtitle: "与 AI Agent 对话",
+      },
+      users: {
+        title: "用户管理",
+        subtitle: "管理系统用户和权限",
+      },
+      settings: {
+        title: "系统设置",
+        subtitle: "系统配置和参数管理",
+      },
+    },
+  },
+  settings: {
+    preferences: "偏好设置",
+    language: "界面语言",
+    languageHint: "选择后立即生效，并记住到下次访问。",
+  },
   gatewayPairing: {
     title: "添加网关物",
     description: "输入网关屏幕上显示的 6 位配对码。",

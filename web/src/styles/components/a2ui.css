@@ -35,7 +35,7 @@
   transition: opacity var(--duration-fast);
 }
 .a2ui-btn:hover { opacity: 0.85; }
-.a2ui-btn--primary { background: var(--accent); color: white; }
+.a2ui-btn--primary { background: var(--accent-solid); color: var(--on-accent); border: none; }
 .a2ui-btn--secondary { background: var(--bg-muted); color: var(--text); border: 1px solid var(--border); }
 .a2ui-btn--danger { background: #e74c3c; color: white; }
 
@@ -56,8 +56,8 @@
   border-radius: 16px;
   border: 1px solid rgba(255, 255, 255, 0.06);
   background: rgba(10, 14, 22, 0.85);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: var(--glass-blur-card);
+  -webkit-backdrop-filter: var(--glass-blur-card);
   box-shadow:
     0 4px 24px rgba(0, 0, 0, 0.4),
     inset 0 0 0 1px rgba(255, 255, 255, 0.04);
@@ -160,7 +160,7 @@
 /* ── Name ── */
 .a2ui-device-card__name {
   font-weight: 600;
-  font-size: 15px;
+  font-size: var(--text-lg);
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -198,11 +198,11 @@
 
 /* ── Badge ── */
 .a2ui-device-card__badge {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   font-weight: 700;
   color: var(--status-color);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: var(--tracking-wide);
   padding: 2px 8px;
   border-radius: 100px;
   border: 1px solid color-mix(in srgb, var(--status-color) 30%, transparent);
@@ -217,10 +217,10 @@
 
 .a2ui-device-card__primary-key {
   display: block;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: var(--tracking-label);
   margin-bottom: 2px;
 }
 
@@ -233,16 +233,16 @@
 
 .a2ui-device-card__primary-val {
   font-family: "JetBrains Mono", "Fira Code", monospace;
-  font-size: 42px;
+  font-size: var(--text-3xl);
   font-weight: 700;
   line-height: 1;
   color: var(--text);
-  letter-spacing: -0.02em;
+  letter-spacing: var(--tracking-tight);
 }
 
 .a2ui-device-card__primary-unit {
   font-family: "JetBrains Mono", "Fira Code", monospace;
-  font-size: 18px;
+  font-size: var(--text-xl);
   font-weight: 500;
   color: var(--muted);
 }
@@ -257,7 +257,7 @@
 }
 
 .a2ui-device-card__tag {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   color: var(--muted);
   padding: 2px 8px;
   border-radius: 100px;
@@ -299,20 +299,20 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 13px;
+  font-size: var(--text-sm);
   gap: var(--space-2);
   padding: 2px 0;
 }
 
 .a2ui-device-card__prop-key {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .a2ui-device-card__prop-val {
   font-family: "JetBrains Mono", "Fira Code", monospace;
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--text);
   display: flex;
   align-items: center;
@@ -320,7 +320,7 @@
 }
 
 .a2ui-device-card__prop-unit {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted);
   font-weight: 400;
 }
@@ -334,7 +334,7 @@
   background: none;
   border: none;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   cursor: pointer;
   border-radius: 6px;
   transition: color var(--duration-fast), background var(--duration-fast);
@@ -386,16 +386,16 @@
 }
 
 .a2ui-device-card__metric-key {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: var(--tracking-label);
 }
 
 .a2ui-device-card__metric-val {
   font-family: "JetBrains Mono", "Fira Code", monospace;
   font-weight: 700;
-  font-size: 17px;
+  font-size: var(--text-xl);
   color: var(--status-color);
   display: flex;
   align-items: baseline;
@@ -403,7 +403,7 @@
 }
 
 .a2ui-device-card__metric-unit {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted);
   font-weight: 400;
 }
@@ -425,7 +425,7 @@
 .a2ui-device-card__sparkline-min,
 .a2ui-device-card__sparkline-max {
   font-family: "JetBrains Mono", "Fira Code", monospace;
-  font-size: 10px;
+  font-size: var(--text-2xs);
   color: var(--muted);
   flex-shrink: 0;
   min-width: 28px;
@@ -465,7 +465,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted);
   flex-shrink: 0;
 }
@@ -479,9 +479,9 @@
 /* ── Device ID ── */
 .a2ui-device-card__id {
   font-family: "JetBrains Mono", "Fira Code", monospace;
-  font-size: 10px;
+  font-size: var(--text-2xs);
   color: var(--muted);
-  letter-spacing: 0.02em;
+  letter-spacing: var(--tracking-label);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -515,7 +515,7 @@
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -552,8 +552,8 @@
   border-radius: 16px;
   border: 1px solid rgba(255, 255, 255, 0.06);
   background: rgba(10, 14, 22, 0.8);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: var(--glass-blur-card);
+  -webkit-backdrop-filter: var(--glass-blur-card);
   box-shadow:
     0 4px 24px rgba(0, 0, 0, 0.4),
     inset 0 0 0 1px rgba(255, 255, 255, 0.04);
@@ -590,15 +590,15 @@
 }
 
 .a2ui-stat-card__label {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: var(--tracking-label);
 }
 
 .a2ui-stat-card__icon {
-  font-size: 18px;
+  font-size: var(--text-xl);
   opacity: 0.7;
 }
 
@@ -611,7 +611,7 @@
 
 .a2ui-stat-card__value {
   font-family: "JetBrains Mono", "Fira Code", monospace;
-  font-size: 36px;
+  font-size: var(--text-3xl);
   font-weight: 800;
   background: linear-gradient(135deg, var(--card-accent) 0%, color-mix(in srgb, var(--card-accent) 60%, white) 100%);
   -webkit-background-clip: text;
@@ -622,7 +622,7 @@
 }
 
 .a2ui-stat-card__unit {
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 600;
   color: var(--muted);
 }
@@ -631,13 +631,13 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 700;
   margin-top: var(--space-1);
 }
 
 .a2ui-stat-card__trend-arrow {
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .a2ui-stat-card__trend-val {
@@ -651,7 +651,7 @@
 }
 
 .a2ui-stat-card__desc {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
   margin-top: var(--space-2);
   line-height: 1.4;
@@ -677,12 +677,12 @@
 /* Button Sizes */
 .a2ui-btn--sm {
   padding: 3px var(--space-2);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .a2ui-btn--xs {
   padding: 2px 8px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   border-radius: 6px;
 }
 
@@ -717,7 +717,7 @@
   border: 1px solid var(--border);
   background: var(--card);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   cursor: pointer;
   min-width: 200px;
@@ -734,12 +734,12 @@
 }
 
 .agent-placeholder__icon {
-  font-size: 32px;
+  font-size: var(--text-3xl);
   margin-bottom: 12px;
 }
 
 .agent-placeholder__desc {
-  font-size: 14px;
+  font-size: var(--text-base);
   max-width: 320px;
   line-height: 1.5;
 }
@@ -750,24 +750,24 @@
 
 .a2ui-device-table__title {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--text-base);
   margin-bottom: 8px;
 }
 
 .a2ui-device-table__table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .a2ui-device-table__table th {
   text-align: left;
   padding: var(--space-2) var(--space-2);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--tracking-label);
   border-bottom: 1px solid var(--border);
 }
 
@@ -778,7 +778,7 @@
 
 .a2ui-device-table__status {
   font-weight: 600;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .a2ui-device-table__actions {
@@ -805,15 +805,15 @@
   padding: 6px var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--bg-input);
+  background: var(--bg-elevated);
   color: var(--fg);
-  font-size: 13px;
+  font-size: var(--text-sm);
   outline: none;
 }
 
 .agent-tools-search:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 2px var(--primary-alpha);
+  box-shadow: 0 0 0 2px var(--accent-subtle);
 }
 
 /* ── Agent Placeholder Tabs ── */
@@ -829,13 +829,13 @@
 }
 
 .agent-placeholder__icon {
-  font-size: 36px;
+  font-size: var(--text-3xl);
   margin-bottom: 12px;
   opacity: 0.7;
 }
 
 .agent-placeholder__desc {
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.6;
   max-width: 320px;
   margin: 0;
@@ -859,11 +859,11 @@
 
 .a2ui-data-chart__title {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .a2ui-data-chart__range {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted);
 }
 
@@ -875,7 +875,7 @@
   display: flex;
   gap: var(--space-3);
   margin-top: 8px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .a2ui-data-chart__legend-item {
@@ -901,7 +901,7 @@
 
 .a2ui-control-panel__header {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--text-base);
   margin-bottom: 12px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--border);
@@ -913,7 +913,7 @@
 
 .a2ui-control-panel__label {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--muted);
   margin-bottom: 4px;
@@ -931,7 +931,7 @@
 }
 
 .a2ui-control-panel__range-label {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted);
   min-width: 24px;
 }
@@ -941,7 +941,7 @@
   align-items: center;
   gap: var(--space-2);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .a2ui-control-panel__toggle input {
@@ -992,7 +992,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  font-size: 13px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -1005,6 +1005,11 @@
    A2UI Image — standard image component
    States: loading → loaded | errored | broken(no src)
    ═══════════════════════════════════════════ */
+
+:root {
+  /* A2UI 图片最大高度（catalog/image.ts 文档化的可覆盖旋钮） */
+  --a2ui-image-max-height: 60vh;
+}
 
 .a2ui-image {
   --_max-height: var(--a2ui-image-max-height, 60vh);
@@ -1069,7 +1074,7 @@
 }
 
 .a2ui-image__error-text {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   opacity: 0.5;
 }
 
@@ -1112,7 +1117,7 @@
   height: 100%;
   color: inherit;
 }
-.a2ui-icon--emoji { font-size: 18px; }
+.a2ui-icon--emoji { font-size: var(--text-xl); }
 
 /* ── List ── */
 .a2ui-list {
@@ -1123,13 +1128,13 @@
   gap: 6px;
 }
 .a2ui-list__item {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--text);
 }
 .a2ui-list__text { font-weight: 500; }
 .a2ui-list__secondary {
   display: block;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted);
   margin-top: 2px;
 }
@@ -1145,7 +1150,7 @@
 }
 .a2ui-tabs__tab {
   padding: var(--space-2) var(--space-4);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   background: none;
   border: none;
@@ -1184,7 +1189,7 @@
   align-items: center;
   justify-content: center;
   z-index: 1000;
-  backdrop-filter: blur(4px);
+  backdrop-filter: var(--glass-blur-shell);
   animation: modalFadeIn 0.15s var(--ease-out);
 }
 @keyframes modalFadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -1196,8 +1201,8 @@
   min-width: 320px;
   max-width: 480px;
   width: 90%;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: var(--glass-blur-shell);
+  -webkit-backdrop-filter: var(--glass-blur-shell);
   animation: modalSlideIn 0.2s var(--ease-out);
 }
 @keyframes modalSlideIn { from { transform: translateY(16px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
@@ -1214,11 +1219,11 @@
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 :root[data-theme="light"] .a2ui-modal__header { border-color: rgba(0, 0, 0, 0.06); }
-.a2ui-modal__title { margin: 0; font-size: 16px; font-weight: 600; }
+.a2ui-modal__title { margin: 0; font-size: var(--text-xl); font-weight: 600; }
 .a2ui-modal__close {
   background: none;
   border: none;
-  font-size: 18px;
+  font-size: var(--text-xl);
   cursor: pointer;
   color: var(--muted);
   width: 28px;
@@ -1233,7 +1238,7 @@
 .a2ui-modal__close:focus-visible { outline: 2px solid var(--accent); }
 .a2ui-modal__body {
   padding: var(--space-4);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.5;
   color: var(--text);
 }
@@ -1251,11 +1256,11 @@
 .a2ui-text-field--disabled { opacity: 0.5; }
 .a2ui-text-field__label {
   display: block;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--tracking-label);
   margin-bottom: 6px;
 }
 .a2ui-text-field__wrap {
@@ -1270,7 +1275,7 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-family: "JetBrains Mono", "Fira Code", monospace;
   outline: none;
   box-sizing: border-box;
@@ -1283,7 +1288,7 @@
 .a2ui-text-field__input::placeholder { color: var(--muted); opacity: 0.6; }
 .a2ui-text-field__input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+  box-shadow: 0 0 0 3px var(--accent-subtle);
 }
 .a2ui-text-field__input:focus-visible { outline: none; }
 .a2ui-text-field__input:disabled { cursor: not-allowed; opacity: 0.4; }
@@ -1307,12 +1312,14 @@
   align-items: center;
   gap: var(--space-2);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--text-sm);
   user-select: none;
 }
 .a2ui-check-box--disabled { opacity: 0.4; cursor: not-allowed; }
 .a2ui-check-box__input { position: absolute; opacity: 0; width: 0; height: 0; }
-.a2ui-check-box:focus-within .a2ui-check-box__mark { box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15); }
+.a2ui-check-box:focus-within .a2ui-check-box__mark {
+  box-shadow: 0 0 0 3px var(--accent-subtle);
+}
 .a2ui-check-box__mark {
   width: 18px;
   height: 18px;
@@ -1351,11 +1358,11 @@
 .a2ui-choice-picker { margin-bottom: var(--space-3); }
 .a2ui-choice-picker__label {
   display: block;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--tracking-label);
   margin-bottom: 8px;
 }
 .a2ui-choice-picker__options {
@@ -1368,7 +1375,7 @@
   align-items: center;
   gap: var(--space-2);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--text-sm);
   padding: 8px var(--space-3);
   border-radius: 8px;
   transition: background var(--duration-fast);
@@ -1376,7 +1383,9 @@
 .a2ui-choice-picker__option:hover { background: rgba(255, 255, 255, 0.03); }
 :root[data-theme="light"] .a2ui-choice-picker__option:hover { background: rgba(0, 0, 0, 0.03); }
 .a2ui-choice-picker__option--selected { background: rgba(59, 130, 246, 0.06); }
-.a2ui-choice-picker__option:focus-within { box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15); }
+.a2ui-choice-picker__option:focus-within {
+  box-shadow: 0 0 0 2px var(--accent-subtle);
+}
 .a2ui-choice-picker__option input[type="radio"] { position: absolute; opacity: 0; width: 0; height: 0; }
 .a2ui-choice-picker__radio-mark {
   width: 16px;
@@ -1404,7 +1413,7 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-family: "JetBrains Mono", "Fira Code", monospace;
   outline: none;
   cursor: pointer;
@@ -1418,7 +1427,7 @@
 }
 .a2ui-choice-picker__select:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+  box-shadow: 0 0 0 3px var(--accent-subtle);
 }
 .a2ui-choice-picker__select option { background: var(--card); color: var(--text); }
 .a2ui-choice-picker__chevron {
@@ -1437,11 +1446,11 @@
 .a2ui-slider--disabled { opacity: 0.4; }
 .a2ui-slider__label {
   display: block;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--tracking-label);
   margin-bottom: 6px;
 }
 .a2ui-slider__row {
@@ -1487,7 +1496,9 @@
   z-index: 1;
 }
 .a2ui-slider__input::-webkit-slider-thumb:hover { transform: scale(1.1); box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4), 0 0 0 5px rgba(59, 130, 246, 0.1); }
-.a2ui-slider__input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 5px rgba(59, 130, 246, 0.2); }
+.a2ui-slider__input:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 5px var(--accent-subtle);
+}
 .a2ui-slider__input::-moz-range-thumb {
   width: 18px;
   height: 18px;
@@ -1500,7 +1511,7 @@
 .a2ui-slider__input:disabled::-webkit-slider-thumb { background: var(--muted); cursor: not-allowed; }
 .a2ui-slider__value {
   font-family: "JetBrains Mono", "Fira Code", monospace;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--accent);
   min-width: 48px;
@@ -1512,11 +1523,11 @@
 .a2ui-date-time--disabled { opacity: 0.4; }
 .a2ui-date-time__label {
   display: block;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--tracking-label);
   margin-bottom: 6px;
 }
 .a2ui-date-time__wrap { position: relative; border-radius: 10px; overflow: hidden; }
@@ -1527,7 +1538,7 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-family: "JetBrains Mono", "Fira Code", monospace;
   outline: none;
   box-sizing: border-box;
@@ -1541,7 +1552,7 @@
 }
 .a2ui-date-time__input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+  box-shadow: 0 0 0 3px var(--accent-subtle);
 }
 .a2ui-date-time__input:disabled { cursor: not-allowed; opacity: 0.4; }
 .a2ui-date-time__glow {
@@ -1566,11 +1577,11 @@
   justify-content: space-between;
   align-items: center;
   margin-bottom: 6px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--tracking-label);
 }
 .a2ui-progress__track {
   position: relative;
@@ -1615,7 +1626,7 @@
   height: 64px;
 }
 .a2ui-progress__label {
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-align: center;
   color: var(--muted);
   line-height: 1.4;

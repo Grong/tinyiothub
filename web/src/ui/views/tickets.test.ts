@@ -1,4 +1,25 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const listMock = vi.hoisted(() => vi.fn());
+const statisticsMock = vi.hoisted(() => vi.fn());
+
+vi.mock("../../api/tickets.js", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("../../api/tickets.js")>();
+  return {
+    ...orig,
+    ticketApi: { ...orig.ticketApi, list: listMock, statistics: statisticsMock },
+  };
+});
+vi.mock("../../api/sse-client.js", () => ({
+  connectSse: vi.fn(() => ({ close: vi.fn(), closed: false })),
+}));
+vi.mock("../components/toast.js", () => ({
+  success: vi.fn(),
+  error: vi.fn(),
+  warn: vi.fn(),
+  info: vi.fn(),
+}));
+
 import {
   STATE_TABS,
   fmtDuration,
@@ -11,6 +32,7 @@ import {
   stateBadgeClass,
   stateLabel,
   validateResolution,
+  TicketsView,
 } from "./tickets.js";
 
 describe("tickets view helpers", () => {
@@ -78,5 +100,68 @@ describe("tickets view helpers", () => {
 
   it("状态 tabs 含全部五个", () => {
     expect(STATE_TABS.map((t) => t.key)).toEqual(["", "open", "in_progress", "resolved", "closed"]);
+  });
+});
+
+// ── Task 3.1：列表加载 / 错误 / 空态 ──
+
+const mounted: TicketsView[] = [];
+
+async function createTicketsView(): Promise<TicketsView> {
+  const el = document.createElement("view-tickets") as TicketsView;
+  document.body.appendChild(el);
+  mounted.push(el);
+  await el.updateComplete;
+  await el.loadList();
+  await el.updateComplete;
+  listMock.mockClear();
+  return el;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  listMock.mockResolvedValue({ tickets: [], unclaimedCount: 0 });
+  statisticsMock.mockResolvedValue(null);
+});
+
+afterEach(() => {
+  while (mounted.length) mounted.pop()?.remove();
+});
+
+describe("工单列表状态（Task 3.1）", () => {
+  it("loadList 抛错时渲染 .state-error，且页面不出现「Agent 都搞定了」", async () => {
+    const el = await createTicketsView();
+    listMock.mockRejectedValueOnce(new Error("500 Internal Server Error"));
+
+    await el.loadList();
+    await el.updateComplete;
+
+    expect(el.querySelector(".state-error")).toBeTruthy();
+    expect(el.querySelector(".state-error__retry")).toBeTruthy();
+    expect(el.textContent).not.toContain("Agent 都搞定了");
+  });
+
+  it("成功且为空时仍显示「暂无待办工单——Agent 都搞定了」", async () => {
+    const el = await createTicketsView();
+
+    await el.loadList();
+    await el.updateComplete;
+
+    expect(el.textContent).toContain("暂无待办工单——Agent 都搞定了");
+    expect(el.querySelector(".state-error")).toBeNull();
+  });
+
+  it("错误态点「重试」会再次调用 loadList", async () => {
+    const el = await createTicketsView();
+    listMock.mockRejectedValueOnce(new Error("500 Internal Server Error"));
+    await el.loadList();
+    await el.updateComplete;
+
+    const loadSpy = vi.spyOn(el, "loadList");
+    el.querySelector<HTMLButtonElement>(".state-error__retry")!.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await el.updateComplete;
+
+    expect(loadSpy).toHaveBeenCalled();
   });
 });

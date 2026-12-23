@@ -1,6 +1,6 @@
 //! T11：判断质量 eval（手动运行，不进 CI——真 LLM 调用必 flaky）。
 //!
-//! 运行：MINIMAX_API_KEY=… MINIMAX_BASE_URL=…（可选）cargo test -p tinyiothub-cloud \
+//! 运行：LLM_API_KEY=… LLM_BASE_URL=… LLM_MODEL=…（后两者可选）cargo test -p tinyiothub-cloud \
 //!   judgment_eval -- --ignored --nocapture
 //!
 //! 验收门槛（D7 裁决）：verdict 分类准确率 ≥85%，且 needs_human 误判为
@@ -59,17 +59,29 @@ fn verdict_without_narrative_still_parses() {
 #[tokio::test]
 #[ignore = "manual eval — needs real LLM credentials, never in CI"]
 async fn judgment_eval_verdict_accuracy() {
-    let Ok(api_key) = std::env::var("MINIMAX_API_KEY") else {
-        eprintln!("SKIP: MINIMAX_API_KEY not set");
+    let Ok(api_key) = std::env::var("LLM_API_KEY") else {
+        eprintln!("SKIP: LLM_API_KEY not set");
         return;
     };
-    tinyiothub_agent::provider::set_minimax_settings(tinyiothub_agent::provider::MinimaxSettings {
-        base_url: std::env::var("MINIMAX_BASE_URL").unwrap_or_else(|_| "https://api.minimaxi.com/v1".to_string()),
-        auth_token: api_key,
-        model: std::env::var("MINIMAX_MODEL").unwrap_or_else(|_| "MiniMax-M2.5".to_string()),
+    tinyiothub_agent::provider::set_provider_registry(tinyiothub_agent::provider::ProviderRegistry {
+        default: "eval".to_string(),
+        providers: [(
+            "eval".to_string(),
+            tinyiothub_agent::provider::ProviderSettings {
+                name: "eval".to_string(),
+                base_url: std::env::var("LLM_BASE_URL").unwrap_or_else(|_| "https://api.minimaxi.com/v1".to_string()),
+                auth_token: api_key,
+                model: std::env::var("LLM_MODEL").unwrap_or_else(|_| "MiniMax-M2.5".to_string()),
+                context_window: None,
+                tokenize_url: None,
+                counting_method: None,
+            },
+        )]
+        .into_iter()
+        .collect(),
     });
     let provider: Box<dyn ModelProvider> =
-        tinyiothub_agent::provider::minimax_provider_factory()().expect("provider build");
+        tinyiothub_agent::provider::default_provider_factory()().expect("provider build");
 
     let document: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../evals/scenarios.json"))

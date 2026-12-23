@@ -6,9 +6,13 @@ const hoisted = vi.hoisted(() => ({
   fetchSessionProjection: vi.fn(),
   listChatSessions: vi.fn().mockResolvedValue([]),
   updateSessionPermission: vi.fn(),
+  getWorkspacePermissionPolicy: vi.fn(),
+  updateWorkspacePermissionPolicy: vi.fn(),
   fetchAssistantHud: vi.fn(),
   getWorkspaceId: vi.fn(() => 'ws-1'),
   loadChatHistory: vi.fn(),
+  sendChatMessage: vi.fn(),
+  answerApproval: vi.fn(),
 }));
 vi.mock('../../api/assistant.js', () => hoisted);
 vi.mock('../../api/client.js', async () => {
@@ -19,7 +23,11 @@ vi.mock('../controllers/chat.js', async () => {
   const actual = await vi.importActual<typeof import('../controllers/chat.js')>(
     '../controllers/chat.js',
   );
-  return { ...actual, loadChatHistory: hoisted.loadChatHistory };
+  return {
+    ...actual,
+    loadChatHistory: hoisted.loadChatHistory,
+    sendChatMessage: hoisted.sendChatMessage,
+  };
 });
 
 import './chat.js';
@@ -40,6 +48,32 @@ const turnStarted = {
   payloadJson: { turnId: 't1' },
 };
 
+/** Real `approval/requested`: no viewKey and no danger field. */
+const setDeviceApproval = {
+  seq: 2,
+  eventId: 'e2',
+  sessionId: 's',
+  executionMode: 'production',
+  runId: 'r',
+  taskId: null,
+  eventType: 'approval/requested',
+  occurredAt: '',
+  causeId: null,
+  schemaV: 1,
+  payloadDigest: 'd',
+  payloadJson: {
+    turnId: 't1',
+    approvalId: 'ap-real-1',
+    action: 'set_device',
+    title: '冷却塔 A · 调整设备属性',
+    description: '设备：dev-cooling-tower-a\n内容：调整属性值',
+    summary: JSON.stringify({
+      thingId: 'dev-cooling-tower-a',
+      properties: { targetTemperature: 26 },
+    }),
+  },
+};
+
 describe('view-chat codex layout', () => {
   afterEach(() => {
     document.body.innerHTML = '';
@@ -48,6 +82,8 @@ describe('view-chat codex layout', () => {
     hoisted.listChatSessions.mockResolvedValue([]);
     hoisted.connectSessionEvents.mockReturnValue(() => {});
     hoisted.getWorkspaceId.mockReturnValue('ws-1');
+    hoisted.getWorkspacePermissionPolicy.mockResolvedValue(null);
+    hoisted.updateWorkspacePermissionPolicy.mockResolvedValue(null);
     hoisted.fetchSessionProjection.mockResolvedValue({
       turn: { turnId: 't1', phase: 'executing', agenda: [], todos: [], lastSeq: 1 },
       highWatermark: 1,
@@ -59,6 +95,8 @@ describe('view-chat codex layout', () => {
     hoisted.listChatSessions.mockResolvedValue([]);
     hoisted.connectSessionEvents.mockReturnValue(() => {});
     hoisted.getWorkspaceId.mockReturnValue('ws-1');
+    hoisted.getWorkspacePermissionPolicy.mockResolvedValue(null);
+    hoisted.updateWorkspacePermissionPolicy.mockResolvedValue(null);
     hoisted.fetchSessionProjection.mockResolvedValue({
       turn: { turnId: 't1', phase: 'executing', agenda: [], todos: [], lastSeq: 1 },
       highWatermark: 1,
@@ -108,7 +146,52 @@ describe('view-chat codex layout', () => {
     expect(el.querySelector('global-hud')).toBeTruthy();
   });
 
-  it('loads only the latest five turns before tailing new events', async () => {
+  it('requires a second approve click for a real danger approval event', async () => {
+    hoisted.answerApproval.mockResolvedValue(undefined);
+    hoisted.fetchSessionEvents.mockResolvedValue({
+      events: [turnStarted, setDeviceApproval],
+      highWatermark: 2,
+    });
+    const el = document.createElement('view-chat') as ChatView;
+    document.body.appendChild(el);
+    await vi.waitFor(() => expect(el.querySelector('approval-card')).toBeTruthy());
+    const card = el.querySelector('approval-card')!;
+    expect(card.getAttribute('data-danger')).toBe('true');
+    (card.shadowRoot!.querySelector('.approval-approve') as HTMLButtonElement).click();
+    await card.updateComplete;
+    expect(hoisted.answerApproval).not.toHaveBeenCalled();
+    (card.shadowRoot!.querySelector('.approval-approve') as HTMLButtonElement).click();
+    await vi.waitFor(() =>
+      expect(hoisted.answerApproval).toHaveBeenCalledWith(
+        expect.any(String),
+        'ap-real-1',
+        'approved',
+      ),
+    );
+  });
+
+  it('keeps a stale approval card until the user closes it', async () => {
+    const { ApiError } = await import('../../api/client.js');
+    hoisted.answerApproval.mockRejectedValue(new ApiError(404, '审批不存在或已处理'));
+    hoisted.fetchSessionEvents.mockResolvedValue({
+      events: [turnStarted, setDeviceApproval],
+      highWatermark: 2,
+    });
+    const el = document.createElement('view-chat') as ChatView;
+    document.body.appendChild(el);
+    await vi.waitFor(() => expect(el.querySelector('approval-card')).toBeTruthy());
+    const card = el.querySelector('approval-card')!;
+    (card.shadowRoot!.querySelector('.approval-deny') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(hoisted.answerApproval).toHaveBeenCalled());
+    await card.updateComplete;
+    expect(el.querySelector('approval-card')).not.toBeNull();
+    expect(card.shadowRoot!.textContent).toContain('审批已失效，请刷新会话确认执行结果');
+    (card.shadowRoot!.querySelector('.approval-close') as HTMLButtonElement).click();
+    await el.updateComplete;
+    expect((el as any).timeline.pendingApprovals).toEqual([]);
+  });
+
+  it('loads only the latest twenty turns before tailing new events', async () => {
     hoisted.fetchSessionEvents.mockResolvedValue({
       events: [turnStarted],
       highWatermark: 1,
@@ -122,11 +205,11 @@ describe('view-chat codex layout', () => {
     expect(hoisted.fetchSessionEvents).toHaveBeenCalledTimes(1);
     const [sessionKey, after, limit, query] = hoisted.fetchSessionEvents.mock.calls[0];
     expect(sessionKey).toMatch(/^agent:ws-1:default\//);
-    expect([after, limit, query]).toEqual([0, 200, { turns: 5 }]);
+    expect([after, limit, query]).toEqual([0, 200, { turns: 20 }]);
     expect(hoisted.connectSessionEvents.mock.calls[0][0].after).toBe(1);
   });
 
-  it('loads five older turns at the top and preserves the reading anchor', async () => {
+  it('loads older turns at the top and preserves the reading anchor', async () => {
     const latestTurn = { ...turnStarted, seq: 10, eventId: 'e10', runId: 'r10', payloadJson: { turnId: 't10' } };
     const olderTurn = { ...turnStarted, seq: 1, eventId: 'e1-old', runId: 'r1', payloadJson: { turnId: 't1' } };
     hoisted.fetchSessionEvents
@@ -152,7 +235,7 @@ describe('view-chat codex layout', () => {
 
     await vi.waitFor(() => expect(hoisted.fetchSessionEvents).toHaveBeenCalledTimes(2));
     const [, after, limit, query] = hoisted.fetchSessionEvents.mock.calls[1];
-    expect([after, limit, query]).toEqual([0, 200, { turns: 5, before: 10 }]);
+    expect([after, limit, query]).toEqual([0, 200, { turns: 20, before: 10 }]);
     await vi.waitFor(() => expect(thread.scrollTop).toBe(400));
     expect((el as any).timeline.blocks.filter((block: any) => block.kind === 'turn')).toHaveLength(2);
   });
@@ -378,5 +461,187 @@ describe('view-chat codex layout', () => {
 
     expect(hoisted.loadChatHistory).toHaveBeenCalledTimes(1);
     expect(el.querySelector('.timeline')).toBeTruthy();
+  });
+
+  it('offers a jump-to-latest pill once the thread is scrolled up', async () => {
+    hoisted.fetchSessionEvents.mockResolvedValue({ events: [turnStarted], highWatermark: 1 });
+    const el = document.createElement('view-chat') as ChatView;
+    document.body.appendChild(el);
+    await vi.waitFor(() => expect(el.querySelector('.assistant-thread')).toBeTruthy());
+    expect(el.querySelector('.thread-jump')).toBeNull();
+
+    const thread = el.querySelector('.assistant-thread') as HTMLElement;
+    let scrollTop = 100;
+    Object.defineProperty(thread, 'clientHeight', { configurable: true, value: 400 });
+    Object.defineProperty(thread, 'scrollHeight', { configurable: true, value: 1400 });
+    Object.defineProperty(thread, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    thread.dispatchEvent(new Event('scroll'));
+    await el.updateComplete;
+
+    const jump = el.querySelector('.thread-jump') as HTMLButtonElement;
+    expect(jump).toBeTruthy();
+    expect(jump.textContent).toContain('跳到最新');
+    jump.click();
+    await el.updateComplete;
+
+    expect(thread.scrollTop).toBe(thread.scrollHeight);
+    expect((el as any).stickToBottom).toBe(true);
+  });
+
+  it('confirms full access before changing the session permission', async () => {
+    localStorage.setItem('tinyiothub_chat_last_session', 'agent:ws-1:default/s1');
+    hoisted.listChatSessions.mockResolvedValue([
+      {
+        sessionKey: 'agent:ws-1:default/s1',
+        kind: 'chat',
+        status: 'active',
+        label: '新会话',
+        permissionMode: 'ask',
+        updatedAt: 1,
+      },
+    ]);
+    hoisted.fetchSessionEvents.mockResolvedValue({ events: [], highWatermark: 0 });
+    hoisted.getWorkspacePermissionPolicy.mockResolvedValue({
+      permissionMode: 'ask',
+      allowedActions: [],
+      deniedActions: [],
+      maxActionsPerRun: 10,
+      maxActionsPerHour: 100,
+    });
+    hoisted.updateSessionPermission.mockResolvedValue(undefined);
+    const el = document.createElement('view-chat') as ChatView;
+    document.body.appendChild(el);
+    await vi.waitFor(() =>
+      expect(el.querySelector('.permission-mode button[data-mode="ask"]')).toBeTruthy(),
+    );
+
+    (
+      el.querySelector('.permission-mode button[data-mode="full_access"]') as HTMLButtonElement
+    ).click();
+    await el.updateComplete;
+    expect(hoisted.updateSessionPermission).not.toHaveBeenCalled();
+    expect(hoisted.updateWorkspacePermissionPolicy).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('再点一次开启完全访问');
+    expect(el.textContent).toContain(
+      '完全访问会关闭本会话的逐次审批；如需对整个工作区生效，请点『同时设为工作区默认』',
+    );
+
+    (
+      el.querySelector('.permission-mode button[data-mode="full_access"]') as HTMLButtonElement
+    ).click();
+    await vi.waitFor(() =>
+      expect(hoisted.updateSessionPermission).toHaveBeenCalledWith(
+        'agent:ws-1:default/s1',
+        'full_access',
+      ),
+    );
+    expect(hoisted.updateWorkspacePermissionPolicy).not.toHaveBeenCalled();
+    await el.updateComplete;
+    expect(el.textContent).toContain('完全访问已开启：本会话的设备动作不再逐次审批');
+  });
+
+  it('updates the workspace default only on an explicit request', async () => {
+    localStorage.setItem('tinyiothub_chat_last_session', 'agent:ws-1:default/s1');
+    hoisted.listChatSessions.mockResolvedValue([
+      {
+        sessionKey: 'agent:ws-1:default/s1',
+        kind: 'chat',
+        status: 'active',
+        label: '新会话',
+        permissionMode: 'full_access',
+        updatedAt: 1,
+      },
+    ]);
+    hoisted.fetchSessionEvents.mockResolvedValue({ events: [], highWatermark: 0 });
+    hoisted.getWorkspacePermissionPolicy.mockResolvedValue({
+      permissionMode: 'ask',
+      allowedActions: [],
+      deniedActions: [],
+      maxActionsPerRun: 10,
+      maxActionsPerHour: 100,
+    });
+    hoisted.updateWorkspacePermissionPolicy.mockResolvedValue(null);
+    const el = document.createElement('view-chat') as ChatView;
+    document.body.appendChild(el);
+    await vi.waitFor(() => expect(el.querySelector('.permission-banner__default')).toBeTruthy());
+    expect(el.querySelector('.permission-banner__default')!.textContent).toContain(
+      '同时设为工作区默认（新会话与自动任务）',
+    );
+
+    (el.querySelector('.permission-banner__default') as HTMLButtonElement).click();
+    await vi.waitFor(() =>
+      expect(hoisted.updateWorkspacePermissionPolicy).toHaveBeenCalledWith(
+        'ws-1',
+        expect.objectContaining({ permissionMode: 'full_access' }),
+      ),
+    );
+  });
+
+  it('keeps an explicit session permission mode over the workspace policy', async () => {
+    localStorage.setItem('tinyiothub_chat_last_session', 'agent:ws-1:default/s1');
+    hoisted.listChatSessions.mockResolvedValue([
+      {
+        sessionKey: 'agent:ws-1:default/s1',
+        kind: 'chat',
+        status: 'active',
+        label: '只读会话',
+        permissionMode: 'read_only',
+        updatedAt: 1,
+      },
+    ]);
+    hoisted.fetchSessionEvents.mockResolvedValue({ events: [], highWatermark: 0 });
+    hoisted.getWorkspacePermissionPolicy.mockResolvedValue({
+      permissionMode: 'full_access',
+      allowedActions: [],
+      deniedActions: [],
+      maxActionsPerRun: 10,
+      maxActionsPerHour: 100,
+    });
+    const el = document.createElement('view-chat') as ChatView;
+    document.body.appendChild(el);
+    await vi.waitFor(() =>
+      expect(
+        el
+          .querySelector('.permission-mode button[data-mode="read_only"]')
+          ?.getAttribute('aria-pressed'),
+      ).toBe('true'),
+    );
+    await vi.waitFor(() => expect(hoisted.getWorkspacePermissionPolicy).toHaveBeenCalled());
+
+    expect((el as any).permissionMode).toBe('read_only');
+    expect(hoisted.updateSessionPermission).not.toHaveBeenCalled();
+  });
+
+  it('refuses an unknown a2ui action with a system notice instead of a chat message', async () => {
+    hoisted.fetchSessionEvents.mockResolvedValue({ events: [turnStarted], highWatermark: 1 });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const el = document.createElement('view-chat') as ChatView;
+    document.body.appendChild(el);
+    await vi.waitFor(() => expect((el as any).loading).toBe(false));
+
+    (el as any).handleA2uiAction('anythingElse', { label: '紧急停机' });
+    await el.updateComplete;
+    expect(hoisted.sendChatMessage).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('此操作暂不支持（anythingElse）');
+    expect(el.textContent).not.toContain('[操作]');
+    expect(el.textContent).not.toContain('紧急停机');
+    expect(el.querySelector('.a2ui-confirm')).toBeNull();
+
+    (el as any).handleA2uiAction('setActiveFloor', { floorId: 'f2' });
+    await el.updateComplete;
+    expect(el.textContent).toContain('此操作暂不支持（setActiveFloor）');
+
+    (el as any).handleA2uiAction('viewDevice', { thingId: 'x' });
+    expect(window.location.pathname).toBe('/things/x');
+    (el as any).handleA2uiAction('selectDevice', { thingId: 'y' });
+    expect(window.location.pathname).toBe('/things/y');
+    expect(hoisted.sendChatMessage).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

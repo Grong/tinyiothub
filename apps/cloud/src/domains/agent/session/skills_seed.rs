@@ -163,7 +163,7 @@ pub async fn ensure_inspection_skill_at(workspace_dir: &Path, db: &Db, workspace
         body.push_str(TODO_LIFECYCLE);
         body.push_str("\n## 注意事项\n\n- 涉及写设备必须先获得审批。\n");
         format!(
-            "---\nname: inspection\ntitle: 设备巡检\nversion: \"2\"\ntrigger: /inspection\ninject: index\nbuiltin: \"{BUILTIN_SKILL_REV}\"\n---\n\n{body}"
+            "---\nname: inspection\ntitle: 设备巡检\nversion: \"2\"\ntrigger: /inspection\ninject: index\ntools: list_devices, get_device_profile, read_device, read_device_knowledge, query_events, get_thing_tree, alarm_list\nbuiltin: \"{BUILTIN_SKILL_REV}\"\n---\n\n{body}"
         )
     } else {
         INSPECTION_SKILL_MD.to_string()

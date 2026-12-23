@@ -6,7 +6,7 @@
   margin-bottom: var(--space-4);
 }
 .cell-muted {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .btn--success-text {
@@ -19,11 +19,11 @@
 
 .stat-card__label {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .stat-card__value {
-  font-size: 28px;
+  font-size: var(--text-2xl);
   font-weight: 700;
   margin: 8px 0;
   background: var(--accent-gradient);
@@ -33,7 +33,7 @@
 }
 
 .stat-card__meta {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -46,7 +46,7 @@
 .metric-bar__header {
   display: flex;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: var(--text-sm);
   margin-bottom: var(--space-1);
 }
 
@@ -85,10 +85,10 @@
 }
 .metric-meta-item__label {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .metric-meta-item__value {
-  font-size: 16px;
+  font-size: var(--text-xl);
   font-weight: 600;
   margin-top: var(--space-1);
 }
@@ -112,15 +112,15 @@
   min-width: 0;
 }
 .health-item__name {
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 500;
 }
 .health-item__message {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 .health-item__checked {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted);
   margin-top: 2px;
 }
@@ -128,7 +128,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 

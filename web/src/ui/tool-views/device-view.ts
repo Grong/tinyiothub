@@ -1,5 +1,5 @@
 import type { ToolPresentation, ToolView, ToolViewInput } from './types.js';
-import { clampText, parseJson, recordOf } from './parse.js';
+import { asString, clampText, parseJson, recordOf } from './parse.js';
 
 const HEALTH_LABEL: Record<string, string> = {
   ok: '健康正常',
@@ -49,6 +49,37 @@ function propertyValue(property: Record<string, unknown>): string {
   if (value === null || value === undefined || value === '') return '—';
   const unit = typeof property.unit === 'string' && property.unit ? ` ${property.unit}` : '';
   return `${String(value)}${unit}`;
+}
+
+interface ReadbackFacts {
+  property: string;
+  before: string;
+  after: string;
+}
+
+function scalarText(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—';
+  return String(value);
+}
+
+function readbackFacts(record: Record<string, unknown> | null): ReadbackFacts | null {
+  const readback = recordOf(record?.readback);
+  if (!readback) return null;
+  return {
+    property: typeof readback.property === 'string' ? readback.property : '',
+    before: scalarText(readback.before),
+    after: scalarText(readback.after),
+  };
+}
+
+function readbackValue(facts: ReadbackFacts | null): string {
+  if (!facts) return '已提交，未回读';
+  return `已回读确认：${facts.property || '属性'} ${facts.before} → ${facts.after}`;
+}
+
+function targetValue(thing: ThingFacts | null, target: string): string {
+  const name = thingLabel(thing);
+  return thing?.id && name && name !== thing.id ? `${name}（${thing.id}）` : target;
 }
 
 export const deviceReadView: ToolView = {
@@ -288,15 +319,26 @@ export const deviceWriteView: ToolView = {
     const targets = Object.entries(recordOf(args.properties) ?? {})
       .map(([name, value]) => `${name} → ${String(value)}`)
       .join(' · ');
+    // Forward-compat: the backend does not emit `readback` yet (real output is
+    // `{thing, execution}`), so this branch stays for when it does.
+    const readback = failed || error ? null : readbackFacts(record);
+    const settled = !failed && !error && input.result != null;
     return {
       viewKey: 'device.write',
       title: target ? `调整「${target}」的设置` : '调整设备设置',
-      summary: error || (success ? '执行成功' : input.result ? '已提交' : '执行中…'),
+      summary:
+        error ||
+        (readback
+          ? readbackValue(readback)
+          : input.result
+            ? '已写入，未回读'
+            : '执行中…'),
       status: failed || error ? 'failed' : statusOf(input),
       details: [
-        ...(target ? [{ label: '设备', value: target }] : []),
+        ...(target ? [{ label: '设备', value: targetValue(thing, target) }] : []),
         ...(targets ? [{ label: '写入参数', value: targets }] : []),
         ...(execution ? [{ label: '执行结果', value: success ? '成功' : '未成功' }] : []),
+        ...(settled ? [{ label: '回读', value: readbackValue(readback) }] : []),
       ],
     };
   },
@@ -309,23 +351,40 @@ export const deviceActionView: ToolView = {
   verb: '执行设备操作',
   present(input) {
     const failed = input.status === 'failed';
-    const args = (input.args && typeof input.args === 'object' ? input.args : {}) as Record<string, unknown>;
-    const thing = thingFacts(input.result) ?? thingFacts(input.args);
-    const target = thingLabel(thing) || (typeof args.thingId === 'string' ? args.thingId : typeof args.deviceId === 'string' ? args.deviceId : '');
-    const action = typeof args.action === 'string' ? args.action : typeof args.actionName === 'string' ? args.actionName : '';
+    const args = recordOf(input.args) ?? {};
+    const record = recordOf(parseJson(input.result)) ?? recordOf(input.result);
+    const thing = thingFacts(record) ?? thingFacts(input.args);
+    const target =
+      thingLabel(thing) ||
+      asString(args.thingId) ||
+      asString(args.deviceId) ||
+      asString(record?.thingId);
+    const action =
+      asString(args.action) || asString(args.actionName) || asString(record?.actionName);
+    const readback = failed ? null : readbackFacts(record);
+    const settled = !failed && input.result != null;
     return {
       viewKey: 'device.action',
       title: target
         ? `让「${target}」执行${action ? `「${action}」` : '动作'}`
-        : action ? `执行「${action}」` : '执行设备操作',
-      summary: failed ? clampText(input.error || '执行失败', 120) : input.result ? '已提交执行' : '执行中…',
+        : action
+          ? `执行「${action}」`
+          : '执行设备操作',
+      summary: failed
+        ? clampText(input.error || '执行失败', 120)
+        : readback
+          ? readbackValue(readback)
+          : input.result
+            ? '已提交，未回读'
+            : '执行中…',
       status: failed ? 'failed' : statusOf(input),
       details: [
-        ...(target ? [{ label: '设备', value: target }] : []),
+        ...(target ? [{ label: '设备', value: targetValue(thing, target) }] : []),
         ...(action ? [{ label: '动作', value: action }] : []),
         ...(args.params && typeof args.params === 'object'
           ? [{ label: '参数', value: JSON.stringify(args.params).slice(0, 160) }]
           : []),
+        ...(settled ? [{ label: '回读', value: readbackValue(readback) }] : []),
       ],
     };
   },

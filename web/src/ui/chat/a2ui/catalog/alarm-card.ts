@@ -40,7 +40,7 @@ export function renderAlarmCard(
     ? new Date(createdAt).toLocaleString([], { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" })
     : "";
 
-  const badgeStyle = `background: ${levelColor}; color: white; padding: 1px 6px; border-radius: 4px; font-size: 11px;`;
+  const badgeStyle = `background: ${levelColor}; color: white; padding: 1px 6px; border-radius: 4px; font-size: var(--text-2xs);`;
 
   return html`
     <div class="a2ui-alarm-card">

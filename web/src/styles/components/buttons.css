@@ -84,25 +84,21 @@
   background: var(--bg-muted);
   padding: 9px var(--space-4);
   border-radius: var(--radius-md);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--tracking-tight);
   cursor: pointer;
   transition:
     background var(--duration-fast) var(--ease-out),
-    box-shadow var(--duration-fast) var(--ease-out),
-    transform var(--duration-fast) var(--ease-out);
-  box-shadow: var(--shadow-sm);
+    color var(--duration-fast) var(--ease-out);
 }
 
 .btn:hover {
-  background: var(--bg-hover);
-  box-shadow: var(--shadow-sm);
+  background: var(--bg-hover-strong);
 }
 
 .btn:active {
   background: var(--secondary);
-  box-shadow: var(--shadow-sm);
 }
 
 .btn svg {
@@ -116,22 +112,100 @@
   flex-shrink: 0;
 }
 
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 尺寸 */
+.btn--xs {
+  padding: 4px var(--space-2);
+  font-size: var(--text-2xs);
+}
+
+.btn--sm {
+  padding: 6px var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.btn--lg {
+  padding: 11px var(--space-5);
+  font-size: var(--text-base);
+}
+
 .btn--icon {
   padding: var(--space-2);
   width: 36px;
   height: 36px;
 }
 
+/* 语义 */
+/* 纯色信号蓝主按钮：无渐变、无边框、无阴影，与主题色一致 */
+.btn--primary,
 .btn.primary {
-  background: var(--accent-gradient);
-  color: var(--primary-foreground);
-  box-shadow: 0 2px 10px var(--accent-glow);
+  background: var(--accent-solid);
+  color: var(--on-accent);
   border: none;
+  box-shadow: none;
 }
 
+.btn--primary:hover,
 .btn.primary:hover {
-  background: var(--accent-gradient-soft);
-  box-shadow: 0 4px 16px var(--accent-glow-strong);
+  background: var(--accent-solid-hover);
+  box-shadow: none;
+}
+
+.btn--secondary {
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+}
+
+.btn--secondary:hover {
+  background: var(--bg-hover-strong);
+}
+
+.btn--ghost {
+  background: transparent;
+  box-shadow: none;
+}
+
+.btn--ghost:hover {
+  background: var(--bg-hover);
+}
+
+/* 曾经的描边按钮：无边框，与默认按钮同一档底色，靠内容与位置区分 */
+.btn--outline {
+  background: var(--bg-muted);
+  color: var(--text);
+  border: none;
+  box-shadow: none;
+}
+
+.btn--outline:hover {
+  background: var(--bg-hover-strong);
+}
+
+.btn--danger {
+  background: var(--danger-subtle);
+  color: var(--danger-text-strong);
+}
+
+.btn--danger:hover {
+  background: var(--danger-line-15);
+}
+
+.btn--success {
+  background: var(--ok-subtle);
+  color: var(--ok-text);
+}
+
+.btn--success:hover {
+  background: var(--ok-fill-10);
+}
+
+.btn--active {
+  background: var(--accent-subtle);
+  color: var(--accent-text);
 }
 
 /* Keyboard shortcut badge (shadcn style) */
@@ -142,7 +216,7 @@
   margin-left: 6px;
   padding: 2px 5px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 500;
   line-height: 1;
   border-radius: var(--radius-sm);
@@ -155,23 +229,17 @@
   background: var(--glass-chat-abort-bg);
 }
 
-:root[data-theme="light"] .btn-kbd {
-  background: var(--glass-chat-abort-bg);
-}
 
-:root[data-theme="light"] .btn.primary .btn-kbd {
-  background: var(--glass-chat-abort-bg);
-}
 
 .btn.active {
   background: var(--accent-subtle);
-  color: var(--accent);
+  color: var(--accent-text);
   box-shadow: 0 2px 4px var(--accent-subtle);
 }
 
 .btn.danger {
   background: var(--danger-subtle);
-  color: var(--danger);
+  color: var(--danger-text);
   box-shadow: 0 1px 3px var(--danger-subtle);
 }
 
@@ -182,7 +250,7 @@
 
 .btn-success {
   background: var(--ok-subtle);
-  color: var(--ok);
+  color: var(--ok-text);
   box-shadow: 0 1px 3px var(--ok-subtle);
 }
 
@@ -193,23 +261,13 @@
 
 .btn-warning {
   background: var(--warn-subtle);
-  color: var(--warn);
+  color: var(--warn-text);
   box-shadow: 0 1px 3px var(--warn-subtle);
 }
 
 .btn-warning:hover {
   background: var(--warn-subtle);
   box-shadow: 0 2px 8px var(--warn-subtle);
-}
-
-.btn--sm {
-  padding: 6px var(--space-2);
-  font-size: 12px;
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 /* ===========================================
@@ -242,7 +300,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background-color: var(--muted);
+  background-color: var(--border-strong);
   border-radius: var(--radius-full);
   transition: all var(--duration-slow) ease;
   box-shadow: var(--shadow-sm);
@@ -269,7 +327,7 @@
 
 .toggle-switch input:checked + .toggle-slider {
   background: var(--ok);
-  box-shadow: 0 2px 8px var(--ok-glow-sm);
+  box-shadow: 0 2px 8px var(--ok-glow-color);
 }
 
 .toggle-switch input:checked + .toggle-slider:before {
@@ -286,11 +344,49 @@
 }
 
 .toggle-switch input:checked:hover + .toggle-slider {
-  box-shadow: 0 3px 10px var(--ok-glow-sm);
+  box-shadow: 0 3px 10px var(--ok-glow-color);
 }
 
 .toggle-switch input:disabled + .toggle-slider {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* ===========================================
+   触控命中区（≥ 44px）
+   =========================================== */
+@media (pointer: coarse) {
+  .btn,
+  .btn--sm,
+  .cell-actions .btn,
+  .modal-close,
+  .icon-button,
+  .composer-send,
+  .composer-stop,
+  .alarm-tab,
+  .level-chip2,
+  .approval-approve,
+  .approval-deny {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  /* 14–18px 的小控件：用 ::after 扩大热区 */
+  .edit-tag-pill__remove {
+    position: relative;
+  }
+
+  .edit-tag-pill__remove::after {
+    content: "";
+    position: absolute;
+    inset: -12px;
+  }
+
+  /* checkbox / radio：20px 起步（label 包裹需组件侧配合） */
+  input[type="checkbox"],
+  input[type="radio"] {
+    min-width: 20px;
+    min-height: 20px;
+  }
 }
 

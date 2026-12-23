@@ -613,10 +613,10 @@ tables is safe; the old binary ignores them.
 
 ### 5.1 Exact provider budget configuration
 
-Non-off scheduled Turns require `TINYIOTHUB__MINIMAX__CONTEXT_WINDOW` and
-`TINYIOTHUB__MINIMAX__TOKENIZE_URL`. The tokenizer endpoint receives the exact
+Non-off scheduled Turns require `TINYIOTHUB__LLM__PROVIDERS__MINIMAX__CONTEXT_WINDOW` and
+`TINYIOTHUB__LLM__PROVIDERS__MINIMAX__TOKENIZE_URL`. The tokenizer endpoint receives the exact
 OpenAI-compatible request and returns `inputTokens` plus `countingMethod`.
-`TINYIOTHUB__MINIMAX__COUNTING_METHOD` is the fallback when the response omits
+`TINYIOTHUB__LLM__PROVIDERS__MINIMAX__COUNTING_METHOD` is the fallback when the response omits
 the method. Unknown metadata returns `context_budget_unavailable`; measured
 input plus output reserve above the real window returns `context_too_large`.
 Neither path calls the model or advances baseline/controlCursor. `off` does not

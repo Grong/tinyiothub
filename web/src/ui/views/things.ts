@@ -1,8 +1,10 @@
 import { LitElement, html, nothing } from "lit";
-import { customElement, state } from "lit/decorators.js";
+import { customElement, property, state } from "lit/decorators.js";
 import { SignalWatcher } from "@lit-labs/signals";
 import { thingApi } from "../../api/things.js";
-import { getWorkspaceId } from "../../api/client.js";
+import { apiPut, getWorkspaceId } from "../../api/client.js";
+import { attachModalShell } from "../shared/modal-shell.js";
+import { levelLabel } from "../shared/format.js";
 import "./confirm-modal.js";
 import "./template-library.js";
 import {
@@ -14,6 +16,7 @@ import {
   renderDetailKnowledge as renderDetailKnowledgeFn,
   renderHistoryDialog as renderHistoryDialogFn,
   drawHistoryChart as drawHistoryChartFn,
+  attachHistoryModal,
 } from "./things-detail.js";
 import {
   renderWizard as renderWizardFn,
@@ -33,7 +36,7 @@ import { i18n, t } from "../../i18n/index.js";
 import type { Thing, ThingProfile, DriverConfigOption, Tag } from "../../types/index.js";
 import type { AlarmRule, AlarmLevel, RuleType, AlarmCondition, ComparisonOperator, ChangeType, LogicalOperator, NotificationChannelType, CreateAlarmRuleRequest, UpdateAlarmRuleRequest } from "../../types/index.js";
 import { success, error as toastError, warn } from "../components/toast.js";
-import { icons } from "../icons.js";
+import { icon, icons } from "../icons.js";
 import {
   renderSceneTree,
   reparentTreeNode,
@@ -203,7 +206,14 @@ type ViewMode = "table" | "grid" | "tree";
 
 @customElement("view-things")
 export class DevicesView extends SignalWatcher(LitElement) {
-  @state() loading = true;
+  /** URL `/things/:id` 的物 id（由 app.ts 路由注入）；null = 列表 */
+  @property({ type: String }) routeThingId: string | null = null;
+
+  @state() initialLoading = true;
+
+  @state() refreshing = false;
+
+  @state() listError: string | null = null;
 
   @state() error = "";
   @state() private showTemplates = false;
@@ -219,6 +229,9 @@ export class DevicesView extends SignalWatcher(LitElement) {
   @state() pageSize = 20;
 
   @state() searchName = "";
+
+  /** 搜索输入写 URL 的防抖定时器 */
+  private searchDebounceTimer?: ReturnType<typeof setTimeout>;
 
   @state() selectedDevice: ThingProfile | null = null;
   @state() exportingTemplate = false;
@@ -305,6 +318,8 @@ export class DevicesView extends SignalWatcher(LitElement) {
 
   @state() rulesLoading = false;
 
+  @state() rulesError = "";
+
   @state() showRuleModal = false;
 
   @state() editingRule: AlarmRule | null = null;
@@ -316,6 +331,10 @@ export class DevicesView extends SignalWatcher(LitElement) {
   @state() deviceAlarms: import("../../types/index.js").Alarm[] = [];
 
   @state() alarmsLoading = false;
+
+  @state() deviceAlarmsError = "";
+
+  @state() detailThingId = "";
 
   // Rule form
 
@@ -413,6 +432,17 @@ export class DevicesView extends SignalWatcher(LitElement) {
 
   @state() confirmLoading = false;
 
+  // 危险操作确认（confirm-modal）：删除 / 克隆 / 导出 / 移除等
+  @state() confirmOpen = false;
+
+  @state() confirmActionName = "";
+
+  @state() confirmDanger = false;
+
+  private pendingConfirm: (() => void | Promise<void>) | null = null;
+
+  private readonly confirmNoParams: Record<string, string> = {};
+
   @state() upgradeBannerDismissed = localStorage.getItem("thing-upgrade-banner-dismissed") === "1";
 
   private pendingAction: { token: string; thingId: string; thingName: string; actionName: string; params: Record<string, string> } | null = null;
@@ -445,6 +475,8 @@ export class DevicesView extends SignalWatcher(LitElement) {
 
   @state() historyLoading = false;
 
+  @state() historyError = "";
+
   @state() historyData: { time: string; value: number }[] = [];
 
   @state() historyRange: string = "1h";
@@ -464,11 +496,16 @@ export class DevicesView extends SignalWatcher(LitElement) {
 
   // Focus management for modals
 
-  private modalLastFocus?: Element;
-
-  private historyLastFocus?: Element;
-
   private wizardLastFocus?: Element;
+
+  private modalShellDetach: (() => void) | null = null;
+
+  private attachedModalKey = "";
+
+  /** 已应用的路由（`__list__` 或物 id），避免属性与 popstate 双触发重复加载 */
+  private appliedRoute: string | null = null;
+
+  private boundHandlePopState = () => this.applyLocation();
 
 
   handleModalKeydown(e: KeyboardEvent, closeFn: () => void) {
@@ -519,9 +556,72 @@ export class DevicesView extends SignalWatcher(LitElement) {
 
   updated(changedProperties: Map<string, unknown>) {
     super.updated(changedProperties);
+    this.syncModalShell();
+    if (changedProperties.has("routeThingId")) this.applyRoute();
     if (this.showHistoryDialog && !this.historyLoading && this.historyData.length > 0) {
       requestAnimationFrame(() => this.drawHistoryChart());
     }
+  }
+
+
+  /** 当前打开的模态框（同一时刻至多一个）；key 用于避免重复 attach */
+  private currentModal():
+    | { key: string; selector: string; label: string; onClose: () => void }
+    | null {
+    if (this.showRuleModal) {
+      return {
+        key: "alarm-rule",
+        selector: ".rule-edit-overlay",
+        label: this.editingRule ? "编辑告警规则" : "添加告警规则",
+        onClose: () => this.closeRuleModal(),
+      };
+    }
+    if (this.showModal) {
+      return {
+        key: "thing-edit",
+        selector: ".thing-edit-overlay",
+        label: this.editingDevice ? "编辑物" : "新建物",
+        onClose: () => this.closeModal(),
+      };
+    }
+    if (this.showResourceModal) {
+      return {
+        key: "resource",
+        selector: ".resource-modal-overlay",
+        label: "添加文档",
+        onClose: () => this.closeResourceModal(),
+      };
+    }
+    if (this.showHistoryDialog) {
+      return {
+        key: "history",
+        selector: ".history-modal-overlay",
+        label: "历史曲线",
+        onClose: () => this.closeHistoryDialog(),
+      };
+    }
+    return null;
+  }
+
+
+  /** 模态框打开/关闭时接/卸共享外壳（焦点、Esc、Tab 圈禁、背景 inert） */
+  private syncModalShell() {
+    const modal = this.currentModal();
+    const overlay = modal ? this.querySelector<HTMLElement>(modal.selector) : null;
+    const key = modal && overlay ? modal.key : "";
+    if (key === this.attachedModalKey) return;
+    this.modalShellDetach?.();
+    this.modalShellDetach = null;
+    this.attachedModalKey = key;
+    if (!modal || !overlay) return;
+    if (modal.key === "history") {
+      this.modalShellDetach = attachHistoryModal(this);
+      return;
+    }
+    this.modalShellDetach = attachModalShell(overlay, {
+      label: modal.label,
+      onClose: modal.onClose,
+    });
   }
 
 
@@ -537,16 +637,9 @@ export class DevicesView extends SignalWatcher(LitElement) {
       }
     };
     document.addEventListener("thing-updated", this._boundHandleDeviceUpdated);
-    const path = window.location.pathname;
-    if (path.startsWith("/things/")) {
-      const id = path.split("/")[2];
-      if (id) {
-        this.loadDeviceDetail(id);
-        return;
-      }
-    }
-    // 分页加载物列表（SSE 缓存在进入详情页时按需初始化）
-    this.loadDevices();
+    window.addEventListener("popstate", this.boundHandlePopState);
+    this.readListStateFromUrl();
+    this.applyRoute();
     this.loadDriverNames();
     this.loadAllTags();
   }
@@ -555,9 +648,14 @@ export class DevicesView extends SignalWatcher(LitElement) {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._unsubI18n?.();
+    if (this.searchDebounceTimer) {
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = undefined;
+    }
     // 不断开 SSE — 缓存层管理连接生命周期
     document.removeEventListener("click", this._boundCloseTagEditor);
     document.removeEventListener("thing-updated", this._boundHandleDeviceUpdated);
+    window.removeEventListener("popstate", this.boundHandlePopState);
   }
 
 
@@ -565,8 +663,11 @@ export class DevicesView extends SignalWatcher(LitElement) {
 
 
   async loadDevices() {
-    this.loading = true;
+    this.writeListUrl();
+    this.listError = null;
+    // 进入列表路径即离开详情错误态：否则后退 / 侧边栏都回不到列表。
     this.error = "";
+    if (!this.initialLoading) this.refreshing = true;
     try {
       const params: Record<string, any> = {
         page: this.page,
@@ -585,9 +686,10 @@ export class DevicesView extends SignalWatcher(LitElement) {
         this.totalPages = Math.ceil(this.total / this.pageSize) || (this.devices.length > 0 ? 1 : 0);
       }
     } catch (err: any) {
-      this.error = err.message || "加载物列表失败";
+      this.listError = err.message || "加载物列表失败";
     } finally {
-      this.loading = false;
+      this.initialLoading = false;
+      this.refreshing = false;
     }
   }
 
@@ -602,6 +704,7 @@ export class DevicesView extends SignalWatcher(LitElement) {
    *  不是 page/pageSize——后者会被 serde 静默丢弃，limit 缺省 50、clamp 上限 200。
    *  （loadDevices 的表格分页有同款历史坑；终审 I-1，2026-10-20） */
   async loadThingTree() {
+    if (!this.initialLoading) this.refreshing = true;
     this.treeLoading = true;
     this.treeError = "";
     try {
@@ -616,6 +719,9 @@ export class DevicesView extends SignalWatcher(LitElement) {
       this.treeTruncated = false;
     } finally {
       this.treeLoading = false;
+      this.refreshing = false;
+      // 树视图是列表的首屏分支：必须收口 initialLoading，否则整页永远停在 spinner。
+      this.initialLoading = false;
     }
   }
 
@@ -643,15 +749,26 @@ export class DevicesView extends SignalWatcher(LitElement) {
 
 
   async loadDeviceDetail(id: string) {
+    this.appliedRoute = id;
     this.detailLoading = true;
+    this.detailThingId = id;
     this.error = "";
     try {
-      // 触发 thingCache 初始化（建立 SSE 连接），同时获取详情
-      const [profile] = await Promise.all([
+      // 触发 thingCache 初始化（建立 SSE 连接），同时获取详情 + 活跃告警
+      const [profile, alarms] = await Promise.all([
         thingApi.getProfile(id),
+        // 告警计数失败不阻塞详情渲染；pageSize 保证接口无 totalCount 时不丢数
+        alarmApi
+          .getAlarms({ deviceIds: [id], statuses: ["active"], pageSize: 100 })
+          .catch(() => null),
         thingCache.getDevices(),
       ]);
+      if (this.appliedRoute !== id) return;
       const result: any = profile.result || null;
+      const alarmResult: any = alarms?.result ?? null;
+      // 计数优先用分页总数：data 只是当前页（后端默认 page_size=20）。
+      const activeAlarms =
+        alarmResult?.pagination?.totalCount ?? alarmResult?.data?.length ?? 0;
 
       // 将属性存入缓存，SSE 推送时只更新 currentValue
       if (result?.properties?.length) {
@@ -672,7 +789,7 @@ export class DevicesView extends SignalWatcher(LitElement) {
             totalProperties: props.length,
             onlineProperties: props.filter((p: any) => p.currentValue != null || p.value != null).length,
             totalCommands: acts.length,
-            activeAlarms: 0,
+            activeAlarms,
           },
           properties: props,
           commands: acts,
@@ -682,10 +799,10 @@ export class DevicesView extends SignalWatcher(LitElement) {
         this.selectedDevice = result;
       }
     } catch (err: any) {
-      this.error = err.message || "加载物详情失败";
+      if (this.appliedRoute === id) this.error = err.message || "加载物详情失败";
     } finally {
       this.detailLoading = false;
-      this.loading = false;
+      this.initialLoading = false;
     }
   }
 
@@ -801,19 +918,107 @@ export class DevicesView extends SignalWatcher(LitElement) {
   // === Navigation ===
 
 
+  /** 首屏 / 属性变化：routeThingId 优先，路径兜底（独立挂载、直接深链） */
+  private applyRoute() {
+    this.applyDetailOrList(this.routeThingId || this.getThingIdFromPath() || null);
+  }
+
+
+  /** 浏览器前进 / 后退：URL 是唯一事实（app.ts 的 handleRoute 也会同步属性） */
+  private applyLocation() {
+    this.applyDetailOrList(this.getThingIdFromPath() || null);
+  }
+
+
+  private applyDetailOrList(thingId: string | null) {
+    const key = thingId ?? "__list__";
+    if (key === this.appliedRoute) return;
+    this.appliedRoute = key;
+    if (thingId) {
+      void this.loadDeviceDetail(thingId);
+      return;
+    }
+    if (this.selectedDevice) {
+      this.selectedDevice = null;
+      this.detailTab = "properties";
+    }
+    this.detailLoading = false;
+    this.readListStateFromUrl();
+    this.writeListUrl();
+    if (this.viewMode === "tree") void this.loadThingTree();
+    else void this.loadDevices();
+  }
+
+
+  /** 列表 query string 的唯一出口：q / status / protocol / view / page */
+  private listSearch(): string {
+    const params = new URLSearchParams();
+    if (this.searchName) params.set("q", this.searchName);
+    if (this.filterStatus) params.set("status", this.filterStatus);
+    if (this.filterProtocol) params.set("protocol", this.filterProtocol);
+    if (this.viewMode !== "grid") params.set("view", this.viewMode);
+    if (this.page > 1) params.set("page", String(this.page));
+    return params.toString();
+  }
+
+
+  private listUrl(): string {
+    const search = this.listSearch();
+    return search ? `/things?${search}` : "/things";
+  }
+
+
+  private readListStateFromUrl() {
+    if (!window.location.pathname.startsWith("/things")) return;
+    const params = new URLSearchParams(window.location.search);
+    this.searchName = params.get("q") ?? "";
+    this.filterStatus = params.get("status") ?? "";
+    this.filterProtocol = params.get("protocol") ?? "";
+    const view = params.get("view");
+    this.viewMode = view === "table" || view === "tree" ? view : "grid";
+    const page = Number.parseInt(params.get("page") ?? "", 10);
+    this.page = Number.isFinite(page) && page > 0 ? page : 1;
+  }
+
+
+  /** 筛选 / 分页 / 视图模式变化时替换当前历史条目（不新增后退目标） */
+  private writeListUrl() {
+    if (this.routeThingId || this.getThingIdFromPath()) return;
+    const url = this.listUrl();
+    if (`${window.location.pathname}${window.location.search}` === url) return;
+    window.history.replaceState({}, "", url);
+  }
+
+
+  /** 搜索输入 250ms 内不写 URL：每击键 replaceState 会污染历史并拖慢输入。 */
+  private debouncedWriteListUrl() {
+    if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
+    this.searchDebounceTimer = setTimeout(() => {
+      this.searchDebounceTimer = undefined;
+      this.writeListUrl();
+    }, 250);
+  }
+
+
   navigateToDevice(id: string) {
-    window.history.pushState({}, "", `/things/${id}`);
+    window.history.pushState({}, "", `/things/${encodeURIComponent(id)}`);
     window.dispatchEvent(new PopStateEvent("popstate"));
-    this.loadDeviceDetail(id);
   }
 
 
   backToList() {
     this.selectedDevice = null;
     this.detailTab = "properties";
-    window.history.pushState({}, "", "/things");
+    window.history.pushState({}, "", this.listUrl());
     window.dispatchEvent(new PopStateEvent("popstate"));
-    this.loadDevices();
+  }
+
+
+  private setViewMode(mode: ViewMode) {
+    if (this.viewMode === mode) return;
+    this.viewMode = mode;
+    this.writeListUrl();
+    if (mode === "tree") void this.loadThingTree();
   }
 
 
@@ -865,13 +1070,15 @@ export class DevicesView extends SignalWatcher(LitElement) {
     const thingId = this.selectedDevice?.thing?.id;
     if (!thingId) return;
     this.alarmsLoading = true;
+    this.deviceAlarmsError = "";
     try {
-      const res = await alarmApi.getAlarms({ statuses: ["active"], page: 1, pageSize: 50 });
+      const res = await alarmApi.getAlarms({ deviceIds: [thingId], statuses: ["active"], page: 1, pageSize: 50 });
       const alarmData = res.result as any;
       const allAlarms = alarmData?.data || [];
-      this.deviceAlarms = allAlarms.filter((a: any) => a.thingId === thingId);
-    } catch {
+      this.deviceAlarms = allAlarms.filter((a: any) => !a.thingId || a.thingId === thingId);
+    } catch (err: any) {
       this.deviceAlarms = [];
+      this.deviceAlarmsError = err.message || "加载告警失败";
     } finally {
       this.alarmsLoading = false;
     }
@@ -885,12 +1092,14 @@ export class DevicesView extends SignalWatcher(LitElement) {
     const thingId = this.selectedDevice?.thing?.id;
     if (!thingId) return;
     this.rulesLoading = true;
+    this.rulesError = "";
     try {
       const res = await alarmApi.getRules({ thingId });
       const data = res.result;
       this.alarmRules = Array.isArray(data) ? data as AlarmRule[] : [];
-    } catch {
+    } catch (err: any) {
       this.alarmRules = [];
+      this.rulesError = err.message || "加载告警规则失败";
     } finally {
       this.rulesLoading = false;
     }
@@ -1029,15 +1238,20 @@ export class DevicesView extends SignalWatcher(LitElement) {
   }
 
 
-  async deleteRule(rule: AlarmRule) {
-    if (!confirm(`确定删除规则「${rule.name}」吗？`)) return;
-    try {
-      await alarmApi.deleteRule(rule.id);
-      success("规则已删除");
-      await this.loadAlarmRules();
-    } catch (err: any) {
-      toastError(err.message || "删除失败");
-    }
+  deleteRule(rule: AlarmRule) {
+    this.askConfirm({
+      actionName: `确定删除规则「${rule.name}」吗？`,
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await alarmApi.deleteRule(rule.id);
+          success("规则已删除");
+          await this.loadAlarmRules();
+        } catch (err: any) {
+          toastError(err.message || "删除失败");
+        }
+      },
+    });
   }
 
 
@@ -1091,7 +1305,7 @@ export class DevicesView extends SignalWatcher(LitElement) {
     const thingId = this.selectedDevice?.thing?.id;
     if (!thingId) return;
 
-    this.historyLastFocus = document.activeElement ?? undefined;
+    // 焦点归还由 attachModalShell 记录（syncModalShell 在 updated 中接壳）
     this.showHistoryDialog = true;
     this.historyPropertyName = name;
     this.historyPropertyUnit = unit;
@@ -1100,17 +1314,15 @@ export class DevicesView extends SignalWatcher(LitElement) {
     this.historyCustomStart = "";
     this.historyCustomEnd = "";
     this.historyData = [];
+    this.historyError = "";
     this.loadHistoryData();
-    requestAnimationFrame(() => {
-      const overlay = this.querySelector(".modal-overlay[role='dialog']");
-      if (overlay) this.focusFirst(overlay as HTMLElement, 50);
-    });
   }
 
 
   async loadHistoryData() {
     if (!this.historyDeviceId || !this.historyPropertyName) return;
     this.historyLoading = true;
+    this.historyError = "";
 
     let startTime: string | undefined;
     let endTime: string | undefined;
@@ -1158,8 +1370,9 @@ export class DevicesView extends SignalWatcher(LitElement) {
 
       points.sort((a, b) => a.time.localeCompare(b.time));
       this.historyData = points;
-    } catch {
+    } catch (err: any) {
       this.historyData = [];
+      this.historyError = err.message || "加载历史曲线失败";
     } finally {
       this.historyLoading = false;
     }
@@ -1183,17 +1396,13 @@ export class DevicesView extends SignalWatcher(LitElement) {
   closeHistoryDialog() {
     this.showHistoryDialog = false;
     this.historyData = [];
+    this.historyError = "";
     this.historyPropertyName = "";
     this.historyPropertyUnit = "";
     this.historyRange = "1h";
     this.historyCustomStart = "";
     this.historyCustomEnd = "";
     this.historyDeviceId = "";
-    const el = this.historyLastFocus as HTMLElement | undefined;
-    if (el?.focus) {
-      requestAnimationFrame(() => el.focus());
-    }
-    this.historyLastFocus = undefined;
   }
 
 
@@ -1248,7 +1457,6 @@ export class DevicesView extends SignalWatcher(LitElement) {
 
 
   openCreate() {
-    this.modalLastFocus = document.activeElement ?? undefined;
     this.editingDevice = null;
     this.formName = "";
     this.formType = "";
@@ -1267,15 +1475,10 @@ export class DevicesView extends SignalWatcher(LitElement) {
     this.formProfileLoading = false;
     this.formModalTab = 'basic';
     this.showModal = true;
-    requestAnimationFrame(() => {
-      const overlay = this.querySelector(".modal-overlay[role='dialog']");
-      if (overlay) this.focusFirst(overlay as HTMLElement, 50);
-    });
   }
 
 
   async openEdit(d: Thing) {
-    this.modalLastFocus = document.activeElement ?? undefined;
     this.editingDevice = d;
     this.formName = d.name;
     this.formType = d.category || "";
@@ -1324,21 +1527,12 @@ export class DevicesView extends SignalWatcher(LitElement) {
       this.formProfileLoading = false;
       this.requestUpdate();
     }
-    requestAnimationFrame(() => {
-      const overlay = this.querySelector(".modal-overlay[role='dialog']");
-      if (overlay) this.focusFirst(overlay as HTMLElement, 50);
-    });
   }
 
 
   closeModal() {
     this.showModal = false;
     this.editingDevice = null;
-    const el = this.modalLastFocus as HTMLElement | undefined;
-    if (el?.focus) {
-      requestAnimationFrame(() => el.focus());
-    }
-    this.modalLastFocus = undefined;
   }
 
 
@@ -1415,38 +1609,51 @@ export class DevicesView extends SignalWatcher(LitElement) {
   }
 
 
-  async deleteDevice(d: Thing) {
-    if (!confirm(`确定要删除物 "${d.displayName || d.name}" 吗？`)) return;
-    try {
-      await thingApi.delete(d.id);
-      success("物已删除");
-      await this.loadDevices();
-    } catch (err: any) {
-      toastError(err.message || "删除失败");
-    }
+  deleteDevice(d: Thing) {
+    this.askConfirm({
+      actionName: `确定要删除物「${d.displayName || d.name}」吗？`,
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await thingApi.delete(d.id);
+          success("物已删除");
+          await this.loadDevices();
+        } catch (err: any) {
+          toastError(err.message || "删除失败");
+        }
+      },
+    });
   }
 
 
-  async exportDeviceTemplate(d: Thing) {
-    if (!confirm(`将物 "${d.name}" 导出为模板？`)) return;
-    try {
-      const res = await thingApi.exportAsTemplate(d.id);
-      success(`导出成功：模板 ID ${res.result?.templateId ?? ""}`);
-    } catch (e: any) {
-      toastError(e.message || "导出失败");
-    }
+  exportDeviceTemplate(d: Thing) {
+    this.askConfirm({
+      actionName: `将物「${d.name}」导出为模板？`,
+      onConfirm: async () => {
+        try {
+          const res = await thingApi.exportAsTemplate(d.id);
+          success(`导出成功：模板 ID ${res.result?.templateId ?? ""}`);
+        } catch (e: any) {
+          toastError(e.message || "导出失败");
+        }
+      },
+    });
   }
 
 
-  async cloneDevice(d: Thing) {
-    if (!confirm(`克隆物 "${d.name}"？`)) return;
-    try {
-      await thingApi.clone(d.id);
-      success("物克隆成功");
-      this.loadDevices();
-    } catch (e: any) {
-      toastError(e.message || "克隆失败");
-    }
+  cloneDevice(d: Thing) {
+    this.askConfirm({
+      actionName: `克隆物「${d.name}」？`,
+      onConfirm: async () => {
+        try {
+          await thingApi.clone(d.id);
+          success("物克隆成功");
+          this.loadDevices();
+        } catch (e: any) {
+          toastError(e.message || "克隆失败");
+        }
+      },
+    });
   }
 
 
@@ -1526,6 +1733,54 @@ export class DevicesView extends SignalWatcher(LitElement) {
         .loading=${this.confirmLoading}
         @confirm=${this.onConfirmAction}
         @cancel=${this.onCancelConfirm}
+      ></confirm-modal>
+    `;
+  }
+
+
+  /** 危险操作确认（删除 / 克隆 / 导出 / 移除），替代 window.confirm */
+  private askConfirm(opts: {
+    actionName: string;
+    danger?: boolean;
+    onConfirm: () => void | Promise<void>;
+  }) {
+    this.confirmActionName = opts.actionName;
+    this.confirmDanger = !!opts.danger;
+    this.pendingConfirm = opts.onConfirm;
+    this.confirmOpen = true;
+  }
+
+
+  private async onConfirmAccepted() {
+    const run = this.pendingConfirm;
+    this.pendingConfirm = null;
+    this.confirmOpen = false;
+    if (!run) return;
+    this.confirmLoading = true;
+    try {
+      await run();
+    } finally {
+      this.confirmLoading = false;
+    }
+  }
+
+
+  private onConfirmRejected() {
+    this.pendingConfirm = null;
+    this.confirmOpen = false;
+  }
+
+
+  renderPendingConfirm() {
+    return html`
+      <confirm-modal
+        .open=${this.confirmOpen}
+        .actionName=${this.confirmActionName}
+        .parameters=${this.confirmNoParams}
+        .danger=${this.confirmDanger}
+        .loading=${this.confirmLoading}
+        @confirm=${this.onConfirmAccepted}
+        @cancel=${this.onConfirmRejected}
       ></confirm-modal>
     `;
   }
@@ -1786,7 +2041,7 @@ export class DevicesView extends SignalWatcher(LitElement) {
 
 
   render() {
-    if (this.loading) {
+    if (this.initialLoading) {
       return html`
         <div class="page-loading">
           <span class="loading-spinner"></span>
@@ -1799,13 +2054,22 @@ export class DevicesView extends SignalWatcher(LitElement) {
       return html`
         <div class="page-error">
           <div class="page-error__message">${this.error}</div>
-          <button class="btn btn--primary" @click=${() => this.selectedDevice ? this.loadDeviceDetail(this.selectedDevice.thing.id) : this.loadDevices()}>重试</button>
+          <button class="btn btn--primary" @click=${() => this.retryError()}>重试</button>
+        </div>
+      `;
+    }
+
+    if (this.detailLoading && !this.selectedDevice) {
+      return html`
+        <div class="page-loading">
+          <span class="loading-spinner"></span>
+          <span>加载中...</span>
         </div>
       `;
     }
 
     if (this.selectedDevice) {
-      return html`${this.renderDeviceDetail()}${this.renderConfirmModal()}`;
+      return html`${this.renderDeviceDetail()}${this.renderConfirmModal()}${this.renderPendingConfirm()}`;
     }
 
     const ws = getWorkspaceId() ?? '';
@@ -1823,7 +2087,23 @@ export class DevicesView extends SignalWatcher(LitElement) {
           : nothing
       }
       ${this.renderConfirmModal()}
+      ${this.renderPendingConfirm()}
     `;
+  }
+
+
+  /** 详情加载失败时按 URL 的 thingId 重试（不回列表） */
+  private getThingIdFromPath(): string {
+    const match = window.location.pathname.match(/^\/things\/([^/?#]+)/);
+    return match ? decodeURIComponent(match[1]) : "";
+  }
+
+
+  /** 只按 URL 判定错误页重试方向：残留的 detailThingId 会把详情拉回列表 URL 之下。 */
+  private retryError() {
+    const thingId = this.getThingIdFromPath();
+    if (thingId) void this.loadDeviceDetail(thingId);
+    else void this.loadDevices();
   }
 
   renderToolbar() {
@@ -1834,7 +2114,7 @@ export class DevicesView extends SignalWatcher(LitElement) {
             type="text"
             placeholder="搜索物名称..."
             .value=${this.searchName}
-            @input=${(e: Event) => { this.searchName = (e.target as HTMLInputElement).value; }}
+            @input=${(e: Event) => { this.searchName = (e.target as HTMLInputElement).value; this.debouncedWriteListUrl(); }}
             @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter") { this.page = 1; this.loadDevices(); } }}
           />
         </div>
@@ -1854,22 +2134,25 @@ export class DevicesView extends SignalWatcher(LitElement) {
           <option value="snmp">SNMP</option>
         </select>
         <div class="toolbar__spacer"></div>
-        <div class="view-toggle">
+        <div class="view-toggle" role="group" aria-label="视图切换">
           <button
             class="btn btn--ghost btn--sm view-toggle__btn ${this.viewMode === 'table' ? 'view-toggle__btn--active' : ''}"
-            @click=${() => { this.viewMode = "table"; }}
+            @click=${() => this.setViewMode("table")}
             title="列表视图"
-          >&#9776;</button>
+            aria-label="列表视图"
+          ><span aria-hidden="true">${icon("list")}</span></button>
           <button
             class="btn btn--ghost btn--sm view-toggle__btn ${this.viewMode === 'grid' ? 'view-toggle__btn--active' : ''}"
-            @click=${() => { this.viewMode = "grid"; }}
+            @click=${() => this.setViewMode("grid")}
             title="卡片视图"
-          >&#9638;</button>
+            aria-label="卡片视图"
+          ><span aria-hidden="true">${icon("grid")}</span></button>
           <button
             class="btn btn--ghost btn--sm view-toggle__btn ${this.viewMode === 'tree' ? 'view-toggle__btn--active' : ''}"
-            @click=${() => { this.viewMode = "tree"; void this.loadThingTree(); }}
+            @click=${() => this.setViewMode("tree")}
             title="树视图"
-          >🌲</button>
+            aria-label="树视图"
+          ><span aria-hidden="true">${icon("tree")}</span></button>
         </div>
         <button class="btn btn--primary" @click=${this.openWizard}>新建物</button>
         <button class="btn btn--outline" @click=${() => { this.showTemplates = true; }}>模板库</button>
@@ -1880,12 +2163,22 @@ export class DevicesView extends SignalWatcher(LitElement) {
 
 
   renderDeviceList() {
+    const hideContent = !!this.listError && this.devices.length === 0 && this.viewMode !== "tree";
     return html`
       <div class="device-list">
         ${this.renderToolbar()}
-        <div class="device-list__content">
-          ${this.viewMode === "tree" ? this.renderTreeView() : this.viewMode === "table" ? this.renderTableView() : this.renderGridView()}
-        </div>
+        ${this.refreshing ? html`<div class="state-refreshing" aria-hidden="true"></div>` : nothing}
+        ${this.listError
+          ? html`<div class="state-error" role="alert">
+              <span class="state-error__message">${this.listError}</span>
+              <button class="state-error__retry" @click=${() => this.viewMode === "tree" ? this.loadThingTree() : this.loadDevices()}>重试</button>
+            </div>`
+          : nothing}
+        ${hideContent
+          ? nothing
+          : html`<div class="device-list__content">
+              ${this.viewMode === "tree" ? this.renderTreeView() : this.viewMode === "table" ? this.renderTableView() : this.renderGridView()}
+            </div>`}
         ${this.viewMode === "tree" ? nothing : this.renderPagination()}
         ${this.showModal ? this.renderModal() : nothing}
         ${this.showWizard ? this.renderWizard() : nothing}
@@ -1897,6 +2190,36 @@ export class DevicesView extends SignalWatcher(LitElement) {
           : nothing}
       </div>
     `;
+  }
+
+
+  /** 三种视图共用的空态：「筛选无结果」与「暂无物」分开 */
+  private renderListEmpty() {
+    const filtered = !!(this.searchName || this.filterStatus || this.filterProtocol);
+    if (filtered) {
+      return html`
+        <div class="state-empty state-empty--filtered">
+          <div class="state-empty__desc">没有符合筛选条件的物</div>
+          <button class="state-empty__action" @click=${this.clearFilters}>清除筛选</button>
+        </div>
+      `;
+    }
+    return html`
+      <div class="state-empty">
+        <div class="state-empty__title">暂无物</div>
+        <div class="state-empty__desc">创建第一个物，开始接入设备、空间或产线</div>
+        <button class="state-empty__action" @click=${this.openWizard}>新建物</button>
+      </div>
+    `;
+  }
+
+
+  private clearFilters() {
+    this.searchName = "";
+    this.filterStatus = "";
+    this.filterProtocol = "";
+    this.page = 1;
+    void this.loadDevices();
   }
 
 
@@ -1946,13 +2269,17 @@ export class DevicesView extends SignalWatcher(LitElement) {
       return html`<div class="page-loading"><span class="loading-spinner"></span><span>加载物树中...</span></div>`;
     }
     if (this.treeError) {
-      return html`<div class="page-error">
-        <div class="page-error__message">${this.treeError}</div>
-        <button class="btn btn--primary" @click=${() => this.loadThingTree()}>重试</button>
+      return html`<div class="state-error" role="alert">
+        <span class="state-error__message">${this.treeError}</span>
+        <button class="state-error__retry" @click=${() => this.loadThingTree()}>重试</button>
       </div>`;
     }
     if (!this.treeNodes.length) {
-      return html`<div class="empty-hint--sm">暂无物，点击「新建物」创建根节点</div>`;
+      return html`<div class="state-empty">
+        <div class="state-empty__title">暂无物</div>
+        <div class="state-empty__desc">创建根节点后，可在树上继续挂空间或设备</div>
+        <button class="state-empty__action" @click=${this.openWizard}>新建物</button>
+      </div>`;
     }
     return html`<div class="card" style="padding: var(--space-3, 12px);">
       ${this.treeTruncated
@@ -1965,6 +2292,9 @@ export class DevicesView extends SignalWatcher(LitElement) {
 
   renderTableView() {
     const devices = this.devices;
+    if (devices.length === 0) {
+      return html`<div class="card">${this.renderListEmpty()}</div>`;
+    }
     return html`
       <div class="card table-container">
         <table class="data-table">
@@ -2018,7 +2348,7 @@ export class DevicesView extends SignalWatcher(LitElement) {
     const devices = this.devices;
     if (devices.length === 0) {
       return html`
-        <div class="card empty-hint">暂无物</div>
+        <div class="card">${this.renderListEmpty()}</div>
       `;
     }
     return html`
@@ -2128,7 +2458,7 @@ export class DevicesView extends SignalWatcher(LitElement) {
           <!-- Header -->
           <div class="device-card__header">
             <div class="device-card__header-left">
-              <span class="status-dot status-dot--sm" style="background: ${this.statusColor(d.status)};" aria-label="${this.statusLabel(d.status)}"></span>
+              <span class="status-dot status-dot--sm" style="background: ${this.statusColor(d.status)};" aria-hidden="true"></span>
               <span class="status-badge__label">${this.statusLabel(d.status)}</span>
               <span class="device-card__title" title="${d.displayName || d.name}">${d.displayName || d.name}</span>
               ${d.linked_gateway ? html`<span class="device-card__gateway-tag">via gateway</span>` : nothing}
@@ -2188,7 +2518,7 @@ export class DevicesView extends SignalWatcher(LitElement) {
                 +${hiddenTagCount}
               </span>
             ` : nothing}
-            ${deviceTags.length === 0 ? html`<span class="inline-muted" style="font-size: 12px;">无标签</span>` : nothing}
+            ${deviceTags.length === 0 ? html`<span class="inline-muted" style="font-size: var(--text-xs);">无标签</span>` : nothing}
             <button
               class="btn btn--ghost btn--sm tag-btn--edit-card"
               title="管理标签"
@@ -2207,15 +2537,20 @@ export class DevicesView extends SignalWatcher(LitElement) {
   // === Resource Modal (unified: upload + pick existing) ===
 
 
-  async removeKnowledgeDoc(doc: any) {
-    if (!confirm(`确定移除「${doc.name || doc.filePath || '文档'}」？`)) return;
+  removeKnowledgeDoc(doc: any) {
     const thingId = this.selectedDevice?.thing?.id;
     if (!thingId || !doc.id) return;
-    try {
-      await thingApi.detachResource(thingId, doc.id);
-      success('已移除');
-      await this.loadDeviceDetail(thingId);
-    } catch (err: any) { toastError(err.message || '移除失败'); }
+    this.askConfirm({
+      actionName: `确定移除「${doc.name || doc.filePath || '文档'}」？`,
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await thingApi.detachResource(thingId, doc.id);
+          success('已移除');
+          await this.loadDeviceDetail(thingId);
+        } catch (err: any) { toastError(err.message || '移除失败'); }
+      },
+    });
   }
 
 
@@ -2223,14 +2558,15 @@ export class DevicesView extends SignalWatcher(LitElement) {
     if (this._editDescValue === (doc.description || '')) { this.editingDescId = null; return; }
     const wsId = (this.selectedDevice?.thing as any)?.workspaceId || 'default';
     try {
-      await fetch(`/api/v1/workspaces/${wsId}/resources/${doc.id}`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('auth-token') || ''}` },
-        body: JSON.stringify({ description: this._editDescValue || null }),
+      await apiPut(`/workspaces/${wsId}/resources/${doc.id}`, {
+        description: this._editDescValue || null,
       });
       doc.description = this._editDescValue || null;
       this.editingDescId = null;
       this.requestUpdate();
-    } catch {}
+    } catch (err: any) {
+      toastError(err.message || '保存描述失败');
+    }
   }
 
 
@@ -2283,17 +2619,16 @@ export class DevicesView extends SignalWatcher(LitElement) {
     this._docTagSaveTimer = setTimeout(async () => {
       const docId = this.editingDocId;
       const wsId = (this.selectedDevice?.thing as any)?.workspaceId || 'default';
-      const res = await fetch(`/api/v1/workspaces/${wsId}/resources/${docId}`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('auth-token') || ''}` },
-        body: JSON.stringify({ tags: this.editingDocTags }),
-      }).then(r => r.json()).catch(() => null);
-      // Update local state immediately
-      if (res?.code === 0) {
+      try {
+        await apiPut(`/workspaces/${wsId}/resources/${docId}`, { tags: this.editingDocTags });
+        // Update local state immediately
         const idx = ((this.selectedDevice as any)?.knowledgeDocs || []).findIndex((d: any) => d.id === docId);
         if (idx >= 0) {
           (this.selectedDevice as any).knowledgeDocs[idx].tags = JSON.stringify(this.editingDocTags);
           this.requestUpdate();
         }
+      } catch (err: any) {
+        toastError(err.message || '保存标签失败');
       }
     }, 300);
   }
@@ -2324,7 +2659,7 @@ export class DevicesView extends SignalWatcher(LitElement) {
             ` : nothing;
           })}
           ${this.editingDocTags.length === 0 && !showCreate ? html`
-            <div style="padding:var(--space-2);font-size:12px;color:var(--muted);text-align:center;">输入标签名称，按回车添加</div>
+            <div style="padding:var(--space-2);font-size:var(--text-xs);color:var(--muted);text-align:center;">输入标签名称，按回车添加</div>
           ` : nothing}
         </div>
       </div>
@@ -2429,7 +2764,7 @@ export class DevicesView extends SignalWatcher(LitElement) {
 
   renderResourceModal() {
     return html`
-      <div class="modal-overlay" role="dialog" aria-modal="true" @click=${this.closeResourceModal} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Escape') this.closeResourceModal(); }}>
+      <div class="modal-overlay resource-modal-overlay" role="dialog" aria-modal="true" @click=${this.closeResourceModal}>
         <div class="modal" style="max-width:520px;" @click=${(e: Event) => e.stopPropagation()}>
           <div class="modal-header">
             <span>添加文档</span>
@@ -2517,12 +2852,6 @@ export class DevicesView extends SignalWatcher(LitElement) {
   }
 
 
-  levelLabel2(level: string): string {
-    const m: Record<string, string> = { Info: "信息", Warning: "警告", Error: "错误", Critical: "严重", info: "信息", warning: "警告", error: "错误", critical: "严重" };
-    return m[level] || level;
-  }
-
-
   statusLabel2(status: string): string {
     const s = status?.toLowerCase();
     const m: Record<string, string> = { active: "活跃", acknowledged: "已确认", resolved: "已解决", suppressed: "已抑制" };
@@ -2555,10 +2884,9 @@ export class DevicesView extends SignalWatcher(LitElement) {
     ];
 
     return html`
-      <div class="modal-overlay device-edit-overlay" role="dialog" aria-modal="true"
+      <div class="modal-overlay device-edit-overlay rule-edit-overlay" role="dialog" aria-modal="true"
         aria-label=${isEdit ? "编辑告警规则" : "添加告警规则"}
-        @click=${this.closeRuleModal}
-        @keydown=${(e: KeyboardEvent) => { if (e.key === "Escape") this.closeRuleModal(); }}>
+        @click=${this.closeRuleModal}>
         <div class="device-edit-dialog" style="max-width: 600px;" @click=${(e: Event) => e.stopPropagation()}>
           <!-- Header -->
           <div class="device-edit-header">
@@ -2718,7 +3046,7 @@ export class DevicesView extends SignalWatcher(LitElement) {
                     <button class="level-chip ${this.ruleFormLevel === lvl ? 'level-chip--active' : ''}"
                       style="--chip-color: ${colors[lvl] || 'var(--muted)'};"
                       @click=${() => { this.ruleFormLevel = lvl; }}>
-                      ${this.levelLabel2(lvl)}
+                      ${levelLabel(lvl)}
                     </button>
                   `;
                 })}
@@ -2781,10 +3109,9 @@ export class DevicesView extends SignalWatcher(LitElement) {
     ];
 
     return html`
-      <div class="modal-overlay device-edit-overlay" role="dialog" aria-modal="true"
+      <div class="modal-overlay device-edit-overlay thing-edit-overlay" role="dialog" aria-modal="true"
         aria-label="${isEdit ? '编辑物' : '新建物'}"
-        @click=${this.closeModal}
-        @keydown=${(e: KeyboardEvent) => this.handleModalKeydown(e, this.closeModal)}>
+        @click=${this.closeModal}>
         <div class="device-edit-dialog" @click=${(e: Event) => e.stopPropagation()}>
           <!-- Header -->
           <div class="device-edit-header">

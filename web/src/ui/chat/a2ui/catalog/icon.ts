@@ -1,6 +1,17 @@
 import { html, svg, type TemplateResult } from "lit";
+import { icon, type IconName } from "../../../icons.js";
 
 type SvgIconDef = [string, TemplateResult];
+
+/** 旧会话可能仍发这些名字；统一映射到 web/src/ui/icons.ts 的 SVG 图标。 */
+const LEGACY_ICON_NAMES: Record<string, IconName> = {
+  home: "home",
+  heart: "heart",
+  link: "link",
+  download: "download",
+  upload: "upload",
+  copy: "copy",
+};
 
 const SVG_ICONS: Record<string, SvgIconDef> = {
   info:        ["0 0 20 20", svg`<circle cx="10" cy="10" r="9" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="10" y1="6" x2="10" y2="6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="10" y1="9" x2="10" y2="14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`],
@@ -47,14 +58,15 @@ export function renderA2uiIcon(data: Record<string, unknown>): TemplateResult {
   if (def) {
     const [viewBox, content] = def;
     return html`<span class="a2ui-icon a2ui-icon--${size}">
-      <svg viewBox=${viewBox} xmlns="http://www.w3.org/2000/svg" class="a2ui-icon__svg">${content}</svg>
+      <svg viewBox=${viewBox} xmlns="http://www.w3.org/2000/svg" class="a2ui-icon__svg" aria-hidden="true">${content}</svg>
     </span>`;
   }
 
-  // Fallback: try emoji map for backward compat
-  const EMOJI_FALLBACK: Record<string, string> = {
-    home: "⌂", heart: "♥", link: "🔗", download: "⬇", upload: "⬆", copy: "📋",
-  };
-  const fallback = EMOJI_FALLBACK[name] || name;
-  return html`<span class="a2ui-icon a2ui-icon--${size} a2ui-icon--emoji">${fallback}</span>`;
+  // Backward compat: in-flight sessions may still use the old icon names.
+  const legacy = LEGACY_ICON_NAMES[name];
+  if (legacy) {
+    return html`<span class="a2ui-icon a2ui-icon--${size}">${icon(legacy)}</span>`;
+  }
+
+  return html`<span class="a2ui-icon a2ui-icon--${size}">${name}</span>`;
 }

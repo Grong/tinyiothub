@@ -94,6 +94,12 @@ export interface StoryStep {
   planDiff?: StoryPlanDiff;
   /** Loaded skill metadata; rendered by the skill tool-view component. */
   skill?: { name: string; title: string; description: string };
+  /** The skill's one-sentence conclusion from skill/completed. */
+  skillConclusion?: string;
+  /** completed | skipped | blocked. */
+  skillOutcome?: string;
+  skillCompletedAt?: string;
+  skillAuto?: boolean;
   /** Tool result as stored on the event, shown only when the step is expanded. */
   rawResult?: string;
 }
@@ -122,6 +128,9 @@ export interface StorySection {
   steps: StoryStep[];
   /** AI 的完整结论文本（markdown）。 */
   conclusion: string;
+  /** 本轮第一段 AI 说明（中间叙述），用于开场计划卡；不参与结论。 */
+  opening?: string;
+  openingAt?: string;
   /** AI 私有推理，只在“判断依据”里展开。 */
   reasoning: string;
   findingCount: number;
@@ -670,6 +679,10 @@ export function buildStory(
         const section = current ?? ensureSection(part.at);
         // Only the latest assistant settlement is the turn conclusion;
         // intermediate step narration must not become a premature summary.
+        if (!section.opening) {
+          section.opening = part.text;
+          section.openingAt = part.at;
+        }
         section.conclusion = part.text;
         break;
       }
@@ -777,7 +790,7 @@ export function buildStory(
       case 'skill': {
         const section = current ?? ensureSection(part.at);
         const copy = skillDisplay(part.name, part.title, part.description);
-        section.steps.push({
+        const step: StoryStep = {
           id: part.id,
           title: `应用「${copy.title}」作业规范`,
           detail: copy.description || (part.version ? `版本 ${part.version}` : '已载入'),
@@ -788,7 +801,14 @@ export function buildStory(
           viewKey: 'skill.load',
           visionIds: [],
           skill: { name: part.name, title: copy.title, description: copy.description },
-        });
+        };
+        if (part.summary) {
+          step.skillConclusion = part.summary;
+          step.skillOutcome = part.outcome;
+          step.skillCompletedAt = part.completedAt;
+          step.skillAuto = part.auto;
+        }
+        section.steps.push(step);
         break;
       }
       case 'subagent': {
@@ -937,6 +957,13 @@ export function buildStory(
 
   // 右栏只回答“最近一轮发生了什么”。若最新一轮只有文字（例如追问），
   // 回退到最近一轮真正查看了设备/画面的章节。
+  for (const section of sections) {
+    if (section.opening && section.opening === section.conclusion) {
+      section.opening = undefined;
+      section.openingAt = undefined;
+    }
+  }
+
   const latestSection =
     [...sections]
       .reverse()

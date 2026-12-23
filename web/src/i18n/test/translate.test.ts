@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { i18n, t } from "../lib/translate";
+import { loadLazyLocaleTranslation } from "../lib/registry";
 
 describe("i18n", () => {
   beforeEach(async () => {
@@ -8,8 +9,32 @@ describe("i18n", () => {
     await i18n.setLocale("en");
   });
 
-  it("should return the key if translation is missing", () => {
-    expect(t("non.existent.key")).toBe("non.existent.key");
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("warns once for a missing key and never returns a dotted key", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(t("test.missing.dotted")).toBe("dotted");
+    expect(t("test.missing.dotted")).toBe("dotted");
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain("test.missing.dotted");
+  });
+
+  it("falls back to zh-CN before en and warns once", async () => {
+    const zh = await loadLazyLocaleTranslation("zh-CN");
+    expect(zh).not.toBeNull();
+    i18n.registerTranslation("zh-CN", { ...zh!, testOnly: { fallback: "中文回退" } });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(t("testOnly.fallback")).toBe("中文回退");
+      expect(t("testOnly.fallback")).toBe("中文回退");
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      i18n.registerTranslation("zh-CN", zh!);
+    }
   });
 
   it("should return the correct English translation", () => {

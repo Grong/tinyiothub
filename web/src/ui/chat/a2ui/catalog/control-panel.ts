@@ -11,6 +11,10 @@ export function renderControlPanel(
   return html`
     <div class="a2ui-control-panel">
       <div class="a2ui-control-panel__header">控制面板: ${deviceName}</div>
+      <div
+        class="a2ui-control-panel__notice"
+        style="margin: -6px 0 12px; font-size: var(--text-2xs); color: var(--muted);"
+      >此面板由 AI 生成，操作需经审批</div>
 
       ${controls.map((ctrl) => {
         const type = safeStr(ctrl.type, "button");
@@ -81,14 +85,15 @@ export function renderControlPanel(
 
         // Default: button
         const variant = safeStr(ctrl.variant, "primary");
-        const confirmMsg = safeStr(ctrl.confirmMessage, "");
 
         return html`
           <div class="a2ui-control-panel__field">
             <button class="a2ui-btn a2ui-btn--${variant}"
                     @click=${() => {
-                      if (confirmMsg && !confirm(confirmMsg)) return;
-                      if (onAction) onAction(id, {});
+                      // No native confirm(): the model writes the copy. The action
+                      // id goes to the host whitelist, which refuses anything that
+                      // is not a navigation and shows a system notice instead.
+                      if (onAction) onAction(id, { value: null });
                     }}>
               ${label}
             </button>

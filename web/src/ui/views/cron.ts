@@ -10,12 +10,20 @@ import type {
   CreateJobRequest,
 } from "../../types/index.js";
 import { success, error as toastError } from "../components/toast.js";
+import { attachModalShell } from "../shared/modal-shell.js";
+import { formatDateTime } from "../shared/format.js";
+import "./confirm-modal.js";
 
 const JOB_TYPE_LABELS: Record<string, string> = {
   http: "HTTP 请求",
   script: "脚本执行",
   device_command: "物命令",
   sql: "SQL 查询",
+};
+
+const TRIGGER_TYPE_LABELS: Record<string, string> = {
+  schedule: "定时触发",
+  manual: "手动触发",
 };
 
 const JOB_TYPE_ICONS: Record<string, string> = {
@@ -45,7 +53,7 @@ function formatRelativeTime(dateStr?: string): string {
   if (hours < 24) return `${hours}小时前`;
   const days = Math.floor(hours / 24);
   if (days < 30) return `${days}天前`;
-  return dateStr.slice(0, 16);
+  return formatDateTime(dateStr);
 }
 
 function formatNextRun(dateStr?: string): string {
@@ -127,11 +135,14 @@ function humanReadableCron(cron: string): string {
 
 @customElement("view-cron")
 export class CronView extends LitElement {
-  @state() loading = true;
-  @state() error = "";
+  @state() initialLoading = true;
+  @state() refreshing = false;
+  @state() listError: string | null = null;
   @state() jobs: Job[] = [];
   @state() statistics: JobStatistics | null = null;
   @state() searchQuery = "";
+  /** 输入框的即时值：重渲染时不能回退到防抖后的 searchQuery */
+  @state() searchInput = "";
   @state() filterType = "";
   @state() filterStatus = ""; // "enabled" | "disabled" | "running" | ""
 
@@ -175,7 +186,17 @@ export class CronView extends LitElement {
   // Devices list for device_command type
   @state() devices: Array<{ id: string; name: string }> = [];
 
-  private modalLastFocus?: Element;
+  // 危险操作确认（confirm-modal）
+  @state() confirmOpen = false;
+  @state() confirmLoading = false;
+  @state() confirmActionName = "";
+  @state() confirmThingName = "";
+  @state() confirmDanger = false;
+  private pendingConfirm: (() => void | Promise<void>) | null = null;
+  private readonly confirmNoParams: Record<string, string> = {};
+
+  private modalShell?: () => void;
+  private shellSuspendedForConfirm = false;
   private searchDebounceTimer?: ReturnType<typeof setTimeout>;
 
   createRenderRoot() {
@@ -193,7 +214,27 @@ export class CronView extends LitElement {
     if (this.searchDebounceTimer) {
       clearTimeout(this.searchDebounceTimer);
     }
+    this.detachModalShell();
     this.unlockScroll();
+  }
+
+  updated() {
+    if (!this.shellSuspendedForConfirm && this.showModal && !this.modalShell) {
+      const overlay = this.querySelector<HTMLElement>(".cron-modal-overlay");
+      if (overlay) {
+        this.modalShell = attachModalShell(overlay, {
+          label: this.editingJob ? "编辑定时任务" : "新建定时任务",
+          onClose: () => this.closeModal(),
+        });
+      }
+    } else if (!this.showModal && this.modalShell) {
+      this.detachModalShell();
+    }
+  }
+
+  private detachModalShell() {
+    this.modalShell?.();
+    this.modalShell = undefined;
   }
 
   private lockScroll() {
@@ -205,8 +246,8 @@ export class CronView extends LitElement {
   }
 
   async loadData() {
-    this.loading = true;
-    this.error = "";
+    if (!this.initialLoading) this.refreshing = true;
+    this.listError = null;
     try {
       const [jobsRes, statsRes] = await Promise.all([
         cronApi.getJobs(),
@@ -215,9 +256,10 @@ export class CronView extends LitElement {
       this.jobs = jobsRes.result || [];
       this.statistics = statsRes.result || null;
     } catch (err: any) {
-      this.error = err.message || "加载定时任务失败";
+      this.listError = err.message || "加载定时任务失败";
     } finally {
-      this.loading = false;
+      this.initialLoading = false;
+      this.refreshing = false;
     }
   }
 
@@ -321,7 +363,6 @@ export class CronView extends LitElement {
   // === Modal ===
 
   openCreate() {
-    this.modalLastFocus = document.activeElement ?? undefined;
     this.editingJob = null;
     this.formName = "";
     this.formDescription = "";
@@ -340,14 +381,9 @@ export class CronView extends LitElement {
     this.showModal = true;
     this.takeFormSnapshot();
     this.lockScroll();
-    requestAnimationFrame(() => {
-      const overlay = this.querySelector(".modal-overlay[role='dialog']");
-      if (overlay) this.focusFirst(overlay as HTMLElement, 50);
-    });
   }
 
   openEdit(job: Job) {
-    this.modalLastFocus = document.activeElement ?? undefined;
     this.editingJob = job;
     this.formName = job.name;
     this.formDescription = job.description || "";
@@ -366,25 +402,86 @@ export class CronView extends LitElement {
     this.showModal = true;
     this.takeFormSnapshot();
     this.lockScroll();
-    requestAnimationFrame(() => {
-      const overlay = this.querySelector(".modal-overlay[role='dialog']");
-      if (overlay) this.focusFirst(overlay as HTMLElement, 50);
-    });
   }
 
+  /** 用户主动关闭：表单已改则先弹确认 */
   closeModal() {
     if (this.hasUnsavedChanges()) {
-      if (!confirm("有未保存的更改，确定要放弃吗？")) return;
+      this.askConfirm({
+        actionName: "放弃未保存的更改",
+        danger: true,
+        onConfirm: () => this.dismissModal(),
+      });
+      return;
     }
+    this.dismissModal();
+  }
+
+  private dismissModal() {
+    this.detachModalShell();
+    this.shellSuspendedForConfirm = false;
     this.showModal = false;
     this.editingJob = null;
     this.formSnapshot = null;
     this.unlockScroll();
-    const el = this.modalLastFocus as HTMLElement | undefined;
-    if (el?.focus) {
-      requestAnimationFrame(() => el.focus());
+  }
+
+  // === 危险操作确认（confirm-modal） ===
+
+  private askConfirm(opts: {
+    actionName: string;
+    thingName?: string;
+    danger?: boolean;
+    onConfirm: () => void | Promise<void>;
+  }) {
+    // 外壳会给兄弟节点加 inert，确认框会被一起禁掉；先挂起外壳，取消时再挂回。
+    if (this.modalShell) {
+      this.detachModalShell();
+      this.shellSuspendedForConfirm = true;
     }
-    this.modalLastFocus = undefined;
+    this.confirmActionName = opts.actionName;
+    this.confirmThingName = opts.thingName ?? "";
+    this.confirmDanger = !!opts.danger;
+    this.pendingConfirm = opts.onConfirm;
+    this.confirmOpen = true;
+  }
+
+  private async onConfirmAccepted() {
+    const run = this.pendingConfirm;
+    this.pendingConfirm = null;
+    this.confirmOpen = false;
+    this.shellSuspendedForConfirm = false;
+    if (!run) return;
+    this.confirmLoading = true;
+    try {
+      await run();
+    } finally {
+      this.confirmLoading = false;
+    }
+  }
+
+  private onConfirmRejected() {
+    this.pendingConfirm = null;
+    this.confirmOpen = false;
+    if (this.shellSuspendedForConfirm) {
+      this.shellSuspendedForConfirm = false;
+      this.requestUpdate();
+    }
+  }
+
+  renderConfirmModal() {
+    return html`
+      <confirm-modal
+        .open=${this.confirmOpen}
+        .actionName=${this.confirmActionName}
+        .thingName=${this.confirmThingName}
+        .parameters=${this.confirmNoParams}
+        .danger=${this.confirmDanger}
+        .loading=${this.confirmLoading}
+        @confirm=${this.onConfirmAccepted}
+        @cancel=${this.onConfirmRejected}
+      ></confirm-modal>
+    `;
   }
 
   private takeFormSnapshot() {
@@ -490,6 +587,8 @@ export class CronView extends LitElement {
         await cronApi.createJob(payload);
         success("定时任务已创建");
       }
+      // 保存成功后不是「放弃未保存的更改」：清掉快照再关闭，避免误弹确认。
+      this.formSnapshot = null;
       this.closeModal();
       await this.loadData();
     } catch (err: any) {
@@ -509,7 +608,26 @@ export class CronView extends LitElement {
     }
   }
 
-  async runJob(job: Job) {
+  runJob(job: Job) {
+    if (this.runningJobId === job.id) return;
+    if (job.jobType === "device_command") {
+      this.askConfirm({
+        actionName: `立即运行「${job.name}」并直接下发物命令`,
+        thingName: this.deviceName(job.targetThingId),
+        danger: true,
+        onConfirm: () => this.executeJob(job),
+      });
+      return;
+    }
+    void this.executeJob(job);
+  }
+
+  private deviceName(thingId?: string): string {
+    if (!thingId) return "";
+    return this.devices.find((d) => d.id === thingId)?.name || thingId;
+  }
+
+  private async executeJob(job: Job) {
     if (this.runningJobId === job.id) return;
     this.runningJobId = job.id;
     try {
@@ -526,90 +644,62 @@ export class CronView extends LitElement {
     }
   }
 
-  async deleteJob(job: Job) {
-    if (!confirm(`确定要删除定时任务 "${job.name}" 吗？`)) return;
-    try {
-      await cronApi.deleteJob(job.id);
-      success("任务已删除");
-      if (this.executionsJobId === job.id) {
-        this.showExecutionsPanel = false;
-        this.executionsJobId = null;
-        this.executions = [];
-      }
-      await this.loadData();
-    } catch (err: any) {
-      toastError(err.message || "删除失败");
-    }
-  }
-
-  // === Focus management ===
-
-  private focusFirst(container: HTMLElement, delay = 0) {
-    setTimeout(() => {
-      const el = container.querySelector<HTMLElement>(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      );
-      el?.focus();
-    }, delay);
-  }
-
-  private handleModalKeydown(e: KeyboardEvent, closeFn: () => void) {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      closeFn();
-      return;
-    }
-    if (e.key !== "Tab") return;
-    const container = e.currentTarget as HTMLElement;
-    if (!container) return;
-    const focusables = Array.from(
-      container.querySelectorAll<HTMLElement>(
-        'a[href], button, textarea, input:not([type="hidden"]), select, [tabindex]:not([tabindex="-1"])'
-      )
-    ).filter((el) => !el.hasAttribute("disabled") && (el as HTMLElement).offsetParent !== null);
-    if (focusables.length === 0) return;
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    if (e.shiftKey) {
-      if (document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      }
-    } else {
-      if (document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
+  deleteJob(job: Job) {
+    this.askConfirm({
+      actionName: `删除定时任务「${job.name}」`,
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await cronApi.deleteJob(job.id);
+          success("任务已删除");
+          if (this.executionsJobId === job.id) {
+            this.showExecutionsPanel = false;
+            this.executionsJobId = null;
+            this.executions = [];
+          }
+          await this.loadData();
+        } catch (err: any) {
+          toastError(err.message || "删除失败");
+        }
+      },
+    });
   }
 
   // === Render ===
 
   render() {
-    if (this.loading) {
+    if (this.initialLoading) {
       return this.renderSkeletons();
     }
 
-    if (this.error) {
-      return html`
-        <div class="page-error" role="alert" aria-live="assertive">
-          <div class="page-error__message">${this.error}</div>
-          <button class="btn btn--primary" @click=${this.loadData}>重试</button>
-        </div>
-      `;
-    }
+    const errorBar = this.listError
+      ? html`
+          <div class="state-error" role="alert">
+            <span class="state-error__message">${this.listError}</span>
+            <button class="btn btn--ghost btn--sm state-error__retry" @click=${() => this.loadData()}>
+              重试
+            </button>
+          </div>
+        `
+      : nothing;
+    const refreshingBar = this.refreshing
+      ? html`<div class="state-refreshing" role="progressbar" aria-label="刷新中"></div>`
+      : nothing;
 
     return html`
       ${this.renderStats()}
       <div class="cron-layout">
         <div class="cron-main">
           ${this.renderToolbar()}
+          ${refreshingBar}
+          ${errorBar}
           ${this.renderJobList()}
           ${this.renderJobCards()}
         </div>
         ${this.showExecutionsPanel ? this.renderExecutionsPanel() : nothing}
       </div>
       ${this.showModal ? this.renderModal() : nothing}
+      ${this.renderConfirmModal()}
     `;
   }
 
@@ -710,6 +800,7 @@ export class CronView extends LitElement {
 
   private onSearchInput(e: Event) {
     const value = (e.target as HTMLInputElement).value;
+    this.searchInput = value;
     if (this.searchDebounceTimer) {
       clearTimeout(this.searchDebounceTimer);
     }
@@ -727,7 +818,7 @@ export class CronView extends LitElement {
           <input
             type="text"
             placeholder="搜索任务名称或 Cron 表达式..."
-            .value=${this.searchQuery}
+            .value=${this.searchInput}
             @input=${this.onSearchInput}
           />
         </div>
@@ -750,16 +841,11 @@ export class CronView extends LitElement {
           <option value="disabled">已禁用</option>
           <option value="running">运行中</option>
         </select>
-        ${this.searchQuery || this.filterType || this.filterStatus
+        ${this.hasActiveFilters()
           ? html`
               <button
                 class="btn btn--ghost btn--sm"
-                @click=${() => {
-                  this.searchQuery = "";
-                  this.filterType = "";
-                  this.filterStatus = "";
-                  this.page = 1;
-                }}
+                @click=${this.clearFilters}
                 aria-label="清除筛选"
               >
                 清除筛选
@@ -772,11 +858,52 @@ export class CronView extends LitElement {
     `;
   }
 
+  private hasActiveFilters(): boolean {
+    return Boolean(this.searchQuery.trim() || this.filterType || this.filterStatus);
+  }
+
+  private clearFilters() {
+    this.searchQuery = "";
+    this.searchInput = "";
+    this.filterType = "";
+    this.filterStatus = "";
+    this.page = 1;
+  }
+
+  /** 空态区分「无数据」与「筛选无结果」；错误态由上方 .state-error 承担，不渲染空态。 */
+  private renderEmptyState() {
+    if (this.hasActiveFilters()) {
+      return html`
+        <div class="state-empty state-empty--filtered">
+          <div class="state-empty__title">没有符合条件的定时任务</div>
+          <div class="state-empty__desc">试试调整搜索关键词或筛选条件。</div>
+          <button class="btn btn--ghost btn--sm state-empty__action" @click=${this.clearFilters}>
+            清除筛选
+          </button>
+        </div>
+      `;
+    }
+    return html`
+      <div class="state-empty">
+        <div class="state-empty__title">暂无定时任务</div>
+        <div class="state-empty__desc">创建任务后，将按 Cron 表达式自动执行。</div>
+        <button class="btn btn--primary btn--sm state-empty__action" @click=${this.openCreate}>
+          新建任务
+        </button>
+      </div>
+    `;
+  }
+
   renderJobList() {
     const jobs = this.filteredJobs;
+    if (jobs.length === 0) {
+      if (this.listError) return nothing;
+      return html`<div class="card table-container">${this.renderEmptyState()}</div>`;
+    }
+
     const total = this.totalFiltered;
     const totalPages = this.totalPages;
-    const start = total === 0 ? 0 : (this.page - 1) * this.pageSize + 1;
+    const start = (this.page - 1) * this.pageSize + 1;
     const end = Math.min(this.page * this.pageSize, total);
 
     return html`
@@ -795,18 +922,7 @@ export class CronView extends LitElement {
             </tr>
           </thead>
           <tbody>
-            ${jobs.length === 0
-              ? html`
-                  <tr>
-                    <td colspan="8" class="empty-hint">
-                      <div class="cron-empty-state">
-                        <span>暂无定时任务</span>
-                        <button class="btn btn--primary btn--sm" @click=${this.openCreate}>新建任务</button>
-                      </div>
-                    </td>
-                  </tr>
-                `
-              : jobs.map((job) => this.renderJobRow(job))}
+            ${jobs.map((job) => this.renderJobRow(job))}
           </tbody>
         </table>
         ${totalPages > 1
@@ -935,23 +1051,19 @@ export class CronView extends LitElement {
 
   renderJobCards() {
     const jobs = this.filteredJobs;
+    if (jobs.length === 0) {
+      if (this.listError) return nothing;
+      return html`<div class="cron-mobile-cards">${this.renderEmptyState()}</div>`;
+    }
+
     const total = this.totalFiltered;
     const totalPages = this.totalPages;
-    const start = total === 0 ? 0 : (this.page - 1) * this.pageSize + 1;
+    const start = (this.page - 1) * this.pageSize + 1;
     const end = Math.min(this.page * this.pageSize, total);
 
     return html`
       <div class="cron-mobile-cards">
-        ${jobs.length === 0
-          ? html`
-              <div class="cron-mobile-card empty-hint">
-                <div class="cron-empty-state">
-                  <span>暂无定时任务</span>
-                  <button class="btn btn--primary btn--sm" @click=${this.openCreate}>新建任务</button>
-                </div>
-              </div>
-            `
-          : jobs.map((job) => this.renderJobCard(job))}
+        ${jobs.map((job) => this.renderJobCard(job))}
         ${totalPages > 1
           ? html`
               <div class="table-pagination">
@@ -1116,10 +1228,12 @@ export class CronView extends LitElement {
         <div class="cron-execution-item__main">
           <div class="cron-execution-item__status">
             <span class="cron-status-dot ${classMap({ "dot-ok": isSuccess, "dot-error": !isSuccess })}"></span>
-            <span class="cron-execution-item__trigger">${exec.triggerType}</span>
+            <span class="cron-execution-item__trigger">
+              ${TRIGGER_TYPE_LABELS[exec.triggerType] || exec.triggerType}
+            </span>
           </div>
           <div class="cron-execution-item__time">
-            ${exec.startedAt?.slice(0, 19) || "-"}
+            ${formatDateTime(exec.startedAt)}
           </div>
           ${exec.errorMessage
             ? html`<div class="cron-execution-item__error">${exec.errorMessage}</div>`
@@ -1141,12 +1255,11 @@ export class CronView extends LitElement {
     const isEditing = !!this.editingJob;
     return html`
       <div
-        class="modal-overlay"
+        class="modal-overlay cron-modal-overlay"
         role="dialog"
         aria-modal="true"
         aria-label="${isEditing ? "编辑定时任务" : "新建定时任务"}"
         @click=${this.closeModal}
-        @keydown=${(e: KeyboardEvent) => this.handleModalKeydown(e, this.closeModal)}
       >
         <div class="modal modal--wide" @click=${(e: Event) => e.stopPropagation()}>
           <div class="modal-header">

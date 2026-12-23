@@ -97,6 +97,14 @@ pub struct AlarmDto {
     pub acknowledged_by: Option<String>,
     pub acknowledged_at: Option<String>,
     pub acknowledged_note: Option<String>,
+    /// 认领人（人工确认即认领）。
+    pub assignee_id: Option<String>,
+    /// 非用户 actor（AI / API Key）的确认人；人工确认时为 None。
+    pub acknowledged_actor: Option<String>,
+    /// 确认后的处理时限。
+    pub ack_deadline_at: Option<String>,
+    /// 超时升级发生的时间。
+    pub escalated_at: Option<String>,
     pub is_resolved: bool,
     pub resolved_by: Option<String>,
     pub resolved_at: Option<String>,
@@ -125,6 +133,10 @@ impl From<crate::domains::alarm::Alarm> for AlarmDto {
             acknowledged_by: alarm.acknowledgement.as_ref().map(|a| a.acknowledged_by.clone()),
             acknowledged_at: alarm.acknowledgement.as_ref().map(|a| a.acknowledged_at.to_rfc3339()),
             acknowledged_note: alarm.acknowledgement.as_ref().and_then(|a| a.note.clone()),
+            assignee_id: alarm.assignee_id,
+            acknowledged_actor: alarm.acknowledged_actor,
+            ack_deadline_at: alarm.ack_deadline_at.map(|at| at.to_rfc3339()),
+            escalated_at: alarm.escalated_at.map(|at| at.to_rfc3339()),
             is_resolved: alarm.resolution.is_some(),
             resolved_by: alarm.resolution.as_ref().map(|r| r.resolved_by.clone()),
             resolved_at: alarm.resolution.as_ref().map(|r| r.resolved_at.to_rfc3339()),

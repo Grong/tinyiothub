@@ -29,6 +29,8 @@ pub struct GetThingProfileTool {
 /// available through `read_document`.
 const PROFILE_DOC_TOTAL_CHARS: usize = 12_000;
 const PROFILE_DOC_MAX_CHARS: usize = 4_000;
+/// Recent events kept in the profile; older ones stay available via query_events.
+const PROFILE_RECENT_EVENTS: usize = 5;
 
 /// health 序列化词表（spec 接口契约）。
 pub(super) fn health_str(health: Health) -> &'static str {
@@ -56,8 +58,8 @@ impl Tool for GetThingProfileTool {
     }
 
     fn description(&self) -> &str {
-        "获取设备/空间的完整档案：基本信息 + 属性定义与当前值 + 动作 + 知识文档正文 + 最近事件。\
-         一次调用即可完成设备详情读取；只有需要更多文档正文时才继续用 read_document。"
+        "获取设备/空间的档案：基本信息 + 属性定义与当前值 + 动作 + 知识文档元数据 + 最近事件。\
+         知识文档正文默认不返回；需要正文时传 includeDocs=true 或用 read_document。最近事件默认保留 5 条，更多用 query_events。"
     }
 
     fn parameters_schema(&self) -> Value {
@@ -67,6 +69,10 @@ impl Tool for GetThingProfileTool {
                 "thingId": {
                     "type": "string",
                     "description": "物ID（必需）"
+                },
+                "includeDocs": {
+                    "type": "boolean",
+                    "description": "是否返回知识文档正文（默认 false）"
                 }
             },
             "required": ["thingId"]
@@ -80,6 +86,12 @@ impl Tool for GetThingProfileTool {
             .or_else(|| args.get("thing_id"))
             .and_then(|v| v.as_str())
             .ok_or_else(|| anyhow::anyhow!("缺少必需参数: thingId"))?;
+
+        let include_docs = args
+            .get("includeDocs")
+            .or_else(|| args.get("include_docs"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
 
         match self.thing_service.get_thing_profile(thing_id, &self.workspace_id).await {
             Ok(result) => {
@@ -134,30 +146,8 @@ impl Tool for GetThingProfileTool {
                     }
                 }
 
-                // Knowledge docs: the profile is the one-shot read. Return the
-                // Markdown body within a bounded budget; keep metadata otherwise.
-                let mut doc_budget = PROFILE_DOC_TOTAL_CHARS;
-                let mut knowledge_truncated = false;
-                if let Some(docs) = payload.get_mut("knowledgeDocs").and_then(Value::as_array_mut) {
-                    for doc in docs {
-                        let Some(obj) = doc.as_object_mut() else { continue };
-                        let Some(content) = obj.get("content").and_then(Value::as_str).map(str::to_string) else {
-                            obj.insert("contentAvailable".to_string(), json!(false));
-                            continue;
-                        };
-                        let chars: Vec<char> = content.chars().collect();
-                        let allowed = chars.len().min(PROFILE_DOC_MAX_CHARS).min(doc_budget);
-                        if allowed < chars.len() {
-                            knowledge_truncated = true;
-                            let mut truncated: String = chars[..allowed].iter().collect();
-                            truncated.push_str("\n\n…[内容已截断，完整正文用 read_document]");
-                            obj.insert("content".to_string(), json!(truncated));
-                            obj.insert("contentTruncated".to_string(), json!(true));
-                        }
-                        obj.insert("contentLength".to_string(), json!(chars.len()));
-                        doc_budget = doc_budget.saturating_sub(allowed);
-                    }
-                }
+                let knowledge_truncated = apply_knowledge_docs(&mut payload, include_docs);
+                let events_truncated = cap_recent_events(&mut payload);
 
                 let live = summary.as_ref().map_or(Value::Null, |s| {
                     json!({
@@ -171,12 +161,67 @@ impl Tool for GetThingProfileTool {
                     map.insert("state".to_string(), serde_json::to_value(&state).unwrap_or_default());
                     map.insert("profileVersion".to_string(), json!(1));
                     map.insert("knowledgeTruncated".to_string(), json!(knowledge_truncated));
+                    map.insert("knowledgeDocsIncluded".to_string(), json!(include_docs));
+                    map.insert("recentEventsTruncated".to_string(), json!(events_truncated));
+                    if !include_docs {
+                        map.insert(
+                            "docsHint".to_string(),
+                            json!("知识文档正文默认不返回；传 includeDocs=true 或用 read_document 读取"),
+                        );
+                    }
                 }
                 tool_ok(payload)
             }
             Err(e) => tool_err(e.to_string()),
         }
     }
+}
+
+/// Keep the newest few recent events; the rest stay behind query_events.
+fn cap_recent_events(payload: &mut Value) -> bool {
+    let Some(events) = payload.get_mut("recentEvents").and_then(Value::as_array_mut) else {
+        return false;
+    };
+    let truncated = events.len() > PROFILE_RECENT_EVENTS;
+    events.truncate(PROFILE_RECENT_EVENTS);
+    truncated
+}
+
+/// Keep only metadata unless doc bodies were requested; when requested, cap the
+/// total and per-doc Markdown within the profile budget.
+fn apply_knowledge_docs(payload: &mut Value, include_docs: bool) -> bool {
+    let mut doc_budget = PROFILE_DOC_TOTAL_CHARS;
+    let mut knowledge_truncated = false;
+    let Some(docs) = payload.get_mut("knowledgeDocs").and_then(Value::as_array_mut) else {
+        return false;
+    };
+    if !include_docs {
+        for doc in docs {
+            let Some(obj) = doc.as_object_mut() else { continue };
+            let had_content = obj.remove("content").is_some();
+            obj.insert("contentAvailable".to_string(), json!(had_content));
+        }
+        return false;
+    }
+    for doc in docs {
+        let Some(obj) = doc.as_object_mut() else { continue };
+        let Some(content) = obj.get("content").and_then(Value::as_str).map(str::to_string) else {
+            obj.insert("contentAvailable".to_string(), json!(false));
+            continue;
+        };
+        let chars: Vec<char> = content.chars().collect();
+        let allowed = chars.len().min(PROFILE_DOC_MAX_CHARS).min(doc_budget);
+        if allowed < chars.len() {
+            knowledge_truncated = true;
+            let mut truncated: String = chars[..allowed].iter().collect();
+            truncated.push_str("\n\n…[内容已截断，完整正文用 read_document]");
+            obj.insert("content".to_string(), json!(truncated));
+            obj.insert("contentTruncated".to_string(), json!(true));
+        }
+        obj.insert("contentLength".to_string(), json!(chars.len()));
+        doc_budget = doc_budget.saturating_sub(allowed);
+    }
+    knowledge_truncated
 }
 
 #[cfg(test)]
@@ -195,6 +240,27 @@ mod tests {
         async fn summary(&self, _workspace_id: &str, _thing_id: &str) -> Option<ThingLiveSummary> {
             self.0.clone()
         }
+    }
+
+    #[test]
+    fn profile_caps_recent_events() {
+        let mut payload = json!({
+            "recentEvents": (0..20).map(|index| json!({"id": index})).collect::<Vec<_>>()
+        });
+        assert!(cap_recent_events(&mut payload));
+        assert_eq!(payload["recentEvents"].as_array().unwrap().len(), PROFILE_RECENT_EVENTS);
+    }
+
+    #[test]
+    fn profile_doc_bodies_are_optional() {
+        let mut payload = json!({"knowledgeDocs": [{"title": "手册", "content": "正文"}]});
+        assert!(!apply_knowledge_docs(&mut payload, false));
+        assert!(payload["knowledgeDocs"][0].get("content").is_none());
+        assert_eq!(payload["knowledgeDocs"][0]["contentAvailable"], true);
+
+        let mut with_docs = json!({"knowledgeDocs": [{"title": "手册", "content": "正文"}]});
+        apply_knowledge_docs(&mut with_docs, true);
+        assert_eq!(with_docs["knowledgeDocs"][0]["content"], "正文");
     }
 
     /// 造一个工作区物，返回 (service, thing_id)。
@@ -285,7 +351,7 @@ mod tests {
             device_cache: None,
             demand: None,
         };
-        let out = tool.execute(json!({"thingId": id})).await.unwrap();
+        let out = tool.execute(json!({"thingId": id, "includeDocs": true})).await.unwrap();
         assert!(out.success, "{}", out.error.unwrap_or_default());
         let v: Value = serde_json::from_str(&out.output).unwrap();
         assert_eq!(v["properties"][0]["name"], "温度");

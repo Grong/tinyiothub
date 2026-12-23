@@ -72,7 +72,21 @@ export type TimelineBlock =
       error?: string;
       at: string;
     }
-  | { kind: 'skill'; id: string; name: string; title?: string; description?: string; version: string; at: string }
+  | {
+      kind: 'skill';
+      id: string;
+      name: string;
+      title?: string;
+      description?: string;
+      version: string;
+      at: string;
+      /** Outcome/summary recorded when the skill settled. */
+      outcome?: string;
+      summary?: string;
+      completedAt?: string;
+      /** The harness auto-settled the skill (no model-written summary). */
+      auto?: boolean;
+    }
   | {
       kind: 'reasoning';
       id: string;
@@ -95,7 +109,7 @@ export type TimelineBlock =
   | {
       kind: 'notice';
       id: string;
-      tone: 'answered' | 'timed_out' | 'cancelled' | 'incomplete';
+      tone: 'answered' | 'timed_out' | 'cancelled' | 'incomplete' | 'system';
       text: string;
       at: string;
     };
@@ -182,6 +196,7 @@ export class TimelineModel {
   private seqOf = new WeakMap<TimelineBlock, number>();
   private todoSeq = 0;
   private pendingQuestionSeq = 0;
+  private systemNoticeSeq = 0;
   private latestTurnCompletedSeq = 0;
 
   reset(): void {
@@ -197,6 +212,7 @@ export class TimelineModel {
     this.seqOf = new WeakMap();
     this.todoSeq = 0;
     this.pendingQuestionSeq = 0;
+    this.systemNoticeSeq = 0;
     this.latestTurnCompletedSeq = 0;
   }
 
@@ -216,6 +232,24 @@ export class TimelineModel {
   trimToRecent(maxBlocks: number): void {
     if (maxBlocks <= 0 || this.blocks.length <= maxBlocks) return;
     this.blocks = this.blocks.slice(this.blocks.length - maxBlocks);
+  }
+
+  /**
+   * Local notice authored by the UI, never by the model and never persisted.
+   * Used when the client refuses a model action (e.g. an unsupported A2UI function).
+   */
+  pushSystemNotice(text: string): void {
+    this.systemNoticeSeq += 1;
+    this.pushBlock(
+      {
+        kind: 'notice',
+        id: `system-notice-${this.systemNoticeSeq}`,
+        tone: 'system',
+        text,
+        at: new Date().toISOString(),
+      },
+      this.cursor,
+    );
   }
 
   ingest(page: SessionEventPage): void {
@@ -448,6 +482,13 @@ export class TimelineModel {
         const name = asString(payload.tool);
         if (name === 'canvas') break;
         const result = asString(payload.result);
+        // The wake-turn skill gate answers a work-tool call that happened
+        // before get_skill. It is a guard message, not work evidence; never
+        // let it become a card (otherwise list_devices opens every round).
+        if (result.startsWith('未执行 ') && result.includes('本轮 Agenda 有')) {
+          this.blocks = this.blocks.filter((item) => !(item.kind === 'tool' && item.id === id));
+          break;
+        }
         const evidence = Array.isArray(payload.evidence) ? payload.evidence : undefined;
         const error = toolFailure(result);
         const status = error ? 'failed' : 'ok';
@@ -480,6 +521,20 @@ export class TimelineModel {
           event.seq,
         );
         break;
+      case 'skill/completed': {
+        const name = asString(payload.name) || asString(payload.skillId);
+        for (let index = this.blocks.length - 1; index >= 0; index -= 1) {
+          const block = this.blocks[index];
+          if (block.kind === 'skill' && block.name === name) {
+            block.outcome = asString(payload.status) || undefined;
+            block.summary = asString(payload.summary) || undefined;
+            block.completedAt = at;
+            block.auto = payload.auto === true;
+            break;
+          }
+        }
+        break;
+      }
       case 'todo/write':
         if (Array.isArray(payload.todos) && event.seq >= this.todoSeq) {
           this.todoSeq = event.seq;

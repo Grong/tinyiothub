@@ -53,7 +53,7 @@ pub const RETIRED_SKILLS: &[&str] = &["heartbeat-monitor", "platform-overview"];
 
 /// 内置技能修订号，写在 frontmatter `builtin:` 上。
 /// 启动时若工作区副本的修订号更小，用模板覆盖；用户自建技能（非内置文件名）永不触碰。
-pub const BUILTIN_SKILL_REV: u32 = 3;
+pub const BUILTIN_SKILL_REV: u32 = 5;
 
 /// IDENTITY.md — 身份层模板
 pub const IDENTITY_MD: &str = include_str!("../../../../templates/agent/IDENTITY.md");

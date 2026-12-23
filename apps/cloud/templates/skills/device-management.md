@@ -5,7 +5,8 @@ description: 设备读取与写入的唯一入口：清单、档案、属性读�
 version: "2"
 trigger: /device-management
 inject: index
-builtin: "3"
+tools: list_devices, get_device_profile, get_thing_tree, read_device, query_events, list_composites, run_composite, call_device, set_device
+builtin: "5"
 ---
 
 # 设备管理 (Device Management)

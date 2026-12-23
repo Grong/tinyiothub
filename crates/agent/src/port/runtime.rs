@@ -8,6 +8,14 @@ use tokio_util::sync::CancellationToken;
 
 pub type SteeringBuffer = Arc<std::sync::Mutex<Vec<String>>>;
 
+/// Reads the current model-visible tool set at request time. `None` keeps the
+/// full tool set. The runner installs it per turn, so the scope is derived
+/// synchronously from the skill state and cannot race the model loop.
+pub type ToolScopeProvider = Arc<dyn Fn() -> Option<Vec<String>> + Send + Sync>;
+
+/// Pre-execute gate: returns a reason to skip the call, or `None` to run it.
+pub type ToolGate = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 pub struct AgentLoopConfig {
     pub model_name: String,
     pub prompt_builder: crate::port::prompt::SystemPromptBuilder,
@@ -76,6 +84,20 @@ pub trait AgentLoop: Send + Sync {
 
     /// 用会话持久化消息水合内存历史（zeroclaw Agent::seed_history）。
     async fn seed_history(&self, messages: &[crate::port::provider::ChatMessage]) -> anyhow::Result<()>;
+
+    /// Token sizes of the request envelope fixed for this turn (system
+    /// prompt, tool schemas, seeded history). Loops without envelope
+    /// accounting report `None`; callers must not fabricate zeros.
+    fn envelope_report(&self) -> Option<crate::context::EnvelopeReport> {
+        None
+    }
+
+    /// Install the per-turn provider that narrows the model-visible tools.
+    /// Loops without admission ignore it.
+    fn set_tool_scope_provider(&self, _provider: Option<ToolScopeProvider>) {}
+
+    /// Install the per-turn pre-execute gate; `Some(reason)` skips the call.
+    fn set_tool_gate(&self, _gate: Option<ToolGate>) {}
 }
 
 pub type AgentLoopHandle = Arc<tokio::sync::Mutex<dyn AgentLoop>>;

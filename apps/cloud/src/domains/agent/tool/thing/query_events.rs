@@ -30,8 +30,7 @@ impl Tool for QueryEventsTool {
     }
 
     fn description(&self) -> &str {
-        "查询物的事件记录，支持按事件类型、级别、时间范围筛选和分页。\
-         当你需要了解设备告警、变更、错误等历史事件时使用此工具。"
+        "查询物的事件记录，支持按事件类型、级别、时间范围筛选和分页。"
     }
 
     fn parameters_schema(&self) -> Value {
@@ -44,19 +43,19 @@ impl Tool for QueryEventsTool {
                 },
                 "eventName": {
                     "type": "string",
-                    "description": "事件类型筛选（匹配 event_type 字段）"
+                    "description": "事件类型"
                 },
                 "level": {
                     "type": "integer",
-                    "description": "事件级别筛选（0=debug, 1=info, 2=warning, 3=error, 4=critical）"
+                    "description": "0=debug, 1=info, 2=warning, 3=error, 4=critical"
                 },
                 "since": {
                     "type": "string",
-                    "description": "起始时间（ISO 8601 格式，如 2026-01-01T00:00:00Z）"
+                    "description": "ISO 8601，如 2026-01-01T00:00:00Z"
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "返回数量上限（默认50，最大200）",
+                    "description": "默认 50，最大 200",
                     "default": 50
                 }
             }

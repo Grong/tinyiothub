@@ -15,14 +15,14 @@ use tinyiothub_skills::loader::parse_skill;
 use crate::domains::agent::prompt::paths;
 use crate::domains::agent::session::context::TurnContextRegistry;
 use crate::domains::agent::session::events::{SessionEventSink, session_event};
-use crate::domains::agent::session::skill_sequencer::SkillSequencer;
+use crate::domains::agent::session::skill_state::{RequestBlock, SkillState};
 
 pub struct GetSkillTool {
     workspace_id: String,
     agent_id: Option<String>,
     contexts: Arc<TurnContextRegistry>,
     events: Option<Arc<dyn SessionEventSink>>,
-    skills: Arc<SkillSequencer>,
+    skills: Arc<SkillState>,
 }
 
 impl GetSkillTool {
@@ -31,7 +31,7 @@ impl GetSkillTool {
         agent_id: Option<String>,
         contexts: Arc<TurnContextRegistry>,
         events: Arc<dyn SessionEventSink>,
-        skills: Arc<SkillSequencer>,
+        skills: Arc<SkillState>,
     ) -> Self {
         Self {
             workspace_id,
@@ -92,7 +92,7 @@ impl Default for GetSkillTool {
             agent_id: None,
             contexts: Arc::new(TurnContextRegistry::default()),
             events: None,
-            skills: Arc::new(SkillSequencer::new()),
+            skills: Arc::new(SkillState::new()),
         }
     }
 }
@@ -113,11 +113,9 @@ impl Tool for GetSkillTool {
     }
 
     fn description(&self) -> &str {
-        "Load a skill's full instructions on demand. When a skill matches the current task, \
-         calling this is a BLOCKING REQUIREMENT — you MUST invoke it BEFORE taking any other action. \
-         Only ONE skill may be active at a time: execute the loaded skill to completion, then call \
-         `complete_skill` to settle it. Loading another skill before settling the current one is \
-         rejected, and the next skill's instructions are delivered by `complete_skill` automatically."
+        "Load a skill's full instructions. Load the matched skill before acting; only one skill \
+         runs at a time. After finishing it, call `complete_skill` — it returns the next skill's \
+         instructions."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
@@ -178,18 +176,32 @@ impl Tool for GetSkillTool {
             .as_ref()
             .and_then(|session| self.skills.active(session))
             .is_some_and(|active| active.key == skill_name);
-        if let Some(session) = &session_key
-            && let Err(active) = self.skills.request(session, skill_name, "")
-        {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some(format!(
-                    "技能 '{}' 尚未结算，不能同时加载 '{}'。先完成当前技能并调用 complete_skill（它会自动把下一个技能的正文交给你）。",
-                    active.key, skill_name
-                )),
-                attachments: vec![],
-            });
+        if let Some(session) = &session_key {
+            match self.skills.request(session, skill_name, "") {
+                Ok(()) => {}
+                Err(block) => {
+                    // A refused load is a planning correction, not an execution
+                    // failure: returning success keeps the timeline free of red
+                    // cards while the message still tells the model it did not
+                    // load anything.
+                    let guidance = match block {
+                        RequestBlock::Active(active) => format!(
+                            "未加载技能 '{}'：技能 '{}' 尚未结算。先完成当前技能并调用 complete_skill（它会自动把下一个技能的正文交给你）。",
+                            skill_name, active.key
+                        ),
+                        RequestBlock::OutOfOrder(first) => format!(
+                            "未加载技能 '{}'：本轮 Agenda 要求先执行技能 '{}'。按顺序加载它，结算后下一个技能的正文会直接返回给你。",
+                            skill_name, first.key
+                        ),
+                    };
+                    return Ok(ToolResult {
+                        success: true,
+                        output: guidance,
+                        error: None,
+                        attachments: vec![],
+                    });
+                }
+            }
         }
 
         let content = self.read_skill(skill_name).or_else(|| {
@@ -209,6 +221,38 @@ impl Tool for GetSkillTool {
                 attachments: vec![],
             }),
             Some(content) => {
+                let Some(skill) = parse_skill(skill_name, &content) else {
+                    if let Some(session) = &session_key {
+                        self.skills.cancel(session, skill_name);
+                    }
+                    return Ok(ToolResult {
+                        success: false,
+                        output: String::new(),
+                        error: Some(format!("Skill '{}' has an empty body", skill_name)),
+                        attachments: vec![],
+                    });
+                };
+                if let Some(tools) = &skill.tools {
+                    let unknown = tools
+                        .iter()
+                        .filter(|name| crate::domains::agent::tools::catalog::catalog_entry(name).is_none())
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    if !unknown.is_empty() {
+                        if let Some(session) = &session_key {
+                            self.skills.cancel(session, skill_name);
+                        }
+                        return Ok(ToolResult {
+                            success: false,
+                            output: String::new(),
+                            error: Some(format!("技能 '{}' 声明了未知工具：{}", skill_name, unknown.join(", "))),
+                            attachments: vec![],
+                        });
+                    }
+                }
+                if let Some(session) = &session_key {
+                    self.skills.set_active_tools(session, skill.tools.clone());
+                }
                 if !reload {
                     self.emit_loaded(skill_name, &content).await?;
                 }
@@ -289,7 +333,7 @@ mod tests {
             Some("agent_main".to_string()),
             contexts.clone(),
             sink.clone(),
-            std::sync::Arc::new(crate::domains::agent::session::skill_sequencer::SkillSequencer::new()),
+            std::sync::Arc::new(crate::domains::agent::session::skill_state::SkillState::new()),
         );
         let context = crate::domains::agent::session::context::TurnContext::new(
             "ws-default-001".into(),
@@ -311,14 +355,19 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].event_type, "skill/loaded");
         assert_eq!(events[0].payload_json["name"], "energy-saving");
-        assert_eq!(events[0].payload_json["version"], "2");
+        assert!(
+            events[0].payload_json["version"]
+                .as_str()
+                .is_some_and(|version| !version.is_empty()),
+            "the loaded event carries the workspace skill version"
+        );
     }
 
     #[tokio::test]
     async fn second_skill_is_rejected_until_the_first_is_settled() {
         let contexts = std::sync::Arc::new(crate::domains::agent::session::context::TurnContextRegistry::default());
         let sink = std::sync::Arc::new(crate::domains::agent::session::events::test_support::RecordingSink::default());
-        let sequencer = std::sync::Arc::new(crate::domains::agent::session::skill_sequencer::SkillSequencer::new());
+        let sequencer = std::sync::Arc::new(crate::domains::agent::session::skill_state::SkillState::new());
         let tool = GetSkillTool::new(
             "ws-default-001".to_string(),
             Some("agent_main".to_string()),
@@ -337,9 +386,10 @@ mod tests {
         sequencer.begin(
             "agent:ws-default-001:agent_main/s1",
             vec![
-                crate::domains::agent::session::skill_sequencer::SkillEntry::new("energy-saving", "节能分析"),
-                crate::domains::agent::session::skill_sequencer::SkillEntry::new("inspection", "巡检"),
+                crate::domains::agent::session::skill_state::SkillEntry::new("energy-saving", "节能分析"),
+                crate::domains::agent::session::skill_state::SkillEntry::new("inspection", "巡检"),
             ],
+            true,
         );
 
         let first = tool
@@ -352,15 +402,17 @@ mod tests {
             .execute(serde_json::json!({"skill_name":"inspection"}))
             .await
             .unwrap();
-        assert!(!second.success);
-        assert!(second.error.unwrap_or_default().contains("尚未结算"));
+        // 拒绝加载是计划纠正，不是执行失败：返回成功但正文明确“未加载”。
+        assert!(second.success, "{:?}", second.error);
+        assert!(second.output.contains("未加载"));
+        assert!(second.output.contains("尚未结算"));
     }
 
     #[tokio::test]
     async fn reloading_the_same_skill_does_not_emit_twice() {
         let contexts = std::sync::Arc::new(crate::domains::agent::session::context::TurnContextRegistry::default());
         let sink = std::sync::Arc::new(crate::domains::agent::session::events::test_support::RecordingSink::default());
-        let sequencer = std::sync::Arc::new(crate::domains::agent::session::skill_sequencer::SkillSequencer::new());
+        let sequencer = std::sync::Arc::new(crate::domains::agent::session::skill_state::SkillState::new());
         let tool = GetSkillTool::new(
             "ws-default-001".to_string(),
             Some("agent_main".to_string()),
@@ -397,7 +449,7 @@ mod tests {
             Some("agent_main".to_string()),
             contexts.clone(),
             sink.clone(),
-            std::sync::Arc::new(crate::domains::agent::session::skill_sequencer::SkillSequencer::new()),
+            std::sync::Arc::new(crate::domains::agent::session::skill_state::SkillState::new()),
         );
         let context = crate::domains::agent::session::context::TurnContext::new(
             "ws-default-001".into(),

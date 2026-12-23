@@ -1,7 +1,7 @@
 // 结算当前技能，并把下一个技能的正文直接交给模型。
 //
 // 一轮里的技能顺序由 TURN_BRIEF 决定（`session/agenda.rs`），状态机在
-// `session/skill_sequencer.rs`。这个工具只做三件事：结算、发事件、把下一个技能
+// `session/skill_state.rs`。这个工具只做三件事：结算、发事件、把下一个技能
 // 正文回灌，让模型不需要（也不允许）提前批量加载技能。
 
 use async_trait::async_trait;
@@ -13,14 +13,14 @@ use tinyiothub_agent::port::tool::{Tool, ToolResult};
 use super::get_skill::read_skill_content;
 use crate::domains::agent::session::context::TurnContextRegistry;
 use crate::domains::agent::session::events::{SessionEventSink, session_event};
-use crate::domains::agent::session::skill_sequencer::{FinishedSkill, SkillOutcome, SkillSequencer};
+use crate::domains::agent::session::skill_state::{FinishedSkill, SkillEvidence, SkillOutcome, SkillState};
 
 pub struct CompleteSkillTool {
     workspace_id: String,
     agent_id: Option<String>,
     contexts: Arc<TurnContextRegistry>,
     events: Option<Arc<dyn SessionEventSink>>,
-    skills: Arc<SkillSequencer>,
+    skills: Arc<SkillState>,
 }
 
 impl CompleteSkillTool {
@@ -29,7 +29,7 @@ impl CompleteSkillTool {
         agent_id: Option<String>,
         contexts: Arc<TurnContextRegistry>,
         events: Arc<dyn SessionEventSink>,
-        skills: Arc<SkillSequencer>,
+        skills: Arc<SkillState>,
     ) -> Self {
         Self {
             workspace_id,
@@ -50,6 +50,7 @@ impl CompleteSkillTool {
         session_key: &str,
         finished: &FinishedSkill,
         next: Option<&str>,
+        evidence: &SkillEvidence,
     ) -> anyhow::Result<()> {
         let (Some(agent_id), Some(events)) = (&self.agent_id, &self.events) else {
             return Ok(());
@@ -71,6 +72,10 @@ impl CompleteSkillTool {
                     "status": finished.outcome.as_str(),
                     "summary": finished.summary,
                     "nextSkill": next,
+                    "evidence": {
+                        "approvals": &evidence.approvals,
+                        "effects": &evidence.effects,
+                    },
                 }),
             ))
             .await?;
@@ -92,6 +97,12 @@ impl CompleteSkillTool {
         let Some(skill) = tinyiothub_skills::loader::parse_skill(key, body) else {
             return Ok(());
         };
+        let tools = skill.tools.clone().map(|list| {
+            list.into_iter()
+                .filter(|name| crate::domains::agent::tools::catalog::catalog_entry(name).is_some())
+                .collect::<Vec<_>>()
+        });
+        self.skills.set_active_tools(session_key, tools);
         events
             .emit(session_event(
                 &context,
@@ -116,7 +127,7 @@ impl Default for CompleteSkillTool {
             agent_id: None,
             contexts: Arc::new(TurnContextRegistry::default()),
             events: None,
-            skills: Arc::new(SkillSequencer::new()),
+            skills: Arc::new(SkillState::new()),
         }
     }
 }
@@ -137,9 +148,8 @@ impl Tool for CompleteSkillTool {
     }
 
     fn description(&self) -> &str {
-        "Settle the currently active skill and receive the next one. Call this once you have \
-         finished the skill's steps, or when it is blocked/skipped. Do NOT call get_skill for the \
-         next skill — its full instructions are returned here. Only one skill may run at a time."
+        "Settle the active skill (completed/skipped/blocked) and get the next one. Do not call \
+         get_skill for the next skill."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
@@ -182,11 +192,52 @@ impl Tool for CompleteSkillTool {
             });
         };
 
+        // Evidence gate: a skill is not "completed" just because it was loaded.
+        // The model may auto-receive the next skill body and settle it before
+        // doing anything; without this check that reads as a finished skill.
+        if outcome == SkillOutcome::Completed
+            && let Some(active) = self.skills.active(&session_key)
+        {
+            if !self.skills.has_work(&session_key) {
+                return Ok(ToolResult {
+                    success: false,
+                    output: String::new(),
+                    error: Some(format!(
+                        "技能 '{}' 加载后还没有任何工具调用，不能标记 completed。先按正文执行步骤（工具结果就是证据）；确实不需要执行时用 skipped 并写明原因。",
+                        active.key
+                    )),
+                    attachments: vec![],
+                });
+            }
+            if self.skills.has_pending_write(&session_key) {
+                let device = self
+                    .skills
+                    .pending_write_device(&session_key)
+                    .map(|device| format!("（设备 {}）", device))
+                    .unwrap_or_default();
+                return Ok(ToolResult {
+                    success: false,
+                    output: String::new(),
+                    error: Some(format!(
+                        "技能 '{}' 的写操作{}还没有读回确认，不能标记 completed。先用 read_device 等读工具核对同一设备状态；无法读回时用 blocked 并说明。",
+                        active.key, device
+                    )),
+                    attachments: vec![],
+                });
+            }
+        }
+
+        let evidence = self.skills.evidence(&session_key);
         let result = self.skills.finish(&session_key, outcome, &summary);
         let next = result.next.clone();
         if let Some(finished) = &result.finished {
-            self.emit_completed(&session_key, finished, next.as_ref().map(|entry| entry.key.as_str()))
-                .await?;
+            self.emit_completed(
+                &session_key,
+                finished,
+                next.as_ref().map(|entry| entry.key.as_str()),
+                &evidence,
+            )
+            .await?;
         }
 
         let mut output = String::new();
@@ -254,7 +305,7 @@ mod tests {
     use super::*;
     use crate::domains::agent::session::context::{TurnContext, TurnContextRegistry};
     use crate::domains::agent::session::events::test_support::RecordingSink;
-    use crate::domains::agent::session::skill_sequencer::SkillEntry;
+    use crate::domains::agent::session::skill_state::SkillEntry;
 
     const SESSION: &str = "agent:ws-default-001:agent_main/s1";
 
@@ -262,7 +313,7 @@ mod tests {
     async fn settles_and_returns_next_skill_body() {
         let contexts = Arc::new(TurnContextRegistry::default());
         let sink = Arc::new(RecordingSink::default());
-        let skills = Arc::new(SkillSequencer::new());
+        let skills = Arc::new(SkillState::new());
         let tool = CompleteSkillTool::new(
             "ws-default-001".to_string(),
             Some("agent_main".to_string()),
@@ -283,8 +334,11 @@ mod tests {
                 SkillEntry::new("energy-saving", "节能分析"),
                 SkillEntry::new("inspection", "巡检"),
             ],
+            true,
         );
         skills.request(SESSION, "energy-saving", "节能分析").unwrap();
+        // Settlement of a completed skill requires evidence of work.
+        skills.mark_read(SESSION, None);
 
         let result = tool
             .execute(serde_json::json!({"status": "completed", "summary": "节电 8%"}))
@@ -303,5 +357,52 @@ mod tests {
         // 自动接上的下一个技能补一条 skill/loaded，前端才能按技能切行
         assert_eq!(events[1].event_type, "skill/loaded");
         assert_eq!(events[1].payload_json["name"], "inspection");
+    }
+
+    #[tokio::test]
+    async fn completed_write_skill_requires_a_read_back() {
+        let contexts = Arc::new(TurnContextRegistry::default());
+        let sink = Arc::new(RecordingSink::default());
+        let skills = Arc::new(SkillState::new());
+        let tool = CompleteSkillTool::new(
+            "ws-default-001".to_string(),
+            Some("agent_main".to_string()),
+            contexts.clone(),
+            sink.clone(),
+            skills.clone(),
+        );
+        let _guard = contexts.set(TurnContext::new(
+            "ws-default-001".into(),
+            "agent_main".into(),
+            SESSION.into(),
+            "run1".into(),
+            0,
+        ));
+        skills.begin(SESSION, vec![SkillEntry::new("inspection", "设备巡检")], true);
+        skills.request(SESSION, "inspection", "设备巡检").unwrap();
+        skills.mark_write(SESSION, None);
+
+        let rejected = tool
+            .execute(serde_json::json!({"status": "completed", "summary": "已下发"}))
+            .await
+            .unwrap();
+        assert!(!rejected.success);
+        assert!(rejected.error.unwrap_or_default().contains("读回"));
+
+        skills.record_approval(SESSION, "approval-1");
+        skills.record_effect(SESSION, "effect-1");
+        skills.mark_read(SESSION, None);
+        let accepted = tool
+            .execute(serde_json::json!({"status": "completed", "summary": "已回读"}))
+            .await
+            .unwrap();
+        assert!(accepted.success, "{:?}", accepted.error);
+        let events = sink.events.lock().await;
+        let completed = events
+            .iter()
+            .find(|event| event.event_type == "skill/completed")
+            .expect("skill/completed emitted");
+        assert_eq!(completed.payload_json["evidence"]["approvals"][0], "approval-1");
+        assert_eq!(completed.payload_json["evidence"]["effects"][0], "effect-1");
     }
 }

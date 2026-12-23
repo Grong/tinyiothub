@@ -1,58 +1,93 @@
 import { html, nothing, type TemplateResult } from 'lit';
+import { repeat } from 'lit/directives/repeat.js';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { md } from '../shared/markdown.js';
+import { icon, type IconName } from '../icons.js';
 import '../tool-views/skill-view.js';
 import { skillDisplay } from './skill-copy.js';
-import type { ContentPart } from './timeline-model.js';
+import type { ContentPart, PendingApproval, PendingQuestion } from './timeline-model.js';
+import { isDangerousApproval } from './approval-copy.js';
 import type { TodoItem } from '../../api/assistant.js';
 import { presentTool } from '../tool-views/registry.js';
 import { getWorkspaceId } from '../../api/client.js';
 import '../story/evidence-image.js';
+import './approval-card.js';
+import './question-card.js';
 
-const TOOL_META: Record<string, { icon: string; verb: string }> = {
-  get_thing: { icon: '◎', verb: '查看设备' },
-  read_device: { icon: '◎', verb: '查看设备' },
-  list_devices: { icon: '☷', verb: '列出设备' },
-  search_things: { icon: '⌕', verb: '查找设备' },
-  get_skill: { icon: '◆', verb: '读取技能' },
-  alarm_list: { icon: '⚠', verb: '列出告警' },
-  read_properties: { icon: '◫', verb: '读取属性' },
-  write_properties: { icon: '✎', verb: '写入属性' },
-  send_command: { icon: '▸', verb: '下发命令' },
-  get_device_history: { icon: '◷', verb: '读取历史' },
-  list_alarms: { icon: '⚠', verb: '列出告警' },
-  acknowledge_alarm: { icon: '✓', verb: '确认告警' },
-  resolve_alarm: { icon: '✓', verb: '解除告警' },
-  query_data: { icon: '⌕', verb: '查询数据' },
-  aggregate_data: { icon: 'Σ', verb: '聚合数据' },
-  todo_write: { icon: '☑', verb: '更新计划' },
-  ask_user: { icon: '?', verb: '请你决定' },
-  spawn_subagent: { icon: '⧉', verb: '派出子代理' },
+const TOOL_META: Record<string, { icon: IconName; verb: string }> = {
+  get_thing: { icon: 'monitor', verb: '查看设备' },
+  read_device: { icon: 'monitor', verb: '查看设备' },
+  list_devices: { icon: 'list', verb: '列出设备' },
+  search_things: { icon: 'search', verb: '查找设备' },
+  get_skill: { icon: 'book', verb: '读取技能' },
+  alarm_list: { icon: 'warning', verb: '列出告警' },
+  read_properties: { icon: 'barChart', verb: '读取属性' },
+  write_properties: { icon: 'edit', verb: '写入属性' },
+  send_command: { icon: 'zap', verb: '下发命令' },
+  get_device_history: { icon: 'clock', verb: '读取历史' },
+  list_alarms: { icon: 'warning', verb: '列出告警' },
+  acknowledge_alarm: { icon: 'check', verb: '确认告警' },
+  resolve_alarm: { icon: 'check', verb: '解除告警' },
+  query_data: { icon: 'search', verb: '查询数据' },
+  aggregate_data: { icon: 'trendingUp', verb: '聚合数据' },
+  todo_write: { icon: 'check', verb: '更新计划' },
+  ask_user: { icon: 'info', verb: '请你决定' },
+  spawn_subagent: { icon: 'copy', verb: '派出子代理' },
 };
 
-const SUBAGENT_STATUS: Record<string, string> = {
-  running: '进行中',
-  completed: '已返回',
-  failed: '失败',
-  cancelled: '已取消',
+export type TimelineStatusLocale = 'zh-CN' | 'en';
+
+export type LocalizedStatusText = Record<TimelineStatusLocale, string>;
+
+/**
+ * Single source for timeline state copy (turns, subagents, tools, triggers,
+ * device presence). Keys are namespaced so a turn and a subagent can share a
+ * state name without sharing a translation.
+ */
+export const TIMELINE_STATUS_LABELS: Record<string, LocalizedStatusText> = {
+  'turn.running': { 'zh-CN': '处理中', en: 'Working' },
+  'turn.completed': { 'zh-CN': '完成', en: 'Completed' },
+  'turn.partial': { 'zh-CN': '部分完成', en: 'Partially completed' },
+  'turn.failed': { 'zh-CN': '失败', en: 'Failed' },
+  'turn.cancelled': { 'zh-CN': '已取消', en: 'Cancelled' },
+  'turn.waiting_approval': { 'zh-CN': '等待批准', en: 'Waiting for approval' },
+  'subagent.running': { 'zh-CN': '进行中', en: 'Running' },
+  'subagent.completed': { 'zh-CN': '已返回', en: 'Returned' },
+  'subagent.failed': { 'zh-CN': '失败', en: 'Failed' },
+  'subagent.cancelled': { 'zh-CN': '已取消', en: 'Cancelled' },
+  'trigger.schedule': { 'zh-CN': '定时巡检触发', en: 'Scheduled inspection' },
+  'trigger.alarm': { 'zh-CN': '告警触发', en: 'Alarm triggered' },
+  'trigger.watch': { 'zh-CN': '值守规则触发', en: 'Watch rule triggered' },
+  'trigger.thing_event': { 'zh-CN': '设备事件触发', en: 'Thing event triggered' },
+  'trigger.directive': { 'zh-CN': '指令触发', en: 'Directive triggered' },
+  'trigger.event': { 'zh-CN': '事件触发', en: 'Event triggered' },
+  'tool.failed': { 'zh-CN': '失败', en: 'Failed' },
+  'tool.completed': { 'zh-CN': '完成', en: 'Completed' },
+  'tool.running': { 'zh-CN': '执行中', en: 'Running' },
+  'reasoning.streaming': { 'zh-CN': '正在思考中', en: 'Thinking' },
+  'reasoning.static': { 'zh-CN': '思考过程', en: 'Reasoning' },
+  'footer.waiting_approval': { 'zh-CN': '等待批准', en: 'Waiting for approval' },
+  'footer.completed': { 'zh-CN': '已完成', en: 'Completed' },
+  'footer.failed': { 'zh-CN': '执行失败', en: 'Failed' },
+  'footer.cancelled': { 'zh-CN': '已取消', en: 'Cancelled' },
+  'footer.generating': { 'zh-CN': '正在生成回复', en: 'Generating reply' },
+  'footer.waiting_model': { 'zh-CN': '等待模型响应', en: 'Waiting for model' },
+  'device.online': { 'zh-CN': '在线', en: 'Online' },
+  'device.offline': { 'zh-CN': '离线', en: 'Offline' },
 };
 
-const TURN_STATE: Record<string, string> = {
-  running: '处理中',
-  completed: '完成',
-  partial: '部分完成',
-  failed: '失败',
-  cancelled: '已取消',
-};
+/**
+ * Single accessor for timeline state copy. Defaults to `zh-CN` because the
+ * console still renders Chinese; callers switching the shell locale pass it.
+ */
+export function statusLabel(key: string, locale: TimelineStatusLocale = 'zh-CN'): string {
+  const entry = TIMELINE_STATUS_LABELS[key];
+  return entry ? entry[locale] : key;
+}
 
-const TRIGGER_LABEL: Record<string, string> = {
-  schedule: '定时巡检触发',
-  alarm: '告警触发',
-  watch: '值守规则触发',
-  thing_event: '设备事件触发',
-  directive: '指令触发',
-  event: '事件触发',
-};
+function statusText(key: string, fallback: string): string {
+  return TIMELINE_STATUS_LABELS[key] ? statusLabel(key) : fallback;
+}
 
 type ToolPart = Extract<ContentPart, { kind: 'tool' }>;
 type ReasoningPart = Extract<ContentPart, { kind: 'reasoning' }>;
@@ -193,7 +228,7 @@ function structuredSummary(result: StructuredToolResult): string {
   const online = deviceOnline(result.device);
   const properties = Array.isArray(result.device.properties) ? result.device.properties : [];
   return [
-    online === undefined ? '' : online ? '在线' : '离线',
+    online === undefined ? '' : online ? statusLabel('device.online') : statusLabel('device.offline'),
     properties.length > 0 ? `${properties.length} 项属性` : '',
   ]
     .filter(Boolean)
@@ -237,7 +272,9 @@ function renderTurn(
 ): TemplateResult {
   const totalTokens = (part.usage?.inputTokens ?? 0) + (part.usage?.outputTokens ?? 0);
   const elapsed = formatDuration(part.at, part.completedAt ?? new Date().toISOString());
-  const state = waitingForUser ? '等待批准' : (TURN_STATE[part.status] ?? part.status);
+  const state = waitingForUser
+    ? statusLabel('turn.waiting_approval')
+    : statusText(`turn.${part.status}`, part.status);
   return html`
     <header class="turn-header turn-header--${part.status}">
       <span class="turn-header__identity"
@@ -294,7 +331,7 @@ function renderReasoning(part: ReasoningPart): TemplateResult {
   return html`<details class="activity activity--reasoning log-entry">
     <summary class="activity__summary">
       <span class="activity__icon" aria-hidden="true">◌</span>
-      <span class="activity__label">${part.streaming ? '正在思考中' : '思考过程'}</span>
+      <span class="activity__label">${part.streaming ? statusLabel('reasoning.streaming') : statusLabel('reasoning.static')}</span>
       <span class="activity__meta">展开</span>
     </summary>
     <div class="activity__detail process-detail">${part.text}</div>
@@ -313,7 +350,7 @@ function renderStructuredResult(result: StructuredToolResult): TemplateResult {
           return html`<li class="structured-device-row">
             <span class="structured-device-row__name">${deviceName(device)}</span>
             ${type ? html`<span class="structured-device-row__type">${type}</span>` : nothing}
-            ${online === undefined ? nothing : html`<span class="structured-device__status ${online ? 'is-online' : 'is-offline'}">${online ? '在线' : '离线'}</span>`}
+            ${online === undefined ? nothing : html`<span class="structured-device__status ${online ? 'is-online' : 'is-offline'}">${online ? statusLabel('device.online') : statusLabel('device.offline')}</span>`}
           </li>`;
         })}
       </ul>
@@ -331,7 +368,7 @@ function renderStructuredResult(result: StructuredToolResult): TemplateResult {
   return html`<section class="structured-device" aria-label="设备状态">
     <div class="structured-device__head">
       <strong class="structured-device__name">${deviceName(device)}</strong>
-      ${online === undefined ? nothing : html`<span class="structured-device__status ${online ? 'is-online' : 'is-offline'}">${online ? '在线' : '离线'}</span>`}
+      ${online === undefined ? nothing : html`<span class="structured-device__status ${online ? 'is-online' : 'is-offline'}">${online ? statusLabel('device.online') : statusLabel('device.offline')}</span>`}
     </div>
     ${context.length > 0 ? html`<div class="structured-device__context">${context.map((value) => html`<span>${value}</span>`)}</div>` : nothing}
     ${properties.length > 0
@@ -348,7 +385,7 @@ function renderStructuredResult(result: StructuredToolResult): TemplateResult {
 function renderTool(part: ToolPart): TemplateResult {
   const meta = TOOL_META[part.name];
   const structured = structuredToolResult(part);
-  const icon = meta?.icon ?? '⚙';
+  const iconName = meta?.icon ?? 'gear';
   const failed = part.status === 'failed';
   const stateClass = failed
     ? 'activity__meta--failed'
@@ -372,7 +409,7 @@ function renderTool(part: ToolPart): TemplateResult {
     class="activity activity--tool log-entry ${failed ? 'activity--failed' : ''}"
   >
     <summary class="activity__summary">
-      <span class="activity__icon" aria-hidden="true">${icon}</span>
+      <span class="activity__icon" aria-hidden="true">${icon(iconName)}</span>
       ${
         presentation.images?.length
           ? html`<evidence-image
@@ -385,7 +422,11 @@ function renderTool(part: ToolPart): TemplateResult {
       }
       <span class="activity__label">${label}</span>
       <span class="activity__meta ${stateClass}"
-        >${failed ? '失败' : part.result ? '完成' : '执行中'}</span
+        >${failed
+          ? statusLabel('tool.failed')
+          : part.result
+            ? statusLabel('tool.completed')
+            : statusLabel('tool.running')}</span
       >
     </summary>
     <div class="activity__detail process-detail">
@@ -445,9 +486,9 @@ function renderSubagent(part: Extract<ContentPart, { kind: 'subagent' }>): Templ
   const status = part.status ?? 'running';
   return html`<details class="activity activity--subagent log-entry">
     <summary class="activity__summary">
-      <span class="activity__icon" aria-hidden="true">⧉</span>
+      <span class="activity__icon" aria-hidden="true">${icon('copy')}</span>
       <span class="activity__label">子代理 · ${part.description || part.id}</span>
-      <span class="activity__meta">${SUBAGENT_STATUS[status] ?? status}</span>
+      <span class="activity__meta">${statusText(`subagent.${status}`, status)}</span>
     </summary>
     <div class="activity__detail process-detail">
       ${part.subagentType ? html`<div>类型 ${part.subagentType}</div>` : nothing}
@@ -459,7 +500,7 @@ function renderSubagent(part: Extract<ContentPart, { kind: 'subagent' }>): Templ
 function renderSkill(part: Extract<ContentPart, { kind: 'skill' }>): TemplateResult {
   const copy = skillDisplay(part.name, part.title, part.description);
   return activity(html`
-    <span class="activity__icon" aria-hidden="true">◆</span>
+    <span class="activity__icon" aria-hidden="true">${icon('book')}</span>
     <span class="activity__label">技能 ·</span>
     <skill-view
       .name=${part.name}
@@ -472,8 +513,8 @@ function renderSkill(part: Extract<ContentPart, { kind: 'skill' }>): TemplateRes
 
 function renderOrigin(part: Extract<ContentPart, { kind: 'origin' }>): TemplateResult {
   return activity(html`
-    <span class="activity__icon" aria-hidden="true">▸</span>
-    <span class="activity__label">${TRIGGER_LABEL[part.source] ?? part.source}</span>
+    <span class="activity__icon" aria-hidden="true">${icon('zap')}</span>
+    <span class="activity__label">${statusText(`trigger.${part.source}`, part.source)}</span>
     ${part.sourceId ? html`<span class="activity__meta">${part.sourceId.slice(0, 8)}</span>` : nothing}
   `);
 }
@@ -534,7 +575,7 @@ function latestProcessText(items: Array<{ part: ContentPart; index: number }>): 
     case 'tool':
       return toolSummary(part);
     case 'reasoning':
-      return part.streaming ? '正在思考中' : '思考过程';
+      return part.streaming ? statusLabel('reasoning.streaming') : statusLabel('reasoning.static');
     case 'retry':
       return `服务暂时不可用，第 ${part.attempt} 次重试`;
     case 'subagent':
@@ -544,7 +585,7 @@ function latestProcessText(items: Array<{ part: ContentPart; index: number }>): 
     case 'notice':
       return part.text;
     case 'origin':
-      return TRIGGER_LABEL[part.source] ?? part.source;
+      return statusText(`trigger.${part.source}`, part.source);
     default:
       return '';
   }
@@ -588,7 +629,11 @@ function renderTodoItems(todos: TodoItem[], className = ''): TemplateResult {
       (todo) => html`
         <li class="timeline-todo timeline-todo--${todo.status}">
           <span class="timeline-todo__mark" aria-hidden="true">
-            ${todo.status === 'completed' ? '✓' : todo.status === 'in_progress' ? '▸' : '·'}
+            ${todo.status === 'completed'
+              ? icon('check')
+              : todo.status === 'in_progress'
+                ? icon('loader')
+                : '·'}
           </span>
           <span class="timeline-todo__text">${todo.content}</span>
         </li>
@@ -622,9 +667,9 @@ function currentWork(parts: ContentPart[], liveText: string, thinking: string): 
     return `子代理 · ${last.description || last.id}`;
   }
   if (last?.kind === 'retry') return `等待第 ${last.attempt} 次重试`;
-  if (thinking || last?.kind === 'reasoning') return '正在思考中';
-  if (liveText) return '正在生成回复';
-  return '等待模型响应';
+  if (thinking || last?.kind === 'reasoning') return statusLabel('reasoning.streaming');
+  if (liveText) return statusLabel('footer.generating');
+  return statusLabel('footer.waiting_model');
 }
 
 function renderTurnFooter(
@@ -633,27 +678,30 @@ function renderTurnFooter(
   liveText: string,
   thinking: string,
   waitingForUser: boolean,
-  turnActions?: TemplateResult,
 ): TemplateResult | typeof nothing {
   const lastTurn = [...parts].reverse().find((part) => part.kind === 'turn');
   const running = sending || (lastTurn?.kind === 'turn' && lastTurn.status === 'running');
   if (!lastTurn && !running) return nothing;
   const label = waitingForUser
-    ? '等待批准'
+    ? statusLabel('footer.waiting_approval')
     : running
       ? currentWork(parts, liveText, thinking)
       : lastTurn?.status === 'completed'
-        ? '已完成'
+        ? statusLabel('footer.completed')
         : lastTurn?.status === 'failed'
-          ? '执行失败'
-          : '已取消';
+          ? statusLabel('footer.failed')
+          : statusLabel('footer.cancelled');
   const elapsed = lastTurn
     ? formatDuration(lastTurn.at, lastTurn.completedAt ?? new Date().toISOString())
     : '';
   const cost = lastTurn?.kind === 'turn' ? lastTurn.usage?.costUsd : undefined;
   return html`<footer class="turn-footer ${waitingForUser ? 'turn-footer--waiting' : ''}">
     <span class="turn-footer__icon" aria-hidden="true"
-      >${running && !waitingForUser ? '◌' : lastTurn?.status === 'completed' && !waitingForUser ? '✓' : '!'}</span
+      >${running && !waitingForUser
+        ? icon('loader')
+        : lastTurn?.status === 'completed' && !waitingForUser
+          ? icon('check')
+          : icon('warning')}</span
     >
     <span class="turn-footer__state">${label}</span>
     <span class="turn-footer__meta"
@@ -664,8 +712,54 @@ function renderTurnFooter(
         ? html`<div class="turn-footer__error">${lastTurn.error}</div>`
         : nothing
     }
-    ${turnActions ? html`<div class="turn-actions">${turnActions}</div>` : nothing}
   </footer>`;
+}
+
+/**
+ * Pending approvals / questions live outside the scrolling timeline so they stay
+ * visible while the user reads history. Callers own the `answered` handlers.
+ */
+export function renderPendingDock(
+  pendingApprovals: PendingApproval[],
+  pendingQuestion: PendingQuestion | null,
+  opts: {
+    sessionKey?: string;
+    onApprovalAnswered?: (event: CustomEvent<string>) => void;
+    onQuestionAnswered?: () => void;
+  } = {},
+): TemplateResult | typeof nothing {
+  const count = pendingApprovals.length + (pendingQuestion ? 1 : 0);
+  if (count === 0) return nothing;
+  return html`
+    <section class="pending-dock">
+      <div class="pending-dock__head">
+        <span class="pending-dock__mark" aria-hidden="true">!</span>
+        <span class="pending-dock__title">${count} 件等你确认</span>
+      </div>
+      <div class="pending-dock__body">
+        ${
+          pendingQuestion
+            ? html`<question-card
+                .sessionKey=${opts.sessionKey ?? ''}
+                .pending=${pendingQuestion}
+                @answered=${() => opts.onQuestionAnswered?.()}
+              ></question-card>`
+            : nothing
+        }
+        ${repeat(
+          pendingApprovals,
+          (approval) => approval.approvalId,
+          (approval) =>
+            html`<approval-card
+              .sessionKey=${opts.sessionKey ?? ''}
+              .pending=${approval}
+              data-danger=${isDangerousApproval(approval) ? 'true' : 'false'}
+              @answered=${(event: CustomEvent<string>) => opts.onApprovalAnswered?.(event)}
+            ></approval-card>`,
+        )}
+      </div>
+    </section>
+  `;
 }
 
 export function renderTimeline(
@@ -676,7 +770,6 @@ export function renderTimeline(
     sending?: boolean;
     todos?: TodoItem[];
     waitingForUser?: boolean;
-    turnActions?: TemplateResult;
   } = {},
 ): TemplateResult {
   const {
@@ -685,7 +778,6 @@ export function renderTimeline(
     sending = false,
     todos = [],
     waitingForUser = false,
-    turnActions,
   } = opts;
   let lastStreamingAssistant = -1;
   parts.forEach((part, index) => {
@@ -771,7 +863,6 @@ export function renderTimeline(
                     liveText,
                     thinking,
                     waitingForUser,
-                    turnActions,
                   )
                 : nothing
             }

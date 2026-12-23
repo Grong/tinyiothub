@@ -31,18 +31,18 @@
 }
 
 .exec-approval-title {
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 
 .exec-approval-sub {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   margin-top: 4px;
 }
 
 .exec-approval-queue {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 500;
   color: var(--muted);
   border: none;
@@ -59,14 +59,14 @@
   word-break: break-word;
   white-space: pre-wrap;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .exec-approval-meta {
   margin-top: 12px;
   display: grid;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -83,7 +83,7 @@
 
 .exec-approval-error {
   margin-top: 10px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--danger);
 }
 

@@ -268,7 +268,7 @@ pub fn create_thing_tools(
                 demand: runtime.demand.clone(),
             }),
             "get_device_profile",
-            "获取设备/空间的完整档案：基本信息 + 属性定义与当前值 + 动作 + 知识文档正文 + 最近事件。一次调用完成详情读取。",
+            "获取设备/空间的档案：基本信息 + 属性定义与当前值 + 动作 + 知识文档元数据 + 最近事件。知识文档正文默认不返回（includeDocs=true 或 read_document）。",
             get_device_profile_schema,
         ))),
         read_only(Box::new(device::ReadDeviceTool {
@@ -419,7 +419,8 @@ fn get_device_profile_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "thingId": { "type": "string", "description": "设备或空间 ID（必需）" }
+            "thingId": { "type": "string", "description": "设备或空间 ID（必需）" },
+            "includeDocs": { "type": "boolean", "description": "返回知识文档正文（默认 false）" }
         },
         "required": ["thingId"]
     })

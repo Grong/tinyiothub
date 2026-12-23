@@ -1,7 +1,14 @@
 import { render } from "lit";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { i18n } from "../i18n/index.js";
 import "./app.js";
 import "./views/chat.js";
+
+beforeEach(async () => {
+  // The console still renders Chinese copy; force the locale so assertions
+  // stay stable regardless of the jsdom navigator language.
+  await i18n.setLocale("zh-CN");
+});
 
 function makeApp(authenticated: boolean) {
   // Not connected to the DOM: connectedCallback (auth check, user info fetch)
@@ -152,6 +159,150 @@ describe("app navigation · assistant entry", () => {
     el.currentRoute = "chat";
     const link = renderNav(el).querySelector('a[href="/chat"]');
     expect(link?.classList.contains("active")).toBe(true);
+  });
+
+  it("resolves NAV_GROUPS labels through t()", async () => {
+    await i18n.setLocale("en");
+    const el = makeApp(true);
+    const nav = renderNav(el);
+    expect(nav.querySelector('a[href="/chat"]')?.textContent).toContain("AI Assistant");
+    expect(nav.querySelector(".nav-label__text")?.textContent).toBe("Things");
+
+    el.currentRoute = "dashboard";
+    expect(el.getPageTitle()).toBe("Overview");
+    expect(el.getPageSubtitle()).toBe("Thing status, alarm overview, and system metrics");
+  });
+});
+
+describe('app shell · 语义与反馈', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+    window.history.pushState({}, '', '/');
+    window.location.hash = '';
+  });
+
+  function renderShell(el: any) {
+    const host = document.createElement('div');
+    render(el.render(), host);
+    return host;
+  }
+
+  it('渲染最前面有 skip link', () => {
+    window.history.pushState({}, '', '/dashboard');
+    const el = makeApp(true);
+    el._ensureViewLoaded = () => {};
+    el.handleRoute();
+    const host = renderShell(el);
+    const skip = host.querySelector('a.skip-link');
+    expect(skip).not.toBeNull();
+    expect(skip!.getAttribute('href')).toBe('#main-content');
+    expect(host.firstElementChild).toBe(skip);
+  });
+
+  it('页面标题是 <h1>，导航当前项有 aria-current="page"', () => {
+    window.history.pushState({}, '', '/dashboard');
+    const el = makeApp(true);
+    el._ensureViewLoaded = () => {};
+    el.handleRoute();
+    const host = renderShell(el);
+    const title = host.querySelector('h1.page-title');
+    expect(title).not.toBeNull();
+    expect(title!.textContent).toContain('概览');
+
+    const active = host.querySelector('a.nav-item.active');
+    expect(active).not.toBeNull();
+    expect(active!.getAttribute('aria-current')).toBe('page');
+    expect(host.querySelector('a[href="/alarms"]')!.hasAttribute('aria-current')).toBe(false);
+  });
+
+  it('login / register / home 路由下也存在 <toast-container>', () => {
+    for (const path of ['/login', '/register', '/home']) {
+      window.history.pushState({}, '', path);
+      const el = makeApp(false);
+      el.handleRoute();
+      const host = renderShell(el);
+      expect(host.querySelector('toast-container'), path).not.toBeNull();
+    }
+  });
+
+  it('用户菜单按钮有 aria-expanded，按 Esc 关闭并把焦点还给按钮', () => {
+    const el = makeApp(true);
+    el.currentRoute = 'dashboard';
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    render(el.renderTopbarInner(), host);
+
+    const button = host.querySelector('.user-avatar-btn') as HTMLButtonElement;
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(button.getAttribute('aria-haspopup')).toBe('menu');
+
+    button.click();
+    expect(el.userMenuOpen).toBe(true);
+    render(el.renderTopbarInner(), host);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(host.querySelector('.user-dropdown')).not.toBeNull();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(el.userMenuOpen).toBe(false);
+    render(el.renderTopbarInner(), host);
+    expect(host.querySelector('.user-dropdown')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('点击用户菜单外部关闭菜单', () => {
+    const el = makeApp(true);
+    el.currentRoute = 'dashboard';
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    render(el.renderTopbarInner(), host);
+
+    const button = host.querySelector('.user-avatar-btn') as HTMLButtonElement;
+    button.click();
+    expect(el.userMenuOpen).toBe(true);
+
+    document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(el.userMenuOpen).toBe(false);
+  });
+
+  it('navigate() 后焦点在 #main-content，且存在 aria-live="polite" 的路由播报区', async () => {
+    window.history.pushState({}, '', '/dashboard');
+    const el = makeApp(true);
+    el._ensureViewLoaded = () => {};
+    el.handleRoute();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    render(el.render(), host);
+
+    el.navigate('alarms');
+    render(el.render(), host);
+    // The element is never connected, so Lit never flushes its own update;
+    // `navigate()` only needs one microtask to move focus.
+    await Promise.resolve();
+
+    const main = host.querySelector('#main-content') as HTMLElement;
+    expect(main).not.toBeNull();
+    expect(main.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement).toBe(main);
+
+    const announcer = host.querySelector('[aria-live="polite"]');
+    expect(announcer).not.toBeNull();
+    expect(announcer!.textContent).toContain('告警中心');
+  });
+
+  it('document lang 跟随 i18n locale，并在切换后同步', async () => {
+    window.history.pushState({}, '', '/');
+    const el = makeApp(false);
+    el.connectedCallback();
+    try {
+      expect(document.documentElement.lang).toBe('zh-CN');
+
+      await i18n.setLocale('en');
+      expect(document.documentElement.lang).toBe('en');
+    } finally {
+      el.disconnectedCallback();
+      await i18n.setLocale('zh-CN');
+      document.documentElement.lang = 'zh-CN';
+    }
   });
 });
 

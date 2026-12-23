@@ -1,6 +1,7 @@
 import { LitElement, html } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { ApiClient } from "../../api/client.js";
+import { formatNumber, formatRelative, levelLabel } from "../shared/format.js";
 import type {
   DashboardStats,
   ThingStatusDistribution,
@@ -18,6 +19,7 @@ export class DashboardView extends LitElement {
   @state() recentAlarms: RecentAlarm[] = [];
   @state() metrics?: DashboardMetrics;
   @state() quickDevices: QuickThing[] = [];
+  @state() alarmsUnavailable = false;
 
   createRenderRoot() {
     return this;
@@ -31,18 +33,23 @@ export class DashboardView extends LitElement {
   async loadData() {
     this.loading = true;
     this.error = "";
+    this.alarmsUnavailable = false;
     try {
+      // 每个区块独立降级：单个接口失败不应让整页空白。
       const [statsRes, distRes, alarmsRes, devicesRes, metricsRes] = await Promise.all([
-        ApiClient.get<any>("/monitoring/stats"),
-        ApiClient.get<any>("/things/admin/distribution"),
-        ApiClient.get<any>("/alarms/recent", { limit: 10 }),
-        ApiClient.get<any>("/things/admin/quick", { limit: 8 }),
-        ApiClient.get<any>("/monitoring/metrics"),
+        ApiClient.get<any>("/monitoring/stats").catch(() => null),
+        ApiClient.get<any>("/things/admin/distribution").catch(() => null),
+        ApiClient.get<any>("/alarms/recent", { limit: 10 }).catch(() => null),
+        ApiClient.get<any>("/things/admin/quick", { limit: 8 }).catch(() => null),
+        ApiClient.get<any>("/monitoring/metrics").catch(() => null),
       ]);
 
+      if (!statsRes) throw new Error("加载监控概览失败");
+      this.alarmsUnavailable = !alarmsRes;
+
       this.stats = statsRes.result || undefined;
-      this.distribution = distRes.result || undefined;
-      this.recentAlarms = (alarmsRes.result || []).map((a: any) => ({
+      this.distribution = distRes?.result || undefined;
+      this.recentAlarms = (alarmsRes?.result || []).map((a: any) => ({
         id: a.id,
         thingId: a.thingId,
         deviceName: a.deviceName,
@@ -51,14 +58,14 @@ export class DashboardView extends LitElement {
         createdAt: a.createdAt,
         status: a.status,
       }));
-      this.quickDevices = (devicesRes.result || []).map((d: any) => ({
+      this.quickDevices = (devicesRes?.result || []).map((d: any) => ({
         id: d.id,
         name: d.name,
         status: d.status,
         lastSeen: d.lastSeen,
         category: d.category || d.type || "unknown",
       }));
-      this.metrics = metricsRes.result || undefined;
+      this.metrics = metricsRes?.result || undefined;
     } catch (err: any) {
       this.error = err.message || "加载仪表盘失败";
     } finally {
@@ -71,11 +78,6 @@ export class DashboardView extends LitElement {
     const h = Math.floor((seconds % 86400) / 3600);
     if (d > 0) return `${d}天 ${h}小时`;
     return `${h}小时`;
-  }
-
-  formatNumber(n: number | undefined): string {
-    if (n == null) return "0";
-    return n.toLocaleString();
   }
 
   render() {
@@ -129,19 +131,19 @@ export class DashboardView extends LitElement {
       <div class="stats-grid">
         <div class="card stat-card">
           <div class="stat-card__label">物总数</div>
-          <div class="stat-card__value">${this.formatNumber(s?.totalThings)}</div>
-          <div class="stat-card__meta" style="color: var(--success);">${this.formatNumber(s?.onlineThings)} 在线</div>
+          <div class="stat-card__value">${formatNumber(s?.totalThings)}</div>
+          <div class="stat-card__meta" style="color: var(--success);">${formatNumber(s?.onlineThings)} 在线</div>
         </div>
         <div class="card stat-card">
           <div class="stat-card__label">活跃告警</div>
           <div class="stat-card__value" style="color: ${(s?.activeAlarms ?? 0) > 0 ? 'var(--danger)' : 'inherit'};">
-            ${this.formatNumber(s?.activeAlarms)}
+            ${formatNumber(s?.activeAlarms)}
           </div>
           <div class="stat-card__meta">需要处理</div>
         </div>
         <div class="card stat-card">
           <div class="stat-card__label">今日消息</div>
-          <div class="stat-card__value">${this.formatNumber(s?.todayMessages)}</div>
+          <div class="stat-card__value">${formatNumber(s?.todayMessages)}</div>
           <div class="stat-card__meta">
             ${s?.monthlyGrowth?.messages != null ? `月增长 ${s.monthlyGrowth.messages}%` : ""}
           </div>
@@ -203,8 +205,8 @@ export class DashboardView extends LitElement {
             ${this.renderMetricBar("内存", m.memory)}
             ${this.renderMetricBar("磁盘", m.disk)}
           </div>
-          <div style="margin-top: 16px; font-size: 13px; color: var(--muted);">
-            网络: ↓ ${this.formatNumber(m.network?.inbound)} / ↑ ${this.formatNumber(m.network?.outbound)} bytes
+          <div style="margin-top: 16px; font-size: var(--text-sm); color: var(--muted);">
+            网络: ↓ ${formatNumber(m.network?.inbound)} / ↑ ${formatNumber(m.network?.outbound)} bytes
           </div>
         ` : html`<div style="color: var(--muted); text-align: center; padding: 20px;">暂无系统资源数据</div>`}
       </div>
@@ -227,29 +229,46 @@ export class DashboardView extends LitElement {
   }
 
   renderRecentAlarms() {
+    const activeAlarms = this.stats?.activeAlarms ?? 0;
     return html`
       <div class="card" style="padding: 20px;">
         <div style="font-weight: 600; margin-bottom: 16px;">最近告警</div>
-        ${this.recentAlarms.length === 0
-          ? html`
-            <div class="empty-center">
-              <div class="empty-center__icon">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                </svg>
-              </div>
-              <div class="empty-center__text">暂无告警，系统运行正常</div>
+        ${this.alarmsUnavailable
+          ? html`<div class="empty-center">
+              <div class="empty-center__text">最近告警加载失败，请稍后重试</div>
             </div>`
-          : html`
+          : this.recentAlarms.length === 0
+            ? html`
+              <div class="empty-center">
+                <div class="empty-center__icon">
+                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                  </svg>
+                </div>
+                <div class="empty-center__text">
+                  ${activeAlarms > 0
+                    ? `当前有 ${formatNumber(activeAlarms)} 条活跃告警，最近告警列表为空`
+                    : '最近没有新的告警'}
+                </div>
+                ${activeAlarms > 0
+                  ? html`<a class="btn btn--ghost btn--sm" href="/alarms" @click=${(e: Event) => {
+                      e.preventDefault();
+                      window.history.pushState({}, '', '/alarms');
+                      window.dispatchEvent(new PopStateEvent('popstate'));
+                    }}>查看告警中心</a>`
+                  : ''}
+              </div>`
+            : html`
             <div style="display: flex; flex-direction: column; gap: 8px;">
               ${this.recentAlarms.slice(0, 5).map(a => html`
-                <div style="display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px; background: var(--bg-subtle);">
-                  <span class="${this.dotClassForLevel(a.level)}"></span>
+                <div class="recent-alarm-row" style="display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px; background: var(--bg-subtle);">
+                  <span class="${this.dotClassForLevel(a.level)}" aria-hidden="true"></span>
                   <div style="flex: 1; min-width: 0;">
-                    <div style="font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${a.message}</div>
-                    <div style="font-size: 12px; color: var(--muted);">${a.deviceName}</div>
+                    <div style="font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${a.message}</div>
+                    <div style="font-size: var(--text-xs); color: var(--muted);">${a.deviceName}</div>
                   </div>
-                  <span style="font-size: 12px; color: var(--muted); flex-shrink: 0;">${a.createdAt?.slice(0, 16)}</span>
+                  <span class="recent-alarm-level" style="font-size: var(--text-xs); color: var(--muted); flex-shrink: 0;">${levelLabel(a.level)}</span>
+                  <span class="recent-alarm-time" style="font-size: var(--text-xs); color: var(--muted); flex-shrink: 0;">${formatRelative(a.createdAt)}</span>
                 </div>
               `)}
             </div>
@@ -272,7 +291,7 @@ export class DashboardView extends LitElement {
                 </svg>
               </div>
               <div class="empty-center__text">还没有物</div>
-              <a href="/things" @click=${(e: Event) => { e.preventDefault(); window.history.pushState({}, "", "/things"); window.dispatchEvent(new PopStateEvent("popstate")); }} style="font-size: 13px; color: var(--accent); text-decoration: none; margin-top: 4px; display: inline-block;">去添加 →</a>
+              <a href="/things" @click=${(e: Event) => { e.preventDefault(); window.history.pushState({}, "", "/things"); window.dispatchEvent(new PopStateEvent("popstate")); }} style="font-size: var(--text-sm); color: var(--accent); text-decoration: none; margin-top: 4px; display: inline-block;">去添加 →</a>
             </div>`
           : html`
             <div style="display: flex; flex-direction: column; gap: 8px;">
@@ -281,12 +300,12 @@ export class DashboardView extends LitElement {
                   class="device-list-item"
                   @click=${(e: Event) => { e.preventDefault(); window.history.pushState({}, "", `/things/${d.id}`); window.dispatchEvent(new PopStateEvent("popstate")); }}
                 >
-                  <span class="${this.dotClassForStatus(d.status)}" style="flex-shrink: 0;"></span>
+                  <span class="${this.dotClassForStatus(d.status)}" style="flex-shrink: 0;" aria-hidden="true"></span>
                   <div style="flex: 1;">
-                    <div style="font-size: 13px;">${d.name}</div>
-                    <div style="font-size: 12px; color: var(--muted);">${d.category}</div>
+                    <div style="font-size: var(--text-sm);">${d.name}</div>
+                    <div style="font-size: var(--text-xs); color: var(--muted);">${d.category}</div>
                   </div>
-                  <span style="font-size: 12px; color: var(--muted);">${d.status === 'online' ? '在线' : d.status === 'offline' ? '离线' : d.status === 'error' ? '故障' : '维护'}</span>
+                  <span style="font-size: var(--text-xs); color: var(--muted);">${d.status === 'online' ? '在线' : d.status === 'offline' ? '离线' : d.status === 'error' ? '故障' : '维护'}</span>
                 </a>
               `)}
             </div>

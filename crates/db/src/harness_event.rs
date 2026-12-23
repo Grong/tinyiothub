@@ -554,26 +554,39 @@ impl Db {
 
     /// Latest assistant conclusion in one session, used as cross-turn context
     /// for recurring scheduled work.
-    pub async fn latest_assistant_message(&self, workspace_id: &str, session_id: &str) -> Result<Option<String>> {
+    /// Terminal `turn/end` payloads of one session, newest first.
+    ///
+    /// Callers that only need the last few turns must not page the whole
+    /// session: token-heavy but bounded reads belong here.
+    pub async fn recent_turn_ends(&self, workspace_id: &str, session_id: &str, limit: i64) -> Result<Vec<Value>> {
         let pool = self.workspace_pool(workspace_id).await?;
-        let row = sqlx::query_scalar::<_, String>(
+        let limit = limit.clamp(1, 20);
+        let rows = sqlx::query_scalar::<_, String>(
             "SELECT payload_json FROM session_events
-             WHERE execution_mode = 'production' AND session_id = ? AND type = 'assistant/message'
-             ORDER BY seq DESC LIMIT 1",
+             WHERE execution_mode = 'production' AND session_id = ? AND type = 'turn/end'
+             ORDER BY seq DESC LIMIT ?",
         )
         .bind(session_id)
-        .fetch_optional(&pool)
+        .bind(limit)
+        .fetch_all(&pool)
         .await?;
-        let Some(payload) = row else {
-            return Ok(None);
-        };
-        let value: Value = serde_json::from_str(&payload)?;
-        Ok(value
-            .get("text")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-            .map(str::to_string))
+        rows.iter()
+            .map(|row| serde_json::from_str(row).map_err(DbError::from))
+            .collect()
+    }
+
+    /// Number of conversational messages persisted for one session.
+    pub async fn count_session_messages(&self, workspace_id: &str, session_id: &str) -> Result<i64> {
+        let pool = self.workspace_pool(workspace_id).await?;
+        let count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM session_events
+             WHERE execution_mode = 'production' AND session_id = ?
+               AND type IN ('user/message', 'assistant/message')",
+        )
+        .bind(session_id)
+        .fetch_one(&pool)
+        .await?;
+        Ok(count)
     }
 
     /// 最近事件（跨会话，Production），按发生时间倒序。

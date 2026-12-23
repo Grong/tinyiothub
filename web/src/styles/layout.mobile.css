@@ -12,11 +12,36 @@
     padding: 10px 14px;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    scrollbar-width: thin;
+    /* 两端渐隐遮罩：入口被裁切时边缘变淡，提示可横向滚动 */
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 24px,
+      #000 calc(100% - 24px),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 24px,
+      #000 calc(100% - 24px),
+      transparent 100%
+    );
   }
 
   .nav::-webkit-scrollbar {
-    display: none;
+    display: block;
+    height: 4px;
+  }
+
+  .nav::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .nav::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: var(--radius-full);
   }
 
   .nav-group {
@@ -37,7 +62,7 @@
 
   .nav-item {
     padding: 8px 14px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     border-radius: var(--radius-md);
     white-space: nowrap;
     flex-shrink: 0;
@@ -67,7 +92,7 @@
   }
 
   .brand-title {
-    font-size: 14px;
+    font-size: var(--text-base);
   }
 
   .brand-sub {
@@ -82,7 +107,7 @@
 
   .topbar-status .pill {
     padding: 4px 8px;
-    font-size: 11px;
+    font-size: var(--text-2xs);
     gap: 4px;
   }
 
@@ -99,11 +124,6 @@
     padding: 8px 10px;
     gap: 4px;
     -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-
-  .nav::-webkit-scrollbar {
-    display: none;
   }
 
   .nav-group {
@@ -116,7 +136,7 @@
 
   .nav-item {
     padding: 6px 10px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     border-radius: var(--radius-md);
     white-space: nowrap;
     flex-shrink: 0;
@@ -124,6 +144,16 @@
 
   /* Content */
   .content-header {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 2px 4px;
+  }
+
+  .content-header .page-title {
+    font-size: var(--text-lg);
+  }
+
+  .content-header .page-sub {
     display: none;
   }
 
@@ -141,7 +171,7 @@
   }
 
   .card-title {
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
 
   /* Stats */
@@ -158,11 +188,11 @@
   }
 
   .stat-label {
-    font-size: 11px;
+    font-size: var(--text-2xs);
   }
 
   .stat-value {
-    font-size: 18px;
+    font-size: var(--text-xl);
   }
 
   /* Notes */
@@ -182,19 +212,19 @@
   .field select {
     padding: 8px 10px;
     border-radius: var(--radius-md);
-    font-size: 14px;
+    font-size: var(--text-base);
   }
 
   /* Buttons */
   .btn {
     padding: 8px 12px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
 
   /* Pills */
   .pill {
     padding: 4px 10px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
 
   /* Chat */
@@ -240,7 +270,7 @@
     min-height: 60px;
     padding: 8px 10px;
     border-radius: var(--radius-md);
-    font-size: 14px;
+    font-size: var(--text-base);
   }
 
   /* Log stream */
@@ -256,19 +286,19 @@
   }
 
   .log-time {
-    font-size: 10px;
+    font-size: var(--text-2xs);
   }
 
   .log-level {
-    font-size: 9px;
+    font-size: var(--text-2xs);
   }
 
   .log-subsystem {
-    font-size: 11px;
+    font-size: var(--text-2xs);
   }
 
   .log-message {
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
 
   /* Lists */
@@ -280,18 +310,18 @@
   }
 
   .list-title {
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
 
   .list-sub {
-    font-size: 11px;
+    font-size: var(--text-2xs);
   }
 
   /* Code blocks */
   .code-block {
     padding: 8px;
     border-radius: var(--radius-md);
-    font-size: 11px;
+    font-size: var(--text-2xs);
   }
 
   /* Theme toggle */
@@ -318,7 +348,7 @@
   }
 
   .brand-title {
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
 
   .nav {
@@ -327,7 +357,7 @@
 
   .nav-item {
     padding: 6px 8px;
-    font-size: 11px;
+    font-size: var(--text-2xs);
   }
 
   .content {
@@ -346,7 +376,7 @@
   }
 
   .stat-value {
-    font-size: 16px;
+    font-size: var(--text-xl);
   }
 
   .chat-bubble {
@@ -356,17 +386,17 @@
   .chat-compose__field textarea {
     min-height: 52px;
     padding: 8px 10px;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
 
   .btn {
     padding: 6px 10px;
-    font-size: 11px;
+    font-size: var(--text-2xs);
   }
 
   .topbar-status .pill {
     padding: 3px 6px;
-    font-size: 10px;
+    font-size: var(--text-2xs);
   }
 
   .theme-toggle {
