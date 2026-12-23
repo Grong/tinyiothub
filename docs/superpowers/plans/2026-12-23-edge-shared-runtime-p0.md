@@ -1,6 +1,6 @@
 # Edge 共享运行时前置修复（P0）实施计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development (recommended) or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development (recommended) or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 修正共享运行时命令路径的三个前置缺陷：命令不再被读重试退避阻断、命令结果不再污染读健康、驱动回调超时成为可区分的类型错误；并让无 worker 的命令可以通过开关失败关闭。
 
@@ -54,7 +54,7 @@
 - Produces: 三个公开命令方法签名不变；新增私有
   `fn once_result<T>(result: Result<T, Error>, elapsed: Duration) -> DriverExecutionResult<T>`。
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to `crates/runtime/src/driver/wrapper.rs`:
 
@@ -174,12 +174,12 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p runtime --lib driver::wrapper::tests`
 Expected: both tests FAIL — the command returns the read retry's backoff error without calling the driver, and the failed command marks the device offline.
 
-- [ ] **Step 3: Implement the command path**
+- [x] **Step 3: Implement the command path**
 
 In `crates/runtime/src/driver/wrapper.rs`:
 
@@ -203,12 +203,12 @@ fn once_result<T>(result: Result<T, Error>, elapsed: Duration) -> DriverExecutio
 
 - Update the doc comments on `DriverWrapper` / the execute methods to say reads retry, commands do not, and command outcomes do not affect read health.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p runtime --lib driver::wrapper::tests`
 Expected: PASS（2 tests）。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/src/driver/wrapper.rs
@@ -227,7 +227,7 @@ git commit -m "fix(runtime): keep command path independent of read retry backoff
 - Consumes: `DriverVTableV2`, `DynamicThingDriver::{call_with_timeout_and_limit, execute_command_with_result}`。
 - Produces: `tinyiothub_core::error::Error::Timeout`（unit variant）；超时回调返回 `Error::Timeout`；非布尔 execute 结果返回错误。
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to the `tests` module of `crates/runtime/src/driver/dynamic_adapter.rs`:
 
@@ -298,12 +298,12 @@ Add to the `tests` module of `crates/runtime/src/driver/dynamic_adapter.rs`:
     }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p runtime --lib driver::dynamic_adapter`
 Expected: FAIL — no `Error::Timeout` variant exists yet, and numeric `1` is currently treated as success.
 
-- [ ] **Step 3: Add the typed error and enforce the bool result**
+- [x] **Step 3: Add the typed error and enforce the bool result**
 
 - In `crates/core/src/error.rs`, add:
 
@@ -325,12 +325,12 @@ let success = value
     .ok_or_else(|| Error::DriverError(format!("execute result must be a JSON boolean, got {value}")))?;
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p runtime --lib driver::dynamic_adapter` and `cargo test -p core --lib`
 Expected: PASS（新增 2 个测试，原有测试不回归）。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/core/src/error.rs crates/runtime/src/driver/dynamic_adapter.rs
@@ -349,7 +349,7 @@ git commit -m "fix(runtime): type driver command timeouts and reject non-boolean
 - Consumes: `DataServer::{execute_command_with_lease, execute_command_with_lease_and_wait}`、`ThingCacheSource`。
 - Produces: `DataServer::set_strict_no_worker(&self, enabled: bool)`；字段 `strict_no_worker: Arc<AtomicBool>`（`Clone for DataServer` 共享同一原子）；环境变量 `TINYIOTHUB_STRICT_NO_WORKER`（`1` 或 `true` 时开启）。
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Add to the `tests` module of `crates/runtime/src/data_server.rs`:
 
@@ -379,12 +379,12 @@ Add to the `tests` module of `crates/runtime/src/data_server.rs`:
     }
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `cargo test -p runtime --lib data_server::tests::strict_no_worker_rejects_commands`
 Expected: FAIL to compile — `set_strict_no_worker` does not exist.
 
-- [ ] **Step 3: Implement the flag and the reject paths**
+- [x] **Step 3: Implement the flag and the reject paths**
 
 In `crates/runtime/src/data_server.rs`:
 
@@ -414,12 +414,12 @@ data_server.set_strict_no_worker(matches!(
 ));
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p runtime --lib data_server::tests::strict_no_worker_rejects_commands` and `cargo test -p runtime --lib`
 Expected: PASS（新增测试；既有数据服务器测试不回归）。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/src/data_server.rs apps/cloud/src/shared/service_manager.rs
@@ -430,11 +430,11 @@ git commit -m "fix(runtime): allow failing closed on commands without a worker"
 
 ## Final verification
 
-- [ ] `cargo fmt --all -- --check`
-- [ ] `cargo test -p runtime --lib`
-- [ ] `cargo test -p core --lib`
-- [ ] `cargo clippy -p runtime --all-targets -- -D warnings`
-- [ ] `cargo build --workspace`（或 `cargo check --workspace`，覆盖刻意匹配新增 `Error::Timeout` 的穷举点）
+- [x] `cargo fmt --all -- --check`
+- [x] `cargo test -p runtime --lib`
+- [x] `cargo test -p core --lib`
+- [x] `cargo clippy -p runtime --all-targets -- -D warnings`
+- [x] `cargo build --workspace`（或 `cargo check --workspace`，覆盖刻意匹配新增 `Error::Timeout` 的穷举点）
 
 ## Execution handoff
 
