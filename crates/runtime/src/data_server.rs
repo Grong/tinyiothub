@@ -1637,10 +1637,9 @@ mod tests {
         assert_eq!(overview.thing_id, "dev-1");
         assert_eq!(overview.health.total_successes, 0);
 
-        // 命令执行成功后 worker 刷新共享 overview。
-        server
-            .execute_command(ping_cmd("cmd-1", "dev-1"))
-            .expect("command accepted");
+        // 读成功后 worker 刷新共享 overview（命令结果不复用读健康）。
+        let worker = server.workers().get("dev-1").expect("worker");
+        worker.submit_read(Vec::new());
         wait_until(|| {
             server
                 .get_driver_overview("dev-1")
