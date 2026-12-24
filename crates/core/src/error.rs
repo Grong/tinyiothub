@@ -42,6 +42,9 @@ pub enum Error {
 
     #[error("cancelled")]
     Cancelled,
+
+    #[error("timeout")]
+    Timeout,
 }
 
 /// Unified Result type alias.
