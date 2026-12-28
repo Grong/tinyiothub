@@ -2561,6 +2561,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn read_values_locates_the_worker_and_filters_requested_fields() {
+        let server = DataServer::new(Arc::new(VecCache::new(vec![])), Arc::new(EventBus::new()));
+        server.register_worker(
+            "thing-1",
+            DriverWrapper::new(Box::new(StaticValueDriver {
+                thing: worker_thing("thing-1"),
+            })),
+        );
+
+        let values = server
+            .read_values("thing-1", vec!["level".to_string()])
+            .await
+            .expect("read values");
+        assert_eq!(values.len(), 1);
+        assert_eq!(values[0].name, "level");
+        assert_eq!(values[0].value.as_deref(), Some("10"));
+        if let Some(worker) = server.workers.get("thing-1") {
+            worker.stop();
+        }
+    }
+
+    struct StaticValueDriver {
+        thing: Thing,
+    }
+
+    impl ThingDriver for StaticValueDriver {
+        fn thing(&self) -> &Thing {
+            &self.thing
+        }
+
+        fn thing_mut(&mut self) -> &mut Thing {
+            &mut self.thing
+        }
+
+        fn read_data(&mut self, cancel: &CancelToken) -> Result<Vec<ResultValue>, Error> {
+            if cancel.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
+            Ok(vec![
+                ResultValue::new("level".into(), "integer".into(), Some("10".into())),
+                ResultValue::new("mode".into(), "integer".into(), Some("1".into())),
+            ])
+        }
+
+        fn execute_command(&mut self, _cmd: &ThingCommand, cancel: &CancelToken) -> Result<bool, Error> {
+            if cancel.is_cancelled() {
+                Err(Error::Cancelled)
+            } else {
+                Ok(true)
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn read_values_without_worker_is_an_error() {
         let server = DataServer::new(
             Arc::new(VecCache::new(vec![worker_thing("no-driver")])),
