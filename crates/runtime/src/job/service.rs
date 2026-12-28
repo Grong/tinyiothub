@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use chrono::Utc;
@@ -69,6 +70,7 @@ struct Inner {
     notifications: DashMap<String, watch::Sender<u64>>,
     workspaces: DashMap<String, String>,
     terminal_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    timeout_is_unknown: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -95,8 +97,13 @@ impl JobService {
                 notifications: DashMap::new(),
                 workspaces: DashMap::new(),
                 terminal_locks: Mutex::new(HashMap::new()),
+                timeout_is_unknown: AtomicBool::new(false),
             }),
         }
+    }
+
+    pub fn set_timeout_is_unknown(&self, enabled: bool) {
+        self.inner.timeout_is_unknown.store(enabled, Ordering::Release);
     }
 
     fn terminal_lock(&self, job_id: &str) -> Arc<tokio::sync::Mutex<()>> {
@@ -497,7 +504,12 @@ impl JobService {
                         if let Some(worker) = self.inner.workers.worker_for(&job.device_id) {
                             worker.cancel_job(&job.id);
                         }
-                        match self.finish_known(&job, JobFinal::Failed("timeout".into())).await {
+                        let timeout_final = if self.inner.timeout_is_unknown.load(Ordering::Acquire) {
+                            JobFinal::Interrupted("timeout".into())
+                        } else {
+                            JobFinal::Failed("timeout".into())
+                        };
+                        match self.finish_known(&job, timeout_final).await {
                             Ok(_) => match self.inner.store.get_job(&workspace_id, job_id).await {
                                 Ok(Some(job)) => job,
                                 _ => {
@@ -1336,5 +1348,19 @@ mod tests {
             .expect("unknown terminal");
         assert_eq!(fixture.job(&job.id).await.state, DeviceJobState::CancelledUnknown);
         assert_eq!(fixture.worker.submitted.lock().expect("submitted lock").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn deadline_timeout_maps_to_interrupted_when_unknown_flag_enabled() {
+        let fixture = JobFixture::with_timeout(30).await;
+        fixture.service.set_timeout_is_unknown(true);
+        let job = fixture
+            .accepted_job("job_timeout_unknown", "task_timeout_unknown")
+            .await;
+        let JobWait::Final(final_job) = fixture.service.wait(&job.id, Duration::from_secs(1)).await else {
+            panic!("deadline must produce a final result");
+        };
+        assert_eq!(final_job.state, DeviceJobState::Interrupted);
+        assert_eq!(final_job.result_json, Some(json!({"error":"timeout"})));
     }
 }
