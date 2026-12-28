@@ -4,3 +4,4 @@
 pub mod device_handler_tests;
 pub mod integration_tests;
 pub mod phase2_tools_tests;
+pub mod real_property_write_tests;

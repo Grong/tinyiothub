@@ -11,6 +11,7 @@ pub mod tool_metadata;
 pub mod tool_registry;
 pub mod tools;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use tokio::sync::RwLock;
@@ -49,6 +50,10 @@ pub struct McpState {
     /// E4a access service — MCP is the primary AI creation surface, so its
     /// `ThingService` instances must carry the declaration hook too.
     pub access: Option<Arc<tinyiothub_runtime::access::service::AccessService>>,
+    /// Real property-write backend and arbitration/resource seams.
+    pub property_writes: Option<Arc<dyn crate::domains::thing::property_write::PropertyWriteBackend>>,
+    pub arbitration: Option<Arc<tinyiothub_runtime::arbitration::ArbitrationRegistry>>,
+    pub resources: Option<Arc<dyn tinyiothub_runtime::access::resources::ResourceResolver>>,
 }
 
 impl McpState {
@@ -140,7 +145,37 @@ impl McpState {
             Err(e) => return Err(Error::IOError(format!("DB error: {}", e))),
         };
 
-        // 3. 构造并发布 PropertyChange 事件
+        // 3. Real property write path (per-workspace switch; default off).
+        if self
+            .db()
+            .get_workspace_real_property_writes(workspace_id)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(0)
+            != 0
+        {
+            let holder = format!("mcp:{workspace_id}");
+            let mut properties = BTreeMap::new();
+            properties.insert(property.name.clone(), serde_json::Value::String(value.to_string()));
+            let outcome = crate::domains::thing::property_write::write_properties(
+                self.db(),
+                thing_id,
+                &properties,
+                &crate::domains::thing::property_write::PropertyWriteContext {
+                    workspace_id,
+                    holder: &holder,
+                    backend: self.property_writes.as_deref(),
+                    arbitration: self.arbitration.as_ref(),
+                    resources: self.resources.as_ref(),
+                    acquire_lease: true,
+                },
+            )
+            .await;
+            return crate::domains::thing::property_write::outcome_result(outcome);
+        }
+
+        // 4. 构造并发布 PropertyChange 事件
         let source = EventSource::device_property(
             thing_id.to_string(),
             property_id.to_string(),
