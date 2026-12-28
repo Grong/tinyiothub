@@ -153,6 +153,17 @@ impl DataServer {
             .map_err(|_| Error::DriverError("worker stopped before source read completed".into()))?
     }
 
+    /// Read current state values through the driver worker (property readback).
+    pub async fn read_values(&self, thing_id: &str, names: Vec<String>) -> Result<Vec<ResultValue>, Error> {
+        let Some(worker) = self.workers.get(thing_id) else {
+            return Err(Error::DriverError(format!("no driver worker for thing '{thing_id}'")));
+        };
+        let reply = worker.read_values(names)?;
+        reply
+            .await
+            .map_err(|_| Error::DriverError("worker stopped before value read completed".into()))?
+    }
+
     /// worker 表句柄（诊断/测试用）。moka `Cache` 克隆是廉价句柄。
     pub fn workers(&self) -> WorkerCache {
         self.workers.clone()
@@ -944,6 +955,7 @@ impl DataServer {
                 success: true,
                 error: None,
                 cancelled: false,
+                timed_out: false,
                 result: None,
             });
         };
@@ -2546,5 +2558,18 @@ mod tests {
             &tinyiothub_core::models::event::EventType::Device(ThingEventType::CommandFailed)
         );
         assert_eq!(event.level(), EventLevel::Error);
+    }
+
+    #[tokio::test]
+    async fn read_values_without_worker_is_an_error() {
+        let server = DataServer::new(
+            Arc::new(VecCache::new(vec![worker_thing("no-driver")])),
+            Arc::new(EventBus::new()),
+        );
+        let error = server
+            .read_values("no-driver", vec!["level".to_string()])
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::DriverError(_)), "{error:?}");
     }
 }
