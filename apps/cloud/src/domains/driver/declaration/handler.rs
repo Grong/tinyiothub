@@ -28,6 +28,10 @@ pub fn create_router() -> Router<AppState> {
         .route("/declarations", get(list_declarations))
         .route("/rematerialize", post(rematerialize))
         .route("/enforcement", get(get_enforcement).put(set_enforcement))
+        .route(
+            "/property-writes",
+            get(get_real_property_writes).put(set_real_property_writes),
+        )
         .route("/{driver}/declaration", get(get_declaration))
         .route("/{driver}/acceptance", post(run_acceptance))
 }
@@ -376,6 +380,56 @@ async fn set_enforcement(
         Err(e) => return e,
     };
     match state.db.set_workspace_declaration_enforcement(&ws, body.enabled).await {
+        Ok(0) => fail(StatusCode::NOT_FOUND, format!("workspace '{ws}' not found")),
+        Ok(_) => (StatusCode::OK, Json(json!({"success": true, "enabled": body.enabled}))),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn get_real_property_writes(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    WorkspaceScope(ws): WorkspaceScope,
+) -> ApiResult {
+    if let Err(e) = ensure_admin(&state, &claims.user_id).await {
+        return e;
+    }
+    let ws = match scoped_workspace(WorkspaceScope(ws)) {
+        Ok(ws) => ws,
+        Err(e) => return e,
+    };
+    let enabled = state
+        .db
+        .get_workspace_real_property_writes(&ws)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(0)
+        != 0;
+    (StatusCode::OK, Json(json!({"success": true, "enabled": enabled})))
+}
+
+#[derive(Deserialize)]
+pub struct RealPropertyWritesBody {
+    pub enabled: bool,
+}
+
+/// `PUT /v1/drivers/property-writes` — per-workspace switch between the old
+/// synthetic Event path and real Set-tool dispatch with device readback.
+async fn set_real_property_writes(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    WorkspaceScope(ws): WorkspaceScope,
+    Json(body): Json<RealPropertyWritesBody>,
+) -> ApiResult {
+    if let Err(e) = ensure_admin(&state, &claims.user_id).await {
+        return e;
+    }
+    let ws = match scoped_workspace(WorkspaceScope(ws)) {
+        Ok(ws) => ws,
+        Err(e) => return e,
+    };
+    match state.db.set_workspace_real_property_writes(&ws, body.enabled).await {
         Ok(0) => fail(StatusCode::NOT_FOUND, format!("workspace '{ws}' not found")),
         Ok(_) => (StatusCode::OK, Json(json!({"success": true, "enabled": body.enabled}))),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),

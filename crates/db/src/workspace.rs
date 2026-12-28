@@ -901,6 +901,33 @@ pub(crate) async fn set_workspace_declaration_enforcement(
     Ok(r.rows_affected())
 }
 
+/// 查询 workspace 的真实属性写开关（1=真实 Set 工具与设备读回，0=旧事件路径）。
+pub(crate) async fn get_workspace_real_property_writes(
+    pool: &SqlitePool,
+    workspace_id: &str,
+) -> std::result::Result<Option<i32>, sqlx::Error> {
+    sqlx::query_scalar("SELECT real_property_writes FROM workspaces WHERE id = ?")
+        .bind(workspace_id)
+        .fetch_optional(pool)
+        .await
+}
+
+/// 设置真实属性写开关；返回受影响行数（0 = workspace 不存在）。
+pub(crate) async fn set_workspace_real_property_writes(
+    pool: &SqlitePool,
+    workspace_id: &str,
+    enabled: bool,
+) -> std::result::Result<u64, sqlx::Error> {
+    let now = chrono::Utc::now().to_rfc3339();
+    let r = sqlx::query("UPDATE workspaces SET real_property_writes = ?, updated_at = ? WHERE id = ?")
+        .bind(i32::from(enabled))
+        .bind(now)
+        .bind(workspace_id)
+        .execute(pool)
+        .await?;
+    Ok(r.rows_affected())
+}
+
 // ──────────────────────────────────────────────
 // Db 委托（Workspace 领域）
 // ──────────────────────────────────────────────
@@ -929,6 +956,23 @@ impl Db {
         enabled: bool,
     ) -> std::result::Result<u64, sqlx::Error> {
         set_workspace_declaration_enforcement(self.pool(), workspace_id, enabled).await
+    }
+
+    /// 查询 workspace 的真实属性写开关（原始 i32 语义）。
+    pub async fn get_workspace_real_property_writes(
+        &self,
+        workspace_id: &str,
+    ) -> std::result::Result<Option<i32>, sqlx::Error> {
+        get_workspace_real_property_writes(self.pool(), workspace_id).await
+    }
+
+    /// 设置 workspace 的真实属性写开关；返回受影响行数（0 = workspace 不存在）。
+    pub async fn set_workspace_real_property_writes(
+        &self,
+        workspace_id: &str,
+        enabled: bool,
+    ) -> std::result::Result<u64, sqlx::Error> {
+        set_workspace_real_property_writes(self.pool(), workspace_id, enabled).await
     }
 
     /// 按 ID 查询工作空间（含设备数）。

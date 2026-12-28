@@ -921,3 +921,41 @@ async fn enforcement_switch_round_trip_and_admin_gate() {
     let (status, _) = response_parts(response).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "non-admin must be rejected");
 }
+
+#[tokio::test]
+async fn real_property_write_switch_round_trips_for_workspace() {
+    let ws = unique_workspace("ws-rpw");
+    let (app, _pool, _data) = setup_in(&ws).await;
+    let admin = create_test_token_with_workspace(ADMIN_USER, "tenant-1", &ws);
+    let non_admin = create_test_token_with_workspace(NON_ADMIN_USER, "tenant-1", &ws);
+
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "PUT",
+            "/api/v1/drivers/property-writes",
+            &admin,
+            Some(json!({"enabled": true})),
+        ))
+        .await
+        .expect("PUT property-writes");
+    let (status, body) = response_parts(response).await;
+    assert_eq!(status, StatusCode::OK, "set property-writes failed: {body}");
+    assert_eq!(body["enabled"], json!(true));
+
+    let response = app
+        .clone()
+        .oneshot(json_request("GET", "/api/v1/drivers/property-writes", &admin, None))
+        .await
+        .expect("GET property-writes");
+    let (status, body) = response_parts(response).await;
+    assert_eq!(status, StatusCode::OK, "get property-writes failed: {body}");
+    assert_eq!(body["enabled"], json!(true));
+
+    let response = app
+        .oneshot(json_request("GET", "/api/v1/drivers/property-writes", &non_admin, None))
+        .await
+        .expect("non-admin property-writes");
+    let (status, _) = response_parts(response).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "non-admin must be rejected");
+}
