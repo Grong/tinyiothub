@@ -668,13 +668,10 @@ impl Tool for SetDeviceTool {
             return tool_err(format!("操作不支持: 物类型为 '{}'", thing.thing_type));
         }
         let db = tinyiothub_storage::Db::new(self.pool.clone());
-        let real_property_writes = db
-            .get_workspace_real_property_writes(&self.workspace_id)
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or(0)
-            != 0;
+        let real_property_writes = match property_write::real_property_writes_enabled(&db, &self.workspace_id).await {
+            Ok(enabled) => enabled,
+            Err(error) => return tool_err(format!("属性写入开关读取失败: {error}")),
+        };
         if real_property_writes {
             let outcome = property_write::write_properties(
                 &db,

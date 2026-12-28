@@ -146,15 +146,12 @@ impl McpState {
         };
 
         // 3. Real property write path (per-workspace switch; default off).
-        if self
-            .db()
-            .get_workspace_real_property_writes(workspace_id)
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or(0)
-            != 0
-        {
+        let real_property_writes =
+            match crate::domains::thing::property_write::real_property_writes_enabled(self.db(), workspace_id).await {
+                Ok(enabled) => enabled,
+                Err(error) => return Err(Error::IOError(error)),
+            };
+        if real_property_writes {
             let holder = format!("mcp:{workspace_id}");
             let mut properties = BTreeMap::new();
             properties.insert(property.name.clone(), serde_json::Value::String(value.to_string()));

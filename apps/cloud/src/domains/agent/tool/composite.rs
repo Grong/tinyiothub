@@ -278,14 +278,11 @@ impl CompositeExecutor {
 
     async fn write_properties(&self, thing_id: &str, properties: &Value) -> Result<Value, String> {
         let db = tinyiothub_storage::Db::new(self.pool.clone());
-        if db
-            .get_workspace_real_property_writes(&self.workspace_id)
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or(0)
-            != 0
-        {
+        let real_property_writes = match property_write::real_property_writes_enabled(&db, &self.workspace_id).await {
+            Ok(enabled) => enabled,
+            Err(error) => return Err(format!("属性写入开关读取失败: {error}")),
+        };
+        if real_property_writes {
             let Some(properties) = properties.as_object() else {
                 return Err("properties 必须是对象".to_string());
             };

@@ -31,6 +31,21 @@ pub enum PropertyWriteOutcome {
     Failed { reason: String },
 }
 
+/// Map a property-write outcome into the existing core error contract used by
+/// the MCP / admin entrypoints.
+pub fn outcome_result(outcome: PropertyWriteOutcome) -> Result<(), Error> {
+    match outcome {
+        PropertyWriteOutcome::Completed { .. } => Ok(()),
+        PropertyWriteOutcome::Refused { reason } => {
+            Err(Error::ValidationError(format!("property write refused: {reason}")))
+        }
+        PropertyWriteOutcome::Unknown { reason } => {
+            Err(Error::DriverError(format!("property write result unknown: {reason}")))
+        }
+        PropertyWriteOutcome::Failed { reason } => Err(Error::DriverError(format!("property write failed: {reason}"))),
+    }
+}
+
 #[async_trait]
 pub trait PropertyWriteBackend: Send + Sync {
     fn has_worker(&self, thing_id: &str) -> bool;
@@ -70,6 +85,15 @@ pub(crate) struct PlannedWrite {
     command: ThingCommand,
 }
 
+/// Fail-closed workspace flag lookup shared by all four entrypoints.
+pub(crate) async fn real_property_writes_enabled(db: &Db, workspace_id: &str) -> Result<bool, String> {
+    match db.get_workspace_real_property_writes(workspace_id).await {
+        Ok(Some(value)) => Ok(value != 0),
+        Ok(None) => Err(format!("workspace '{workspace_id}' not found")),
+        Err(error) => Err(format!("real_property_writes lookup failed: {error}")),
+    }
+}
+
 pub async fn write_properties(
     db: &Db,
     thing_id: &str,
@@ -81,14 +105,9 @@ pub async fn write_properties(
             reason: "properties cannot be empty".to_string(),
         };
     }
-    let enabled = match db.get_workspace_real_property_writes(ctx.workspace_id).await {
-        Ok(Some(value)) => value != 0,
-        Ok(None) => false,
-        Err(error) => {
-            return PropertyWriteOutcome::Refused {
-                reason: format!("failed to read real_property_writes: {error}"),
-            };
-        }
+    let enabled = match real_property_writes_enabled(db, ctx.workspace_id).await {
+        Ok(enabled) => enabled,
+        Err(reason) => return PropertyWriteOutcome::Refused { reason },
     };
     if !enabled {
         return PropertyWriteOutcome::Refused {
@@ -318,8 +337,7 @@ pub(crate) async fn execute_planned(
     planned: &[PlannedWrite],
     backend: &dyn PropertyWriteBackend,
 ) -> PropertyWriteOutcome {
-    let mut commands = planned.iter();
-    for planned in commands.by_ref() {
+    for planned in planned {
         let mut command = planned.command.clone();
         command.thing_id = thing_id.to_string();
         let outcome = match backend.execute_and_wait(command).await {
@@ -375,12 +393,13 @@ pub(crate) async fn execute_planned(
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     use async_trait::async_trait;
     use serde_json::{Value, json};
     use tinyiothub_core::driver::ResultValue;
-    use tinyiothub_core::driver::declaration::DeviceDeclaration;
+    use tinyiothub_core::driver::declaration::{DeviceDeclaration, DeviceDeclarationRecord};
     use tinyiothub_core::error::Error;
     use tinyiothub_core::models::thing_command::ThingCommand;
     use tinyiothub_runtime::driver::CommandOutcome;
@@ -470,6 +489,7 @@ mod tests {
         commands: Mutex<Vec<ThingCommand>>,
         outcome: Mutex<CommandOutcome>,
         readback: Mutex<Vec<ResultValue>>,
+        worker: bool,
     }
 
     impl FakeBackend {
@@ -478,6 +498,7 @@ mod tests {
                 commands: Mutex::new(Vec::new()),
                 outcome: Mutex::new(outcome),
                 readback: Mutex::new(readback),
+                worker: true,
             }
         }
     }
@@ -485,7 +506,7 @@ mod tests {
     #[async_trait]
     impl PropertyWriteBackend for FakeBackend {
         fn has_worker(&self, _thing_id: &str) -> bool {
-            true
+            self.worker
         }
 
         async fn execute_and_wait(&self, cmd: ThingCommand) -> Result<CommandOutcome, Error> {
@@ -505,6 +526,86 @@ mod tests {
             cancelled: false,
             timed_out: false,
             result: None,
+        }
+    }
+
+    fn declaration_json() -> Value {
+        json!({
+            "manifestVersion": "1.0",
+            "driver": "demo",
+            "driverVersion": "1.0.0",
+            "stateFields": [{"name": "level", "type": "integer"}],
+            "tools": set_level_tool()
+        })
+    }
+
+    async fn seeded_db(ws: &str, with_declaration: bool) -> (Db, sqlx::SqlitePool) {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("in-memory pool");
+        tinyiothub_storage::migrations::run_migrations(&pool)
+            .await
+            .expect("migrations");
+        crate::test_utils::seed_test_workspace(&pool, "tenant-rpw", ws).await;
+        sqlx::query("INSERT INTO things (id, name, workspace_id, thing_type) VALUES ('dev-1','Dev',?,'device')")
+            .bind(ws)
+            .execute(&pool)
+            .await
+            .expect("thing");
+        sqlx::query(
+            "INSERT INTO thing_properties (id, thing_id, name, data_type, is_read_only) \
+             VALUES ('prop-level','dev-1','level','integer',0)",
+        )
+        .execute(&pool)
+        .await
+        .expect("property");
+        let db = Db::new(pool.clone());
+        if with_declaration {
+            db.upsert_device_declaration(&DeviceDeclarationRecord {
+                workspace_id: ws.into(),
+                thing_id: "dev-1".into(),
+                driver_name: "demo".into(),
+                driver_version: "1.0.0".into(),
+                declaration_json: declaration_json().to_string(),
+                declaration_hash: "test-hash".into(),
+                status: "active".into(),
+                updated_at: "2026-12-28T00:00:00Z".into(),
+            })
+            .await
+            .expect("device declaration");
+        }
+        db.set_workspace_real_property_writes(ws, true)
+            .await
+            .expect("enable real writes");
+        (db, pool)
+    }
+
+    fn level_properties() -> BTreeMap<String, Value> {
+        BTreeMap::from([("level".to_string(), json!(10))])
+    }
+
+    fn context<'a>(
+        ws: &'a str,
+        backend: Option<&'a dyn PropertyWriteBackend>,
+        arbitration: Option<&'a Arc<ArbitrationRegistry>>,
+        acquire_lease: bool,
+    ) -> PropertyWriteContext<'a> {
+        PropertyWriteContext {
+            workspace_id: ws,
+            holder: "test",
+            backend,
+            arbitration,
+            resources: None,
+            acquire_lease,
+        }
+    }
+
+    fn refused_reason(outcome: PropertyWriteOutcome) -> String {
+        match outcome {
+            PropertyWriteOutcome::Refused { reason } => reason,
+            other => panic!("expected Refused, got {other:?}"),
         }
     }
 
@@ -529,6 +630,284 @@ mod tests {
         .expect("plan");
         let mut outcome = successful_outcome();
         outcome.timed_out = true;
+        let backend = FakeBackend::new(
+            outcome,
+            vec![ResultValue::new("level".into(), "integer".into(), Some("42".into()))],
+        );
+        let result = execute_planned("dev-1", &planned, &backend).await;
+        assert!(matches!(result, PropertyWriteOutcome::Unknown { .. }));
+    }
+
+    #[tokio::test]
+    async fn write_properties_refuses_when_flag_is_off() {
+        let ws = "ws-rpw-off";
+        let (db, _pool) = seeded_db(ws, true).await;
+        db.set_workspace_real_property_writes(ws, false)
+            .await
+            .expect("disable real writes");
+        let backend = FakeBackend::new(successful_outcome(), vec![]);
+        let registry = Arc::new(ArbitrationRegistry::default());
+        let outcome = write_properties(
+            &db,
+            "dev-1",
+            &level_properties(),
+            &context(ws, Some(&backend), Some(&registry), false),
+        )
+        .await;
+        assert!(refused_reason(outcome).contains("disabled"));
+    }
+
+    #[tokio::test]
+    async fn write_properties_refuses_when_arbitration_is_missing() {
+        let ws = "ws-rpw-no-arbitration";
+        let (db, _pool) = seeded_db(ws, true).await;
+        let backend = FakeBackend::new(successful_outcome(), vec![]);
+        let outcome = write_properties(
+            &db,
+            "dev-1",
+            &level_properties(),
+            &context(ws, Some(&backend), None, false),
+        )
+        .await;
+        assert!(refused_reason(outcome).contains("arbitration unavailable"));
+    }
+
+    #[tokio::test]
+    async fn write_properties_refuses_when_backend_is_missing() {
+        let ws = "ws-rpw-no-backend";
+        let (db, _pool) = seeded_db(ws, true).await;
+        let registry = Arc::new(ArbitrationRegistry::default());
+        let outcome = write_properties(
+            &db,
+            "dev-1",
+            &level_properties(),
+            &context(ws, None, Some(&registry), false),
+        )
+        .await;
+        assert!(refused_reason(outcome).contains("backend unavailable"));
+    }
+
+    #[tokio::test]
+    async fn write_properties_refuses_when_worker_is_missing() {
+        let ws = "ws-rpw-no-worker";
+        let (db, _pool) = seeded_db(ws, true).await;
+        let backend = FakeBackend::new(successful_outcome(), vec![]);
+        let registry = Arc::new(ArbitrationRegistry::default());
+        let mut backend = backend;
+        backend.worker = false;
+        let outcome = write_properties(
+            &db,
+            "dev-1",
+            &level_properties(),
+            &context(ws, Some(&backend), Some(&registry), false),
+        )
+        .await;
+        assert!(refused_reason(outcome).contains("no driver worker"));
+    }
+
+    #[tokio::test]
+    async fn write_properties_refuses_the_stop_gate() {
+        let ws = "ws-rpw-stop";
+        let (db, _pool) = seeded_db(ws, true).await;
+        let backend = FakeBackend::new(successful_outcome(), vec![]);
+        let registry = Arc::new(ArbitrationRegistry::default());
+        registry.set_stop("dev-1", "e-stop".into(), Duration::from_secs(60));
+        let outcome = write_properties(
+            &db,
+            "dev-1",
+            &level_properties(),
+            &context(ws, Some(&backend), Some(&registry), false),
+        )
+        .await;
+        assert!(refused_reason(outcome).contains("stopped"));
+    }
+
+    #[tokio::test]
+    async fn write_properties_refuses_when_the_lease_is_busy() {
+        let ws = "ws-rpw-busy";
+        let (db, _pool) = seeded_db(ws, true).await;
+        let backend = FakeBackend::new(successful_outcome(), vec![]);
+        let registry = Arc::new(ArbitrationRegistry::default());
+        let _held = registry.try_acquire_default("dev-1", "other".into()).expect("held");
+        let outcome = write_properties(
+            &db,
+            "dev-1",
+            &level_properties(),
+            &context(ws, Some(&backend), Some(&registry), true),
+        )
+        .await;
+        assert!(refused_reason(outcome).contains("busy"));
+    }
+
+    #[tokio::test]
+    async fn write_properties_refuses_a_read_only_property() {
+        let ws = "ws-rpw-readonly";
+        let (db, pool) = seeded_db(ws, true).await;
+        sqlx::query("UPDATE thing_properties SET is_read_only = 1 WHERE id = 'prop-level'")
+            .execute(&pool)
+            .await
+            .expect("read-only");
+        let backend = FakeBackend::new(successful_outcome(), vec![]);
+        let registry = Arc::new(ArbitrationRegistry::default());
+        let outcome = write_properties(
+            &db,
+            "dev-1",
+            &level_properties(),
+            &context(ws, Some(&backend), Some(&registry), false),
+        )
+        .await;
+        assert!(refused_reason(outcome).contains("read-only"));
+    }
+
+    #[tokio::test]
+    async fn write_properties_refuses_a_derived_property() {
+        let ws = "ws-rpw-derived";
+        let (db, pool) = seeded_db(ws, true).await;
+        sqlx::query("UPDATE thing_properties SET source = 'derived' WHERE id = 'prop-level'")
+            .execute(&pool)
+            .await
+            .expect("derived");
+        let backend = FakeBackend::new(successful_outcome(), vec![]);
+        let registry = Arc::new(ArbitrationRegistry::default());
+        let outcome = write_properties(
+            &db,
+            "dev-1",
+            &level_properties(),
+            &context(ws, Some(&backend), Some(&registry), false),
+        )
+        .await;
+        assert!(refused_reason(outcome).contains("derived"));
+    }
+
+    #[tokio::test]
+    async fn write_properties_refuses_when_the_declaration_is_missing() {
+        let ws = "ws-rpw-no-declaration";
+        let (db, _pool) = seeded_db(ws, false).await;
+        let backend = FakeBackend::new(successful_outcome(), vec![]);
+        let registry = Arc::new(ArbitrationRegistry::default());
+        let outcome = write_properties(
+            &db,
+            "dev-1",
+            &level_properties(),
+            &context(ws, Some(&backend), Some(&registry), false),
+        )
+        .await;
+        assert!(refused_reason(outcome).contains("no device declaration"));
+    }
+
+    #[tokio::test]
+    async fn write_properties_fails_closed_when_the_flag_lookup_fails() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("in-memory pool");
+        let db = Db::new(pool);
+        let backend = FakeBackend::new(successful_outcome(), vec![]);
+        let registry = Arc::new(ArbitrationRegistry::default());
+        let outcome = write_properties(
+            &db,
+            "dev-1",
+            &level_properties(),
+            &context("ws-rpw-broken", Some(&backend), Some(&registry), false),
+        )
+        .await;
+        assert!(refused_reason(outcome).contains("lookup failed"));
+    }
+
+    #[tokio::test]
+    async fn write_properties_completes_and_acquires_the_lease() {
+        let ws = "ws-rpw-success";
+        let (db, _pool) = seeded_db(ws, true).await;
+        let backend = FakeBackend::new(
+            successful_outcome(),
+            vec![ResultValue::new("level".into(), "integer".into(), Some("10".into()))],
+        );
+        let registry = Arc::new(ArbitrationRegistry::default());
+        let outcome = write_properties(
+            &db,
+            "dev-1",
+            &level_properties(),
+            &context(ws, Some(&backend), Some(&registry), true),
+        )
+        .await;
+        assert_eq!(
+            outcome,
+            PropertyWriteOutcome::Completed {
+                readback: BTreeMap::from([("level".to_string(), "10".to_string())]),
+            }
+        );
+        assert_eq!(backend.commands.lock().expect("commands").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn execute_planned_completes_with_multi_property_readback() {
+        let declaration: DeviceDeclaration = serde_json::from_value(json!({
+            "manifestVersion": "1.0",
+            "driver": "demo",
+            "driverVersion": "1.0.0",
+            "stateFields": [
+                {"name": "level", "type": "integer"},
+                {"name": "mode", "type": "integer"}
+            ],
+            "tools": [
+                {
+                    "name": "set_level",
+                    "kind": "set",
+                    "targetField": "level",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"level": {"type": "integer"}},
+                        "required": ["level"]
+                    }
+                },
+                {
+                    "name": "set_mode",
+                    "kind": "set",
+                    "targetField": "mode",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"mode": {"type": "integer"}},
+                        "required": ["mode"]
+                    }
+                }
+            ]
+        }))
+        .expect("declaration");
+        let planned = plan_writes(
+            &declaration,
+            &BTreeMap::from([("level".to_string(), json!(42)), ("mode".to_string(), json!(1))]),
+        )
+        .expect("plan");
+        let backend = FakeBackend::new(
+            successful_outcome(),
+            vec![
+                ResultValue::new("level".into(), "integer".into(), Some("42".into())),
+                ResultValue::new("mode".into(), "integer".into(), Some("1".into())),
+            ],
+        );
+        let outcome = execute_planned("dev-1", &planned, &backend).await;
+        assert_eq!(
+            outcome,
+            PropertyWriteOutcome::Completed {
+                readback: BTreeMap::from([
+                    ("level".to_string(), "42".to_string()),
+                    ("mode".to_string(), "1".to_string()),
+                ]),
+            }
+        );
+        assert_eq!(backend.commands.lock().expect("commands").len(), 2);
+    }
+
+    #[tokio::test]
+    async fn execute_planned_unknowns_when_command_is_cancelled() {
+        let planned = plan_writes(
+            &declaration(set_level_tool()),
+            &BTreeMap::from([("level".to_string(), json!(42))]),
+        )
+        .expect("plan");
+        let mut outcome = successful_outcome();
+        outcome.cancelled = true;
         let backend = FakeBackend::new(
             outcome,
             vec![ResultValue::new("level".into(), "integer".into(), Some("42".into()))],

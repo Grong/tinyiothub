@@ -398,14 +398,11 @@ async fn get_real_property_writes(
         Ok(ws) => ws,
         Err(e) => return e,
     };
-    let enabled = state
-        .db
-        .get_workspace_real_property_writes(&ws)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or(0)
-        != 0;
+    let enabled = match state.db.get_workspace_real_property_writes(&ws).await {
+        Ok(Some(value)) => value != 0,
+        Ok(None) => return fail(StatusCode::NOT_FOUND, format!("workspace '{ws}' not found")),
+        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
     (StatusCode::OK, Json(json!({"success": true, "enabled": enabled})))
 }
 
