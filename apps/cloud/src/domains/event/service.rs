@@ -228,6 +228,7 @@ impl EventSpecification for EventLevelMatchesTypeSpec {
                 | (EventType::Device(ThingEventType::PropertyNormal), EventLevel::Info)
                 | (EventType::Device(ThingEventType::CommandStarted), EventLevel::Info)
                 | (EventType::Device(ThingEventType::CommandCompleted), EventLevel::Info)
+                | (EventType::Device(ThingEventType::CommandCompleted), EventLevel::Warning)
                 | (EventType::Device(ThingEventType::CommandFailed), EventLevel::Error)
                 | (EventType::Device(ThingEventType::CommandCancelled), EventLevel::Info)
                 | (EventType::Device(ThingEventType::CommandCancelled), EventLevel::Warning)
@@ -740,5 +741,17 @@ mod tests {
         assert_eq!(patterns.len(), 1);
         assert_eq!(patterns[0].pattern_type, PATTERN_TYPE_REPEATED_ERRORS);
         assert_eq!(patterns[0].event_count, 4);
+    }
+
+    #[test]
+    fn command_completed_warning_is_allowed_for_unknown_outcome() {
+        let event = Event::new(
+            EventType::Device(ThingEventType::CommandCompleted),
+            EventLevel::Warning,
+            EventSource::device("device-1".to_string(), Some("Thing 1".to_string())),
+            RichContent::new_text("Command unknown".to_string(), "outcome unknown".to_string()),
+        )
+        .expect("event");
+        assert!(EventLevelMatchesTypeSpec.is_satisfied_by(&event));
     }
 }
