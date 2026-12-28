@@ -21,8 +21,9 @@ use tinyiothub_runtime::event_bus::EventBus;
 
 use super::profile::health_str;
 use super::{LiveSummarySource, resource_specs, tool_err, tool_ok};
+use crate::domains::thing::property_write::{self, PropertyWriteBackend, PropertyWriteContext, PropertyWriteOutcome};
 use crate::domains::thing::service::ThingService;
-use crate::domains::thing::types::{ThingCommandResponse, ThingDetail, ThingPropertyResponse};
+use crate::domains::thing::types::{ThingCommandResponse, ThingDetail, ThingPropertyResponse, ThingResponse};
 use tinyiothub_core::driver::CommandExecution;
 
 /// 隐藏别名：注册可解析（存量提案/批准通道），但不进模型工具列表与目录。
@@ -605,6 +606,8 @@ pub(super) struct SetDeviceTool {
     /// E4c 声明资源解析（None = 未接线）：按写入属性并入的 set 工具资源
     /// claim；未声明 resources 的属性仍 claim 合成 `__device__`（E1）。
     pub(super) resources: Option<Arc<dyn ResourceResolver>>,
+    /// Real property-write backend (None in legacy tests / unwired compositions).
+    pub(super) property_writes: Option<Arc<dyn PropertyWriteBackend>>,
 }
 
 impl Attributable for SetDeviceTool {
@@ -663,6 +666,31 @@ impl Tool for SetDeviceTool {
         };
         if thing.thing_type != "device" {
             return tool_err(format!("操作不支持: 物类型为 '{}'", thing.thing_type));
+        }
+        let db = tinyiothub_storage::Db::new(self.pool.clone());
+        let real_property_writes = db
+            .get_workspace_real_property_writes(&self.workspace_id)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(0)
+            != 0;
+        if real_property_writes {
+            let outcome = property_write::write_properties(
+                &db,
+                &input.thing_id,
+                &input.properties,
+                &PropertyWriteContext {
+                    workspace_id: &self.workspace_id,
+                    holder: &self.holder,
+                    backend: self.property_writes.as_deref(),
+                    arbitration: self.arbitration.as_ref(),
+                    resources: self.resources.as_ref(),
+                    acquire_lease: true,
+                },
+            )
+            .await;
+            return set_device_real_outcome(outcome, thing);
         }
         // 归属确认后再暴露闸门原因；claim 路径仍会兜底拒绝（fail-closed）。
         if let Some(registry) = &self.arbitration
@@ -778,6 +806,41 @@ fn scalar_text(value: &Value) -> Option<String> {
     }
 }
 
+fn set_device_real_outcome(outcome: PropertyWriteOutcome, mut thing: ThingResponse) -> anyhow::Result<ToolResult> {
+    match outcome {
+        PropertyWriteOutcome::Completed { readback } => {
+            thing.knowledge_docs = None;
+            let readbacks: Vec<Value> = readback
+                .iter()
+                .map(|(property, after)| {
+                    json!({
+                        "property": property,
+                        "before": Value::Null,
+                        "after": after,
+                    })
+                })
+                .collect();
+            let mut payload = json!({
+                "thing": thing,
+                "execution": CommandExecution {
+                    success: true,
+                    cancelled: false,
+                    error: None,
+                    result: None,
+                },
+                "readbacks": readbacks.clone(),
+            });
+            if readbacks.len() == 1 {
+                payload["readback"] = readbacks[0].clone();
+            }
+            tool_ok(payload)
+        }
+        PropertyWriteOutcome::Unknown { reason } => tool_err(format!("属性写入结果未知: {reason}")),
+        PropertyWriteOutcome::Refused { reason } => tool_err(format!("属性写入被拒绝: {reason}")),
+        PropertyWriteOutcome::Failed { reason } => tool_err(format!("属性写入失败: {reason}")),
+    }
+}
+
 // ============================================================================
 // stop：设备 stop 闸门（E2 退化形态——阻断后续动作+释放占用）
 // ============================================================================
@@ -888,13 +951,18 @@ mod tests {
     use super::*;
     use crate::domains::agent::session::test_utils::seed_test_workspace;
     use crate::domains::agent::thing_agent::{ResourceMode, ResourceSpec};
+    use crate::domains::thing::property_write::PropertyWriteBackend;
     use crate::shared::access_ports::{
         DbAcceptanceStore, DbDeviceStore, DbDriverStore, DbProjectionStore, DbThingSource,
     };
+    use tinyiothub_core::driver::ResultValue;
     use tinyiothub_core::driver::declaration::{DeviceDeclaration, DeviceDeclarationRecord};
+    use tinyiothub_core::error::Error;
+    use tinyiothub_core::models::thing_command::ThingCommand;
     use tinyiothub_runtime::access::demand::DemandTracker;
     use tinyiothub_runtime::access::registry::ManifestRegistry;
     use tinyiothub_runtime::access::service::AccessService;
+    use tinyiothub_runtime::driver::CommandOutcome;
 
     const RESOURCE_MANIFEST: &str = r#"{
       "manifestVersion":"1.0",
@@ -1041,6 +1109,7 @@ mod tests {
             arbitration: Some(registry),
             holder: "watch-run-B".into(),
             resources: Some(access as Arc<dyn ResourceResolver>),
+            property_writes: None,
         }
     }
 
@@ -1207,6 +1276,7 @@ mod tests {
             arbitration: Some(registry.clone()),
             holder: "watch-run-B".into(),
             resources: Some(access as Arc<dyn ResourceResolver>),
+            property_writes: None,
         };
 
         // 闸门未置：正常写入成功并发布一条属性变更事件。
@@ -1333,6 +1403,7 @@ mod tests {
             arbitration: Some(registry),
             holder: "chat:ws-set".into(),
             resources: Some(access as Arc<dyn ResourceResolver>),
+            property_writes: None,
         };
         let out = tool
             .execute(json!({"thingId": "dev-x", "properties": {"level": 1}}))
@@ -1641,5 +1712,92 @@ mod tests {
         let msg = busy.error.unwrap_or_default();
         assert!(msg.contains("someone-else"), "busy 带持有者: {msg}");
         assert!(msg.contains("__device__"), "busy 带合成资源: {msg}");
+    }
+
+    struct FakeBackend {
+        commands: std::sync::Mutex<Vec<ThingCommand>>,
+        readback: std::sync::Mutex<Vec<ResultValue>>,
+    }
+
+    #[async_trait::async_trait]
+    impl PropertyWriteBackend for FakeBackend {
+        fn has_worker(&self, _thing_id: &str) -> bool {
+            true
+        }
+
+        async fn execute_and_wait(&self, cmd: ThingCommand) -> Result<CommandOutcome, Error> {
+            self.commands.lock().expect("commands").push(cmd);
+            Ok(CommandOutcome {
+                success: true,
+                error: None,
+                cancelled: false,
+                timed_out: false,
+                result: None,
+            })
+        }
+
+        async fn read_back(&self, _thing_id: &str, _names: &[String]) -> Result<Vec<ResultValue>, Error> {
+            Ok(self.readback.lock().expect("readback").clone())
+        }
+    }
+
+    async fn real_write_tool(pool: &sqlx::SqlitePool, backend: Arc<FakeBackend>) -> SetDeviceTool {
+        let access = resource_access(pool, set_tools()).await;
+        let mut tool = set_tool(pool, Arc::new(ArbitrationRegistry::default()), access);
+        tinyiothub_storage::Db::new(pool.clone())
+            .set_workspace_real_property_writes("ws-set", true)
+            .await
+            .expect("enable real writes");
+        tool.property_writes = Some(backend as Arc<dyn PropertyWriteBackend>);
+        tool
+    }
+
+    #[tokio::test]
+    async fn set_device_real_write_executes_set_tool_and_reports_readback() {
+        let pool = pool_with_device().await;
+        let backend = Arc::new(FakeBackend {
+            commands: std::sync::Mutex::new(Vec::new()),
+            readback: std::sync::Mutex::new(vec![ResultValue::new(
+                "level".into(),
+                "integer".into(),
+                Some("10".into()),
+            )]),
+        });
+        let tool = real_write_tool(&pool, backend.clone()).await;
+
+        let result = tool
+            .execute(json!({"thingId": "dev-1", "properties": {"level": 10}}))
+            .await
+            .expect("execute");
+        assert!(result.success, "{:?}", result.error);
+
+        let payload: Value = serde_json::from_str(&result.output).expect("output json");
+        assert_eq!(payload["readback"]["after"], json!("10"));
+        let commands = backend.commands.lock().expect("commands");
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands[0].name, "set_level");
+        let parameters: Value =
+            serde_json::from_str(commands[0].parameters.as_deref().expect("parameters")).expect("json");
+        assert_eq!(parameters, json!({"level": 10}));
+    }
+
+    #[tokio::test]
+    async fn set_device_real_write_returns_unknown_when_readback_is_missing() {
+        let pool = pool_with_device().await;
+        let backend = Arc::new(FakeBackend {
+            commands: std::sync::Mutex::new(Vec::new()),
+            readback: std::sync::Mutex::new(Vec::new()),
+        });
+        let tool = real_write_tool(&pool, backend).await;
+
+        let result = tool
+            .execute(json!({"thingId": "dev-1", "properties": {"level": 10}}))
+            .await
+            .expect("execute");
+        assert!(!result.success, "missing readback must not succeed");
+        assert!(
+            result.error.unwrap_or_default().contains("未知"),
+            "unknown must be explicit"
+        );
     }
 }
