@@ -1,6 +1,6 @@
 # Edge 超时落 unknown（P2a）实施计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development (recommended) or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development (recommended) or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 打开 `TINYIOTHUB_TIMEOUT_UNKNOWN=1` 时，驱动命令回调超时与 Job 等待截止超时落 `DeviceJobState::Interrupted`，经现有 Effect 映射成为 `unknown` / `cancelled_unknown` 并生成对账 Decision；默认关闭时完全保持今天的 `failed`。
 
@@ -50,7 +50,7 @@ P1 已交付于 PR #109。P2b 的范围更大，单独成计划以免一个 PR �
 - Produces: `JobService::set_timeout_is_unknown(&self, enabled: bool)`。
 - `Inner` 新增 `timeout_is_unknown: AtomicBool`，初始为 false。
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Add to the `tests` module of `crates/runtime/src/job/service.rs`:
 
@@ -70,12 +70,12 @@ Add to the `tests` module of `crates/runtime/src/job/service.rs`:
     }
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `cargo test -p runtime --lib job::service::tests::deadline_timeout_maps_to_interrupted_when_unknown_flag_enabled`
 Expected: FAIL to compile — `set_timeout_is_unknown` does not exist.
 
-- [ ] **Step 3: Implement the flag and the wait-deadline choice**
+- [x] **Step 3: Implement the flag and the wait-deadline choice**
 
 In `crates/runtime/src/job/service.rs`:
 
@@ -97,12 +97,12 @@ let timeout_final = if self.inner.timeout_is_unknown.load(Ordering::Acquire) {
 ```
 and pass `timeout_final` to `finish_known`. Keep the worker cancel and the rest of the branch unchanged.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p runtime --lib job::service::tests`
 Expected: PASS；既有的 `deadline_covers_queue_time_and_finishes_failed_timeout` 仍通过（默认关闭）。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/src/job/service.rs
@@ -129,7 +129,7 @@ git commit -m "feat(runtime): add opt-in timeout-unknown policy for job deadline
 - `JobService` 新增 `pub async fn command_timed_out(&self, driver_call_id: &str, error: Option<&str>)`。
 - `DataServer::consume_worker_result`：`timed_out == true` 调 `command_timed_out`，否则调 `command_finished`。
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 1. In `crates/runtime/src/driver/worker.rs` tests, add `CommandExecution` to the driver import, add `execute_timeout: AtomicBool` to `FakeLog`, and implement on `FakeDriver`:
 
@@ -257,7 +257,7 @@ Add the test:
     }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run:
 - `cargo test -p runtime --lib driver::worker::tests::execute_timeout_reports_timed_out_command`
@@ -266,7 +266,7 @@ Run:
 
 Expected: FAIL to compile — no `timed_out` field, no `JobService::command_timed_out`, and the DataServer test cannot construct the new `WorkerResult::Command` field.
 
-- [ ] **Step 3: Propagate the typed timeout**
+- [x] **Step 3: Propagate the typed timeout**
 
 - In `crates/runtime/src/driver/worker.rs`:
   - Add `timed_out: bool` to `WorkerResult::Command`.
@@ -292,7 +292,7 @@ Expected: FAIL to compile — no `timed_out` field, no `JobService::command_time
     and call `finish`.
   - Add the `JobResultSink` impl override forwarding to that method.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run:
 - `cargo test -p runtime --lib driver::worker::tests::execute_timeout_reports_timed_out_command`
@@ -302,7 +302,7 @@ Run:
 
 Expected: PASS。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/src/driver/worker.rs crates/runtime/src/job/worker_adapter.rs \
@@ -322,7 +322,7 @@ git commit -m "feat(runtime): carry typed command timeouts into job outcomes"
 - Consumes: `JobService::set_timeout_is_unknown`（Task 1）、`JobResultSink::command_timed_out`（Task 2）。
 - Produces: `HarnessJobResultSink::command_timed_out`；云端 `TINYIOTHUB_TIMEOUT_UNKNOWN` 开关接线。
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Add to the `tests` module of `apps/cloud/src/domains/agent/runtime/dispatch.rs`:
 
@@ -363,12 +363,12 @@ Add to the `tests` module of `apps/cloud/src/domains/agent/runtime/dispatch.rs`:
     }
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `cargo test -p tinyiothub-cloud --lib timed_out_command_honors_unknown_flag`
 Expected: FAIL — `HarnessJobResultSink` has no timeout override yet, so `command_timed_out` falls back to `command_finished` and the flag-on case settles `failed` instead of `unknown`.
 
-- [ ] **Step 3: Wire the cloud sink and composition switch**
+- [x] **Step 3: Wire the cloud sink and composition switch**
 
 - In `apps/cloud/src/domains/agent/runtime/dispatch.rs`, override `JobResultSink::command_timed_out` on `HarnessJobResultSink` the same way as `command_finished`: forward to the JobService trait method, then call `self.dispatch.settle_job_by_id(driver_call_id)` on error with a warning.
 - In `apps/cloud/src/shared/service_manager.rs`, immediately after `task_jobs` is created and before it is cloned into the sink/dispatch:
@@ -380,7 +380,7 @@ task_jobs.set_timeout_is_unknown(matches!(
 ));
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run:
 - `cargo test -p tinyiothub-cloud --lib timed_out_command_honors_unknown_flag`
@@ -388,7 +388,7 @@ Run:
 
 Expected: PASS（开关关闭仍为 failed；打开为 unknown 且恰好一个 reconciliation Decision）。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/cloud/src/shared/service_manager.rs apps/cloud/src/domains/agent/runtime/dispatch.rs
@@ -399,12 +399,12 @@ git commit -m "feat(cloud): enable timeout-unknown behind env switch"
 
 ## Final verification
 
-- [ ] `cargo fmt --all -- --check`
-- [ ] `cargo test -p runtime --lib`
-- [ ] `cargo test -p tinyiothub-cloud --lib timed_out_command_honors_unknown_flag`
-- [ ] `cargo clippy -p runtime --all-targets -- -D warnings`
-- [ ] `cargo check --workspace`
-- [ ] Known pre-existing `cargo test --workspace` failure on the spatial snapshot test is unchanged and out of scope.
+- [x] `cargo fmt --all -- --check`
+- [x] `cargo test -p runtime --lib`
+- [x] `cargo test -p tinyiothub-cloud --lib timed_out_command_honors_unknown_flag`
+- [x] `cargo clippy -p runtime --all-targets -- -D warnings`
+- [x] `cargo check --workspace`
+- [x] Known pre-existing `cargo test --workspace` failure on the spatial snapshot test is unchanged and out of scope.
 
 ## Execution handoff
 
