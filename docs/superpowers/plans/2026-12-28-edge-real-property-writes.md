@@ -1,6 +1,6 @@
 # Edge 真实属性写入（P2b）实施计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development (recommended) or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development (recommended) or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 打开 per-workspace `real_property_writes` 后，`set_device`、MCP、admin、composite 四个属性写入口都通过声明的 Set 工具真实下发到设备，执行前检查 stop / 资源租约，成功必须来自设备读回；开关关闭时完全保留今天的事件路径。
 
@@ -61,7 +61,7 @@ P2b（本文件）覆盖四个属性写入口：`set_device`、MCP、admin、com
   - `Db::set_workspace_real_property_writes(&self, workspace_id: &str, enabled: bool) -> Result<u64, sqlx::Error>`
 - API: `GET/PUT /api/v1/drivers/property-writes`，admin-only；`GET` 返回 `{"success":true,"enabled":bool}`，`PUT` body `{"enabled":bool}`。
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Add to `apps/cloud/src/tests/access_declaration_api_test.rs`, mirroring the `/v1/drivers/enforcement` tests:
 
@@ -115,12 +115,12 @@ async fn real_property_write_switch_round_trips_for_workspace() {
 }
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `cargo test -p tinyiothub-cloud --lib real_property_write_switch_round_trips_for_workspace`
 Expected: FAIL — DB column / route do not exist.
 
-- [ ] **Step 3: Implement the migration, DB methods, and route**
+- [x] **Step 3: Implement the migration, DB methods, and route**
 
 - Migration file content:
 ```sql
@@ -129,12 +129,12 @@ ALTER TABLE workspaces ADD COLUMN real_property_writes INTEGER NOT NULL DEFAULT 
 - In `crates/db/src/workspace.rs`, add getter/setter next to the declaration-enforcement pair, plus `Db` delegates. Setter updates `updated_at` and returns rows affected.
 - In `handler.rs`, add the two admin handlers and register them on the driver router under `/property-writes`. Reuse the existing `ensure_admin` and `scoped_workspace` helpers.
 
-- [ ] **Step 4: Run the test to verify it passes**
+- [x] **Step 4: Run the test to verify it passes**
 
 Run: `cargo test -p tinyiothub-cloud --lib real_property_write_switch_round_trips_for_workspace`
 Expected: PASS。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/db/migrations/20261228000001_workspace_real_property_writes.sql \
@@ -159,7 +159,7 @@ git commit -m "feat(db): add per-workspace real property write switch"
 - `DataServer::read_values(&self, thing_id: &str, names: Vec<String>) -> Result<Vec<ResultValue>, Error>`。
 - 读回使用 `driver.read_data_once_with(&token)`（走读路径），按 `names` 过滤；取消按读取消上报。
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `crates/runtime/src/driver/worker.rs` tests:
 
@@ -211,7 +211,7 @@ async fn read_values_without_worker_is_an_error() {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run:
 - `cargo test -p runtime --lib driver::worker::tests::read_values_returns_the_requested_fields`
@@ -220,7 +220,7 @@ Run:
 
 Expected: FAIL to compile — no `read_values`, no `timed_out` field.
 
-- [ ] **Step 3: Implement readback and the typed wait outcome**
+- [x] **Step 3: Implement readback and the typed wait outcome**
 
 - Add `timed_out` to `CommandOutcome`; set it from the existing `execute_and_report` timeout classification and set `false` on the queued-stop/cancel constructors.
 - Add `ReadValues` to `WorkerCommand`; in the worker loop handle it in the execute-priority arm:
@@ -231,12 +231,12 @@ Expected: FAIL to compile — no `read_values`, no `timed_out` field.
 - Add `WorkerHandle::read_values` using the bounded execute queue (same `busy` behavior as `submit_execute`).
 - Add `DataServer::read_values`; no worker returns `Error::DriverError("no driver worker ...")`; worker stop returns `"worker stopped"`.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p runtime --lib` and the three targeted tests in Step 2.
 Expected: PASS。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/src/driver/worker.rs crates/runtime/src/data_server.rs
@@ -294,7 +294,7 @@ pub async fn write_properties(
 - Readback timeout: 5 seconds.
 - No synthetic `PropertyChange`; readback is returned to the caller.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add tests to the new module:
 ```rust
@@ -333,12 +333,12 @@ serde_json::from_value(json!({
 }))
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p tinyiothub-cloud --lib domains::thing::property_write`
 Expected: FAIL — module/types do not exist.
 
-- [ ] **Step 3: Implement the shared service**
+- [x] **Step 3: Implement the shared service**
 
 - Add pure planner `plan_writes(declaration, properties) -> Result<Vec<PlannedWrite>, String>`:
   - find all Set tools with matching `target_field`;
@@ -356,12 +356,12 @@ Expected: FAIL — module/types do not exist.
 - Use existing `resource_specs` helper for `ResourceClaim` → `ResourceSpec`.
 - Record: no new Job/Effect is created here.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p tinyiothub-cloud --lib domains::thing::property_write`
 Expected: PASS。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/cloud/src/domains/thing/property_write.rs apps/cloud/src/domains/thing/mod.rs
@@ -384,7 +384,7 @@ git commit -m "feat(cloud): add shared real property write service"
 - 成功结果加入 `readback`（单属性）与 `readbacks`（所有属性）；`before` 为 `null`，`after` 是设备读回值；同时保留 `thing` 与 `execution.success=true` 供现有工具视图使用。
 - Unknown/Refused/Failed 返回 `tool_err`，错误文案必须带“结果未知/被拒绝/失败”。
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `device.rs` tests, add a fake backend and:
 ```rust
@@ -400,12 +400,12 @@ The first test must seed a device/property/declaration using the existing `pool_
 - its parameters parse to `{"level":10}`;
 - tool result success and `readback.after == "10"`.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p tinyiothub-cloud --lib set_device_real_write`
 Expected: FAIL to compile — `property_writes` field missing / no real path.
 
-- [ ] **Step 3: Implement the branch and result mapping**
+- [x] **Step 3: Implement the branch and result mapping**
 
 - Add `property_writes` to `SetDeviceTool` and the factory in `thing/mod.rs`:
 ```rust
@@ -424,12 +424,12 @@ property_writes: runtime
   - `Refused`/`Failed`: corresponding non-success errors.
 - Do not publish a synthetic `PropertyChange` in the real branch.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p tinyiothub-cloud --lib set_device` and `cargo test -p tinyiothub-cloud --lib set_device_real_write`.
 Expected: PASS；flag-off 既有测试保持通过。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/cloud/src/domains/agent/tool/thing/device.rs \
@@ -458,7 +458,7 @@ git commit -m "feat(cloud): make set_device execute declared Set tools behind fl
 - `update_device_property_value` 保存旧事件实现；flag 开时改用 `write_properties` 并把 `Completed` 映射为 `Ok(())`、其他 result 映射为 `Error::DriverError` / `Error::ValidationError`。
 - 真实路径不发布合成 PropertyChange。
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add a test in `apps/cloud/src/domains/mcp/mod.rs` and `apps/cloud/src/domains/admin/mod.rs` (or their test modules) that:
 - seeds a workspace with device/property/declaration, sets `real_property_writes = 1`;
@@ -466,12 +466,12 @@ Add a test in `apps/cloud/src/domains/mcp/mod.rs` and `apps/cloud/src/domains/ad
 - calls `update_device_property_value`;
 - asserts the fake received the Set command and the old event path did not run.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p tinyiothub-cloud --lib mcp::` and `cargo test -p tinyiothub-cloud --lib admin::` (target the new test names).
 Expected: FAIL — fields/branch missing.
 
-- [ ] **Step 3: Implement the state fields, FromRef wiring, and branch**
+- [x] **Step 3: Implement the state fields, FromRef wiring, and branch**
 
 - Add the three fields to both state structs and update every struct literal in tests to `property_writes: None`, `arbitration: None`, `resources: None` except the new tests.
 - In `state.rs`, extend both `FromRef<AppState>` implementations.
@@ -481,12 +481,12 @@ Expected: FAIL — fields/branch missing.
   - `Completed` -> `Ok(())`
   - `Refused` / `Unknown` / `Failed` -> `Err` with a message containing the outcome word.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p tinyiothub-cloud --lib mcp::` and `cargo test -p tinyiothub-cloud --lib admin::`
 Expected: PASS。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/cloud/src/domains/mcp/mod.rs apps/cloud/src/domains/mcp/tools/thing.rs \
@@ -508,19 +508,19 @@ git commit -m "feat(cloud): route MCP and admin property writes through real dis
 - `write_properties` 在 flag 开时调用 `write_properties` 共享服务，`acquire_lease: false`（composite 已持有 run-wide 租约）；flag 关时保留旧事件路径。
 - 成功结果保留 `updated` 并附加 `readback`/`readbacks`；未知/拒绝/失败返回对应 `Err`。
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Add to the composite tests a case with `real_property_writes = 1`, a fake backend, and one `Set` step:
 - assert the fake received the Set command;
 - assert the step output contains the readback;
 - assert the run-wide claim was not re-acquired (no self-busy).
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `cargo test -p tinyiothub-cloud --lib composite::tests` (target the new test name).
 Expected: FAIL — field/branch missing.
 
-- [ ] **Step 3: Implement the branch**
+- [x] **Step 3: Implement the branch**
 
 - Add the backend field and populate it in the composition site in `thing/mod.rs`.
 - Update all `CompositeExecutor` test constructors with the new field.
@@ -529,12 +529,12 @@ Expected: FAIL — field/branch missing.
   - off: unchanged event publishing.
 - Map `Completed` to `{"updated": [...], "readback": ...}` (or `readbacks` for multiple); map `Unknown`/`Refused`/`Failed` to `Err` with clear text.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p tinyiothub-cloud --lib composite::tests`
 Expected: PASS。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/cloud/src/domains/agent/tool/composite.rs apps/cloud/src/domains/agent/tool/thing/mod.rs
@@ -545,12 +545,12 @@ git commit -m "feat(cloud): execute composite property writes through real dispa
 
 ## Final verification
 
-- [ ] `cargo fmt --all -- --check`
-- [ ] `cargo test -p runtime --lib`
-- [ ] `cargo test -p tinyiothub-cloud --lib real_property_write_switch_round_trips_for_workspace`（以及各入口新增测试）
-- [ ] `cargo clippy -p runtime --all-targets -- -D warnings`
-- [ ] `cargo check --workspace`
-- [ ] 已知 `cargo test --workspace` 的预存 spatial snapshot 失败仍按既有约定处理。
+- [x] `cargo fmt --all -- --check`
+- [x] `cargo test -p runtime --lib`
+- [x] `cargo test -p tinyiothub-cloud --lib real_property_write_switch_round_trips_for_workspace`（以及各入口新增测试）
+- [x] `cargo clippy -p runtime --all-targets -- -D warnings`
+- [x] `cargo check --workspace`
+- [x] 已知 `cargo test --workspace` 的预存 spatial snapshot 失败仍按既有约定处理。
 
 ## Execution handoff
 
