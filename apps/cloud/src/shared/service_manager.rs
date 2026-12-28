@@ -188,6 +188,10 @@ impl ServiceManager {
             access.clone(),
             app_state.arbitration.clone(),
         );
+        task_jobs.set_timeout_is_unknown(matches!(
+            std::env::var("TINYIOTHUB_TIMEOUT_UNKNOWN").as_deref(),
+            Ok("1") | Ok("true") | Ok("TRUE")
+        ));
         // Task 19C1: the single JobService also backs the Harness Effect
         // dispatcher. The sink still lets JobService own the terminal Job fact;
         // it then settles the matching workspace Effect.
