@@ -593,6 +593,24 @@ impl JobService {
     }
 
     async fn command_finished(&self, driver_call_id: &str, success: bool, error: Option<&str>) {
+        let final_result = if success {
+            JobFinal::Done(json!({"ok":true}))
+        } else {
+            JobFinal::Failed(error.unwrap_or("device command failed").to_string())
+        };
+        self.finish_command(driver_call_id, final_result).await;
+    }
+
+    pub async fn command_timed_out(&self, driver_call_id: &str, error: Option<&str>) {
+        let final_result = if self.inner.timeout_is_unknown.load(Ordering::Acquire) {
+            JobFinal::Interrupted(error.unwrap_or("timeout").to_string())
+        } else {
+            JobFinal::Failed(error.unwrap_or("timeout").to_string())
+        };
+        self.finish_command(driver_call_id, final_result).await;
+    }
+
+    async fn finish_command(&self, driver_call_id: &str, final_result: JobFinal) {
         // Device Jobs use the Job ID as ThingCommand ID, which is also the
         // driver call ID on the existing worker path.
         match self.inner.store.mark_running(driver_call_id, driver_call_id).await {
@@ -600,11 +618,6 @@ impl JobService {
             Err(DeviceJobError::Conflict(_)) if self.inner.workspaces.contains_key(driver_call_id) => {}
             Err(_) => return,
         }
-        let final_result = if success {
-            JobFinal::Done(json!({"ok":true}))
-        } else {
-            JobFinal::Failed(error.unwrap_or("device command failed").to_string())
-        };
         if let Err(error) = self.finish(driver_call_id, final_result).await {
             tracing::warn!(job_id = driver_call_id, %error, "device job terminal handoff failed");
         }
@@ -615,6 +628,10 @@ impl JobService {
 impl JobResultSink for JobService {
     async fn command_finished(&self, driver_call_id: &str, success: bool, error: Option<&str>) {
         JobService::command_finished(self, driver_call_id, success, error).await;
+    }
+
+    async fn command_timed_out(&self, driver_call_id: &str, error: Option<&str>) {
+        JobService::command_timed_out(self, driver_call_id, error).await;
     }
 
     async fn command_cancelled(&self, job_id: &str, within_grace: bool) {
@@ -1362,5 +1379,16 @@ mod tests {
         };
         assert_eq!(final_job.state, DeviceJobState::Interrupted);
         assert_eq!(final_job.result_json, Some(json!({"error":"timeout"})));
+    }
+
+    #[tokio::test]
+    async fn command_timeout_uses_flag_to_choose_interrupted_or_failed() {
+        for (enabled, expected) in [(false, DeviceJobState::Failed), (true, DeviceJobState::Interrupted)] {
+            let fixture = JobFixture::new().await;
+            fixture.service.set_timeout_is_unknown(enabled);
+            let job = fixture.accepted_job("job_cmd_timeout", "task_cmd_timeout").await;
+            fixture.service.command_timed_out(&job.id, Some("timeout")).await;
+            assert_eq!(fixture.job(&job.id).await.state, expected, "flag={enabled}");
+        }
     }
 }

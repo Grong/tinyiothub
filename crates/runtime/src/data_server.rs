@@ -494,9 +494,14 @@ impl DataServer {
                 success,
                 elapsed_ms,
                 error,
+                timed_out,
             } => {
                 if let Some(sink) = job_results.as_ref() {
-                    sink.command_finished(&cmd.id, success, error.as_deref()).await;
+                    if timed_out {
+                        sink.command_timed_out(&cmd.id, error.as_deref()).await;
+                    } else {
+                        sink.command_finished(&cmd.id, success, error.as_deref()).await;
+                    }
                 }
                 let Some(device) = device_cache.get(&thing_id) else {
                     return;
@@ -2432,5 +2437,57 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(error, Error::DriverError(_)), "{error:?}");
+    }
+
+    #[derive(Default)]
+    struct RecordingCommandSink {
+        finished: std::sync::Mutex<Vec<String>>,
+        timed_out: std::sync::Mutex<Vec<String>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::job::worker_adapter::JobResultSink for RecordingCommandSink {
+        async fn command_finished(&self, driver_call_id: &str, _success: bool, _error: Option<&str>) {
+            self.finished
+                .lock()
+                .expect("finished lock")
+                .push(driver_call_id.to_string());
+        }
+
+        async fn command_cancelled(&self, _job_id: &str, _within_grace: bool) {}
+
+        async fn command_timed_out(&self, driver_call_id: &str, _error: Option<&str>) {
+            self.timed_out
+                .lock()
+                .expect("timed_out lock")
+                .push(driver_call_id.to_string());
+        }
+    }
+
+    #[tokio::test]
+    async fn timed_out_command_uses_timed_out_sink() {
+        let sink = Arc::new(RecordingCommandSink::default());
+        let cache: Arc<dyn ThingCacheSource> = Arc::new(VecCache::new(vec![worker_thing("dev-1")]));
+        let event_bus = Arc::new(EventBus::new());
+        let cancellation = CancellationRecorder::default();
+
+        DataServer::consume_worker_result(
+            WorkerResult::Command {
+                thing_id: "dev-1".into(),
+                cmd: ping_cmd("cmd-1", "dev-1"),
+                success: false,
+                elapsed_ms: 1,
+                error: Some("timeout".into()),
+                timed_out: true,
+            },
+            &cache,
+            event_bus,
+            &cancellation,
+            Some(sink.clone()),
+        )
+        .await;
+
+        assert_eq!(*sink.timed_out.lock().expect("timed_out lock"), vec!["cmd-1"]);
+        assert!(sink.finished.lock().expect("finished lock").is_empty());
     }
 }
