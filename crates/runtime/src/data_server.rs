@@ -72,6 +72,8 @@ pub struct DataServer {
     job_results: Arc<parking_lot::Mutex<Option<Arc<dyn crate::job::worker_adapter::JobResultSink>>>>,
     /// Fail closed instead of silently accepting commands for things without a worker.
     strict_no_worker: Arc<AtomicBool>,
+    /// Record typed command timeouts as unknown outcomes instead of failures.
+    timeout_is_unknown: Arc<AtomicBool>,
 }
 
 /// 取消终态的留痕面：账本迟绑定（`run()` 的消费任务在 spawn 前持有 clone），
@@ -114,6 +116,7 @@ impl DataServer {
             cancellation: Arc::new(CancellationRecorder::default()),
             job_results: Arc::new(parking_lot::Mutex::new(None)),
             strict_no_worker: Arc::new(AtomicBool::new(false)),
+            timeout_is_unknown: Arc::new(AtomicBool::new(false)),
         };
         server.initialize_drivers();
         server
@@ -125,6 +128,10 @@ impl DataServer {
 
     pub fn strict_no_worker(&self) -> bool {
         self.strict_no_worker.load(Ordering::Acquire)
+    }
+
+    pub fn set_timeout_is_unknown(&self, enabled: bool) {
+        self.timeout_is_unknown.store(enabled, Ordering::Release);
     }
 
     /// 注入 E4d 位置服务（保留字段 `position_*` 写坐标列 + 越界检查）。
@@ -268,6 +275,7 @@ impl DataServer {
             let event_bus = self.event_bus.clone();
             let cancellation = self.cancellation.clone();
             let job_results = self.job_results.clone();
+            let timeout_is_unknown = self.timeout_is_unknown.clone();
             let zones = self.zones.lock().clone();
             let mut shutdown_rx_consumers = shutdown_rx.resubscribe();
             tokio::spawn(async move {
@@ -279,6 +287,7 @@ impl DataServer {
                     zones,
                     cancellation,
                     job_results,
+                    timeout_is_unknown,
                     &mut shutdown_rx_consumers,
                 )
                 .await;
@@ -287,6 +296,7 @@ impl DataServer {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn consume_loop(
         mut consumers: Consumers,
         workers: WorkerCache,
@@ -295,6 +305,7 @@ impl DataServer {
         zones: Option<Arc<ZoneService>>,
         cancellation: Arc<CancellationRecorder>,
         job_results: Arc<parking_lot::Mutex<Option<Arc<dyn crate::job::worker_adapter::JobResultSink>>>>,
+        timeout_is_unknown: Arc<AtomicBool>,
         shutdown_rx: &mut tokio::sync::broadcast::Receiver<()>,
     ) {
         loop {
@@ -327,6 +338,7 @@ impl DataServer {
                         event_bus.clone(),
                         &cancellation,
                         job_result_sink,
+                        timeout_is_unknown.load(Ordering::Acquire),
                     )
                     .await;
                 }
@@ -486,6 +498,7 @@ impl DataServer {
         event_bus: Arc<EventBus>,
         cancellation: &CancellationRecorder,
         job_results: Option<Arc<dyn crate::job::worker_adapter::JobResultSink>>,
+        timeout_is_unknown: bool,
     ) {
         match result {
             WorkerResult::Command {
@@ -494,14 +507,21 @@ impl DataServer {
                 success,
                 elapsed_ms,
                 error,
+                timed_out,
             } => {
                 if let Some(sink) = job_results.as_ref() {
-                    sink.command_finished(&cmd.id, success, error.as_deref()).await;
+                    if timed_out {
+                        sink.command_timed_out(&cmd.id, error.as_deref()).await;
+                    } else {
+                        sink.command_finished(&cmd.id, success, error.as_deref()).await;
+                    }
                 }
                 let Some(device) = device_cache.get(&thing_id) else {
                     return;
                 };
-                if let Some(event) = Self::build_command_event(&device, &cmd, success, elapsed_ms, error) {
+                if let Some(event) =
+                    Self::build_command_event(&device, &cmd, success, elapsed_ms, error, timed_out, timeout_is_unknown)
+                {
                     publish_event_safe(event_bus, event).await;
                 }
             }
@@ -714,9 +734,14 @@ impl DataServer {
         success: bool,
         execution_time_ms: u64,
         error_message: Option<String>,
+        timed_out: bool,
+        timeout_is_unknown: bool,
     ) -> Option<DomainEvent> {
+        let unknown = timed_out && timeout_is_unknown;
         let (event_type, level, status) = if success {
             (ThingEventType::CommandCompleted, EventLevel::Info, "success")
+        } else if unknown {
+            (ThingEventType::CommandCompleted, EventLevel::Warning, "unknown")
         } else {
             (ThingEventType::CommandFailed, EventLevel::Error, "failed")
         };
@@ -739,14 +764,20 @@ impl DataServer {
             });
         }
 
+        let mut content = RichContent::new(
+            format!("Command '{}' on device '{}': {}", cmd.name, device.name, status),
+            elements,
+        );
+        if unknown {
+            content = content
+                .with_metadata("outcome".to_string(), serde_json::json!("unknown"))
+                .with_metadata("timedOut".to_string(), serde_json::json!(true));
+        }
         DomainEvent::new_device_event(
             event_type,
             level,
             EventSource::device(device.id.clone(), Some("driver".to_string())),
-            RichContent::new(
-                format!("Command '{}' on device '{}': {}", cmd.name, device.name, status),
-                elements,
-            ),
+            content,
         )
         .ok()
     }
@@ -1098,6 +1129,7 @@ impl Clone for DataServer {
             cancellation: self.cancellation.clone(),
             job_results: self.job_results.clone(),
             strict_no_worker: self.strict_no_worker.clone(),
+            timeout_is_unknown: self.timeout_is_unknown.clone(),
         }
     }
 }
@@ -1983,6 +2015,7 @@ mod tests {
             bus.clone(),
             &server.cancellation,
             None,
+            false,
         )
         .await;
 
@@ -2030,6 +2063,7 @@ mod tests {
             bus,
             &server.cancellation,
             None,
+            false,
         )
         .await;
         let event = tokio::time::timeout(std::time::Duration::from_secs(2), events.recv())
@@ -2432,5 +2466,85 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(error, Error::DriverError(_)), "{error:?}");
+    }
+
+    #[derive(Default)]
+    struct RecordingCommandSink {
+        finished: std::sync::Mutex<Vec<String>>,
+        timed_out: std::sync::Mutex<Vec<String>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::job::worker_adapter::JobResultSink for RecordingCommandSink {
+        async fn command_finished(&self, driver_call_id: &str, _success: bool, _error: Option<&str>) {
+            self.finished
+                .lock()
+                .expect("finished lock")
+                .push(driver_call_id.to_string());
+        }
+
+        async fn command_cancelled(&self, _job_id: &str, _within_grace: bool) {}
+
+        async fn command_timed_out(&self, driver_call_id: &str, _error: Option<&str>) {
+            self.timed_out
+                .lock()
+                .expect("timed_out lock")
+                .push(driver_call_id.to_string());
+        }
+    }
+
+    #[tokio::test]
+    async fn timed_out_command_uses_timed_out_sink() {
+        let sink = Arc::new(RecordingCommandSink::default());
+        let cache: Arc<dyn ThingCacheSource> = Arc::new(VecCache::new(vec![worker_thing("dev-1")]));
+        let event_bus = Arc::new(EventBus::new());
+        let mut events = event_bus.subscribe();
+        let cancellation = CancellationRecorder::default();
+
+        DataServer::consume_worker_result(
+            WorkerResult::Command {
+                thing_id: "dev-1".into(),
+                cmd: ping_cmd("cmd-1", "dev-1"),
+                success: false,
+                elapsed_ms: 1,
+                error: Some("timeout".into()),
+                timed_out: true,
+            },
+            &cache,
+            event_bus,
+            &cancellation,
+            Some(sink.clone()),
+            true,
+        )
+        .await;
+
+        assert_eq!(*sink.timed_out.lock().expect("timed_out lock"), vec!["cmd-1"]);
+        assert!(sink.finished.lock().expect("finished lock").is_empty());
+        let event = tokio::time::timeout(std::time::Duration::from_secs(2), events.recv())
+            .await
+            .expect("command event within deadline")
+            .expect("event channel open");
+        assert_eq!(
+            event.event_type(),
+            &tinyiothub_core::models::event::EventType::Device(ThingEventType::CommandCompleted)
+        );
+        assert_eq!(event.level(), EventLevel::Warning);
+        assert_eq!(
+            event.content().metadata().get("outcome"),
+            Some(&serde_json::json!("unknown"))
+        );
+    }
+
+    #[test]
+    fn timeout_event_stays_failed_when_unknown_policy_is_off() {
+        let device = worker_thing("dev-1");
+        let cmd = ping_cmd("cmd-1", "dev-1");
+        let event = DataServer::build_command_event(&device, &cmd, false, 1, Some("timeout".into()), true, false)
+            .expect("event");
+        assert_eq!(
+            event.event_type(),
+            &tinyiothub_core::models::event::EventType::Device(ThingEventType::CommandFailed)
+        );
+        assert_eq!(event.level(), EventLevel::Error);
     }
 }

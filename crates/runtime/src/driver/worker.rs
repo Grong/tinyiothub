@@ -194,6 +194,7 @@ pub enum WorkerResult {
         success: bool,
         elapsed_ms: u64,
         error: Option<String>,
+        timed_out: bool,
     },
     /// 轮询从离线转为在线（on_connected 等价迁移）。
     Connected { thing_id: String, address: Option<String> },
@@ -803,6 +804,7 @@ fn execute_and_report(
         };
     }
     let execution = outcome.result.as_ref().ok();
+    let timed_out = matches!(&outcome.result, Err(Error::Timeout));
     let success = execution.is_some_and(|execution| execution.success);
     let error = execution
         .and_then(|execution| execution.error.clone())
@@ -824,6 +826,7 @@ fn execute_and_report(
         success,
         elapsed_ms,
         error: error.clone(),
+        timed_out,
     });
     let cancelled = execution.is_some_and(|execution| execution.cancelled);
     CommandOutcome {
@@ -844,7 +847,7 @@ mod tests {
 
     use tokio::sync::Notify;
 
-    use tinyiothub_core::driver::{ResultValue, RetryConfig, ThingDriver};
+    use tinyiothub_core::driver::{CommandExecution, ResultValue, RetryConfig, ThingDriver};
     use tinyiothub_core::models::thing_property::ThingProperty;
 
     #[derive(Default)]
@@ -859,6 +862,7 @@ mod tests {
         observed_value: Mutex<Option<String>>,
         source_requests: Mutex<Vec<Vec<String>>>,
         source_error: AtomicBool,
+        execute_timeout: AtomicBool,
         read_started: Notify,
         source_read_started: Notify,
         execute_started: Notify,
@@ -966,6 +970,22 @@ mod tests {
             self.log.events.lock().unwrap().push("execute".to_string());
             self.log.executes.fetch_add(1, Ordering::SeqCst);
             Ok(true)
+        }
+
+        fn execute_command_with_result(
+            &mut self,
+            cmd: &ThingCommand,
+            cancel: &CancelToken,
+        ) -> Result<CommandExecution, Error> {
+            if self.log.execute_timeout.load(Ordering::SeqCst) {
+                return Err(Error::Timeout);
+            }
+            self.execute_command(cmd, cancel).map(|success| CommandExecution {
+                success,
+                cancelled: false,
+                error: None,
+                result: None,
+            })
         }
     }
 
@@ -1981,5 +2001,27 @@ mod tests {
             h.result_rx.try_recv().is_err(),
             "cancelled read must be the only outcome"
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn execute_timeout_reports_timed_out_command() {
+        let mut h = make(DriverMode::Poll);
+        h.log.execute_timeout.store(true, Ordering::SeqCst);
+        h.handle.submit_execute(cmd(0)).expect("queue has room");
+        match h.result_rx.recv().await.expect("command result") {
+            WorkerResult::Command {
+                success,
+                timed_out,
+                error,
+                ..
+            } => {
+                assert!(!success);
+                assert!(timed_out);
+                assert_eq!(error.as_deref(), Some("timeout"));
+            }
+            other => panic!("expected Command, got {other:?}"),
+        }
+        h.handle.stop();
+        wait_finished(&h.handle).await;
     }
 }

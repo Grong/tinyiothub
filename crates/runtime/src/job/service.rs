@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use chrono::Utc;
@@ -69,6 +70,7 @@ struct Inner {
     notifications: DashMap<String, watch::Sender<u64>>,
     workspaces: DashMap<String, String>,
     terminal_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    timeout_is_unknown: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -95,8 +97,13 @@ impl JobService {
                 notifications: DashMap::new(),
                 workspaces: DashMap::new(),
                 terminal_locks: Mutex::new(HashMap::new()),
+                timeout_is_unknown: AtomicBool::new(false),
             }),
         }
+    }
+
+    pub fn set_timeout_is_unknown(&self, enabled: bool) {
+        self.inner.timeout_is_unknown.store(enabled, Ordering::Release);
     }
 
     fn terminal_lock(&self, job_id: &str) -> Arc<tokio::sync::Mutex<()>> {
@@ -493,26 +500,6 @@ impl JobService {
             Ok(job) => JobWait::Final(job),
             Err(_) if tokio::time::Instant::now() >= deadline => {
                 let job = match self.inner.store.get_job(&workspace_id, job_id).await {
-                    Ok(Some(job)) if job.state.is_active() => {
-                        if let Some(worker) = self.inner.workers.worker_for(&job.device_id) {
-                            worker.cancel_job(&job.id);
-                        }
-                        match self.finish_known(&job, JobFinal::Failed("timeout".into())).await {
-                            Ok(_) => match self.inner.store.get_job(&workspace_id, job_id).await {
-                                Ok(Some(job)) => job,
-                                _ => {
-                                    return JobWait::Running {
-                                        job_id: job_id.to_string(),
-                                    };
-                                }
-                            },
-                            Err(_) => {
-                                return JobWait::Running {
-                                    job_id: job_id.to_string(),
-                                };
-                            }
-                        }
-                    }
                     Ok(Some(job)) => job,
                     _ => {
                         return JobWait::Running {
@@ -520,7 +507,50 @@ impl JobService {
                         };
                     }
                 };
-                JobWait::Final(job)
+                if !job.state.is_active() {
+                    return JobWait::Final(job);
+                }
+
+                let terminal_lock = self.terminal_lock(job_id);
+                let mut should_cancel = false;
+                let mut timeout_finish_ok = true;
+                {
+                    let _guard = terminal_lock.lock().await;
+                    let current = match self.inner.store.get_job(&workspace_id, job_id).await {
+                        Ok(Some(current)) => current,
+                        _ => {
+                            return JobWait::Running {
+                                job_id: job_id.to_string(),
+                            };
+                        }
+                    };
+                    if current.state.is_active() {
+                        should_cancel = true;
+                        let timeout_final = if self.inner.timeout_is_unknown.load(Ordering::Acquire) {
+                            JobFinal::Interrupted("timeout".into())
+                        } else {
+                            JobFinal::Failed("timeout".into())
+                        };
+                        timeout_finish_ok = self.finish_known(&current, timeout_final).await.is_ok();
+                    }
+                }
+                // Finalize while holding the terminal lock, then signal the worker.
+                // Otherwise the worker's cancellation handoff can win the race and
+                // settle the deadline as cancelled instead of failed/unknown.
+                if should_cancel && let Some(worker) = self.inner.workers.worker_for(&job.device_id) {
+                    worker.cancel_job(&job.id);
+                }
+                if !timeout_finish_ok {
+                    return JobWait::Running {
+                        job_id: job_id.to_string(),
+                    };
+                }
+                match self.inner.store.get_job(&workspace_id, job_id).await {
+                    Ok(Some(job)) => JobWait::Final(job),
+                    _ => JobWait::Running {
+                        job_id: job_id.to_string(),
+                    },
+                }
             }
             Err(_) => JobWait::Running {
                 job_id: job_id.to_string(),
@@ -581,6 +611,24 @@ impl JobService {
     }
 
     async fn command_finished(&self, driver_call_id: &str, success: bool, error: Option<&str>) {
+        let final_result = if success {
+            JobFinal::Done(json!({"ok":true}))
+        } else {
+            JobFinal::Failed(error.unwrap_or("device command failed").to_string())
+        };
+        self.finish_command(driver_call_id, final_result).await;
+    }
+
+    pub async fn command_timed_out(&self, driver_call_id: &str, error: Option<&str>) {
+        let final_result = if self.inner.timeout_is_unknown.load(Ordering::Acquire) {
+            JobFinal::Interrupted(error.unwrap_or("timeout").to_string())
+        } else {
+            JobFinal::Failed(error.unwrap_or("timeout").to_string())
+        };
+        self.finish_command(driver_call_id, final_result).await;
+    }
+
+    async fn finish_command(&self, driver_call_id: &str, final_result: JobFinal) {
         // Device Jobs use the Job ID as ThingCommand ID, which is also the
         // driver call ID on the existing worker path.
         match self.inner.store.mark_running(driver_call_id, driver_call_id).await {
@@ -588,11 +636,6 @@ impl JobService {
             Err(DeviceJobError::Conflict(_)) if self.inner.workspaces.contains_key(driver_call_id) => {}
             Err(_) => return,
         }
-        let final_result = if success {
-            JobFinal::Done(json!({"ok":true}))
-        } else {
-            JobFinal::Failed(error.unwrap_or("device command failed").to_string())
-        };
         if let Err(error) = self.finish(driver_call_id, final_result).await {
             tracing::warn!(job_id = driver_call_id, %error, "device job terminal handoff failed");
         }
@@ -605,6 +648,10 @@ impl JobResultSink for JobService {
         JobService::command_finished(self, driver_call_id, success, error).await;
     }
 
+    async fn command_timed_out(&self, driver_call_id: &str, error: Option<&str>) {
+        JobService::command_timed_out(self, driver_call_id, error).await;
+    }
+
     async fn command_cancelled(&self, job_id: &str, within_grace: bool) {
         if let Err(error) = self.finish(job_id, JobFinal::Cancelled { within_grace }).await {
             tracing::warn!(job_id, %error, "device job cancellation handoff failed");
@@ -615,7 +662,7 @@ impl JobResultSink for JobService {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex, OnceLock};
     use std::time::Duration;
 
     use async_trait::async_trait;
@@ -1336,5 +1383,107 @@ mod tests {
             .expect("unknown terminal");
         assert_eq!(fixture.job(&job.id).await.state, DeviceJobState::CancelledUnknown);
         assert_eq!(fixture.worker.submitted.lock().expect("submitted lock").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn deadline_timeout_maps_to_interrupted_when_unknown_flag_enabled() {
+        let fixture = JobFixture::with_timeout(30).await;
+        fixture.service.set_timeout_is_unknown(true);
+        let job = fixture
+            .accepted_job("job_timeout_unknown", "task_timeout_unknown")
+            .await;
+        let JobWait::Final(final_job) = fixture.service.wait(&job.id, Duration::from_secs(1)).await else {
+            panic!("deadline must produce a final result");
+        };
+        assert_eq!(final_job.state, DeviceJobState::Interrupted);
+        assert_eq!(final_job.result_json, Some(json!({"error":"timeout"})));
+    }
+
+    #[tokio::test]
+    async fn command_timeout_uses_flag_to_choose_interrupted_or_failed() {
+        for (enabled, expected) in [(false, DeviceJobState::Failed), (true, DeviceJobState::Interrupted)] {
+            let fixture = JobFixture::new().await;
+            fixture.service.set_timeout_is_unknown(enabled);
+            let job = fixture.accepted_job("job_cmd_timeout", "task_cmd_timeout").await;
+            fixture.service.command_timed_out(&job.id, Some("timeout")).await;
+            assert_eq!(fixture.job(&job.id).await.state, expected, "flag={enabled}");
+        }
+    }
+
+    struct RacingWorker {
+        service: Arc<OnceLock<JobService>>,
+    }
+
+    impl JobDeviceWorker for RacingWorker {
+        fn submit(&self, _cmd: ThingCommand, _job_id: &str, _lease: Option<ResourceLease>) -> Result<(), Error> {
+            Ok(())
+        }
+
+        fn cancel_job(&self, job_id: &str) -> bool {
+            let service = self.service.get().expect("service").clone();
+            let job_id = job_id.to_string();
+            std::thread::spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("runtime");
+                runtime.block_on(async move {
+                    service
+                        .finish(&job_id, JobFinal::Cancelled { within_grace: false })
+                        .await
+                        .expect("cancel finish");
+                });
+            })
+            .join()
+            .expect("cancel thread");
+            true
+        }
+
+        fn has_recoverable_call(&self, _job_id: &str) -> bool {
+            true
+        }
+
+        fn complete_job(&self, _job_id: &str) {}
+    }
+
+    struct RacingWorkers(Arc<RacingWorker>);
+
+    impl JobWorkerLocator for RacingWorkers {
+        fn worker_for(&self, _device_id: &str) -> Option<Arc<dyn JobDeviceWorker>> {
+            Some(self.0.clone())
+        }
+    }
+
+    #[tokio::test]
+    async fn deadline_timeout_wins_over_worker_cancellation() {
+        let store = Arc::new(MemoryStore::default());
+        let slot = Arc::new(OnceLock::new());
+        let worker = Arc::new(RacingWorker { service: slot.clone() });
+        let service = JobService::new(
+            store.clone(),
+            Arc::new(RacingWorkers(worker)),
+            Arc::new(FakeValidator { timeout_ms: 30 }),
+            Arc::new(FakeResources),
+            Arc::new(ArbitrationRegistry::default()),
+        );
+        assert!(slot.set(service.clone()).is_ok(), "service slot");
+        service.set_timeout_is_unknown(true);
+        let job = service
+            .submit(JobRequest {
+                job_id: Some("job_deadline_race".to_string()),
+                workspace_id: "ws_1".to_string(),
+                device_id: "dev_1".to_string(),
+                tool: "set_speed".to_string(),
+                args_json: json!({"speed": 2}),
+                task_id: Some("task_deadline_race".to_string()),
+                run_id: Some("run_task_deadline_race".to_string()),
+                tool_call_id: Some("call_job_deadline_race".to_string()),
+            })
+            .await
+            .expect("submit job");
+        let JobWait::Final(final_job) = service.wait(&job.id, Duration::from_secs(1)).await else {
+            panic!("deadline must produce a final result");
+        };
+        assert_eq!(final_job.state, DeviceJobState::Interrupted);
     }
 }

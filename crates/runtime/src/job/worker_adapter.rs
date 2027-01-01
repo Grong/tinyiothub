@@ -22,6 +22,9 @@ pub trait JobWorkerLocator: Send + Sync {
 #[async_trait]
 pub trait JobResultSink: Send + Sync {
     async fn command_finished(&self, driver_call_id: &str, success: bool, error: Option<&str>);
+    async fn command_timed_out(&self, driver_call_id: &str, error: Option<&str>) {
+        self.command_finished(driver_call_id, false, error).await;
+    }
     async fn command_cancelled(&self, job_id: &str, within_grace: bool);
 }
 

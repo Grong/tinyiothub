@@ -1235,6 +1235,13 @@ impl JobResultSink for HarnessJobResultSink {
         }
     }
 
+    async fn command_timed_out(&self, driver_call_id: &str, error: Option<&str>) {
+        JobResultSink::command_timed_out(&self.jobs, driver_call_id, error).await;
+        if let Err(error) = self.dispatch.settle_job_by_id(driver_call_id).await {
+            tracing::warn!(job_id = driver_call_id, %error, "effect settle after job timeout failed");
+        }
+    }
+
     async fn command_cancelled(&self, job_id: &str, within_grace: bool) {
         JobResultSink::command_cancelled(&self.jobs, job_id, within_grace).await;
         if let Err(error) = self.dispatch.settle_job_by_id(job_id).await {
@@ -1839,6 +1846,38 @@ mod tests {
             assert_eq!(state, expected, "{result:?}");
             let result: Value = serde_json::from_str(result.as_deref().expect("result")).expect("result json");
             assert_eq!(result, expected_result);
+            assert_eq!(fixture.worker.submitted.lock().expect("submissions").len(), 1);
+            fixture.workspace.close().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn timed_out_command_honors_unknown_flag() {
+        for (enabled, expected_effect, expected_decisions) in [(false, "failed", 0i64), (true, "unknown", 1i64)] {
+            let fixture = Fixture::new().await;
+            fixture.jobs.set_timeout_is_unknown(enabled);
+            fixture
+                .seed(
+                    "effect-timeout",
+                    "running",
+                    json!({"deviceId":"device-1","argsJson":{"level":7}}),
+                )
+                .await;
+            fixture.dispatch.dispatch_workspace(WS).await.expect("dispatch");
+            let job_id = job_id_for("effect-timeout");
+            let sink = fixture.sink();
+            JobResultSink::command_timed_out(&sink, &job_id, Some("timeout")).await;
+
+            let (state, _, _, _) = fixture.effect("effect-timeout").await;
+            assert_eq!(state, expected_effect, "flag={enabled}");
+            let (decisions,): (i64,) = sqlx::query_as(
+                "SELECT COUNT(*) FROM decisions
+                 WHERE effect_id = 'effect-timeout' AND kind = 'effect_reconciliation'",
+            )
+            .fetch_one(&fixture.workspace.workspace_pool().await)
+            .await
+            .expect("decision count");
+            assert_eq!(decisions, expected_decisions, "flag={enabled}");
             assert_eq!(fixture.worker.submitted.lock().expect("submissions").len(), 1);
             fixture.workspace.close().await;
         }
