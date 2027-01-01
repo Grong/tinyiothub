@@ -150,6 +150,10 @@ impl ServiceManager {
             (*app_state.db).clone(),
         ));
         let data_server = Arc::new(DataServer::new(device_cache.clone(), app_state.event_bus.clone()));
+        data_server.set_strict_no_worker(matches!(
+            std::env::var("TINYIOTHUB_STRICT_NO_WORKER").as_deref(),
+            Ok("1") | Ok("true") | Ok("TRUE")
+        ));
         data_server.set_hub_ledger(hub_ledger.clone());
         data_server.set_zone_service(zone_service.clone());
 

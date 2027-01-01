@@ -111,32 +111,28 @@ impl DriverWrapper {
         self.execute_command_with(cmd, &crate::driver::CancelToken::new())
     }
 
+    /// Commands are single-shot: they do not use the read retry manager and do
+    /// not update read health.
     pub fn execute_command_with(
         &mut self,
         cmd: &ThingCommand,
         cancel: &crate::driver::CancelToken,
     ) -> DriverExecutionResult<bool> {
         let start_time = Instant::now();
-        let result = self
-            .retry_manager
-            .execute_once(|| self.inner_driver.execute_command(cmd, cancel));
-        let elapsed = start_time.elapsed();
-        self.update_status(&result, elapsed);
-        self.convert_result(result, elapsed)
+        let result = self.inner_driver.execute_command(cmd, cancel);
+        once_result(result, start_time.elapsed())
     }
 
+    /// Commands are single-shot: they do not use the read retry manager and do
+    /// not update read health.
     pub fn execute_command_with_result(
         &mut self,
         cmd: &ThingCommand,
         cancel: &crate::driver::CancelToken,
     ) -> DriverExecutionResult<tinyiothub_core::driver::CommandExecution> {
         let start_time = Instant::now();
-        let result = self
-            .retry_manager
-            .execute_once(|| self.inner_driver.execute_command_with_result(cmd, cancel));
-        let elapsed = start_time.elapsed();
-        self.update_status(&result, elapsed);
-        self.convert_result(result, elapsed)
+        let result = self.inner_driver.execute_command_with_result(cmd, cancel);
+        once_result(result, start_time.elapsed())
     }
 
     fn update_status(&mut self, result: &RetryResult<impl Sized>, elapsed: Duration) {
@@ -338,5 +334,142 @@ impl DriverWrapper {
             .display_name
             .clone()
             .unwrap_or_else(|| self.thing().name.clone())
+    }
+}
+
+/// Command executions are single-shot and never touch the read retry/health state.
+fn once_result<T>(result: Result<T, Error>, elapsed: Duration) -> DriverExecutionResult<T> {
+    let retry_info = result.as_ref().err().map(|_| RetryInfo::new(1, false, None));
+    DriverExecutionResult {
+        result,
+        elapsed,
+        retry_info,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tinyiothub_core::driver::{CancelToken, CommandExecution, RetryConfig, ThingDriver};
+    use tinyiothub_core::models::thing::Thing;
+    use tinyiothub_core::models::thing_command::ThingCommand;
+
+    struct ProbeDriver {
+        thing: Thing,
+        reads_fail: bool,
+        commands_fail: bool,
+        max_attempts: u32,
+        execute_calls: Arc<AtomicUsize>,
+    }
+
+    impl ThingDriver for ProbeDriver {
+        fn thing(&self) -> &Thing {
+            &self.thing
+        }
+
+        fn thing_mut(&mut self) -> &mut Thing {
+            &mut self.thing
+        }
+
+        fn retry_config(&self) -> RetryConfig {
+            RetryConfig {
+                max_attempts: self.max_attempts,
+                ..RetryConfig::default()
+            }
+        }
+
+        fn read_data(&mut self, _cancel: &CancelToken) -> Result<Vec<ResultValue>, Error> {
+            if self.reads_fail {
+                return Err(Error::IOError("read failed".into()));
+            }
+            Ok(Vec::new())
+        }
+
+        fn execute_command(&mut self, _cmd: &ThingCommand, _cancel: &CancelToken) -> Result<bool, Error> {
+            if self.commands_fail {
+                return Err(Error::IOError("command failed".into()));
+            }
+            self.execute_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(true)
+        }
+
+        fn execute_command_with_result(
+            &mut self,
+            _cmd: &ThingCommand,
+            _cancel: &CancelToken,
+        ) -> Result<CommandExecution, Error> {
+            self.execute_calls.fetch_add(1, Ordering::SeqCst);
+            if self.commands_fail {
+                return Err(Error::IOError("command failed".into()));
+            }
+            Ok(CommandExecution {
+                success: true,
+                cancelled: false,
+                error: None,
+                result: None,
+            })
+        }
+    }
+
+    fn probe_thing() -> Thing {
+        Thing {
+            id: "probe-1".into(),
+            name: "probe-1".into(),
+            ..Thing::default()
+        }
+    }
+
+    fn probe_cmd() -> ThingCommand {
+        ThingCommand {
+            id: "cmd-1".into(),
+            thing_id: "probe-1".into(),
+            name: "act".into(),
+            display_name: None,
+            description: None,
+            parameters: None,
+            created_at: String::new(),
+        }
+    }
+
+    fn wrapper(reads_fail: bool, commands_fail: bool, max_attempts: u32) -> (DriverWrapper, Arc<AtomicUsize>) {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let driver = ProbeDriver {
+            thing: probe_thing(),
+            reads_fail,
+            commands_fail,
+            max_attempts,
+            execute_calls: calls.clone(),
+        };
+        (DriverWrapper::new(Box::new(driver)), calls)
+    }
+
+    #[test]
+    fn command_runs_while_read_retry_is_in_backoff() {
+        let (mut wrapper, calls) = wrapper(true, false, 3);
+        assert!(wrapper.read_data_once_with(&CancelToken::new()).result.is_err());
+        assert!(!wrapper.can_read_now(), "read retry must be in backoff");
+        assert!(
+            wrapper.retry_manager.state().next_retry_at.is_some(),
+            "a retry must be scheduled"
+        );
+        let outcome = wrapper.execute_command_with_result(&probe_cmd(), &CancelToken::new());
+        assert!(outcome.result.expect("command should execute").success);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn command_failure_does_not_change_read_health() {
+        let (mut wrapper, _) = wrapper(false, true, 1);
+        assert!(wrapper.read_data_once_with(&CancelToken::new()).result.is_ok());
+        assert!(wrapper.is_online());
+        assert!(
+            wrapper
+                .execute_command_with_result(&probe_cmd(), &CancelToken::new())
+                .result
+                .is_err()
+        );
+        assert!(wrapper.is_online(), "command failure must not mark the device offline");
     }
 }

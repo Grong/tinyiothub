@@ -70,6 +70,8 @@ pub struct DataServer {
     /// E4c 取消留痕：可选账本（组合根注入）+ 进程内计数。
     cancellation: Arc<CancellationRecorder>,
     job_results: Arc<parking_lot::Mutex<Option<Arc<dyn crate::job::worker_adapter::JobResultSink>>>>,
+    /// Fail closed instead of silently accepting commands for things without a worker.
+    strict_no_worker: Arc<AtomicBool>,
 }
 
 /// 取消终态的留痕面：账本迟绑定（`run()` 的消费任务在 spawn 前持有 clone），
@@ -111,9 +113,18 @@ impl DataServer {
             zones: Arc::new(parking_lot::Mutex::new(None)),
             cancellation: Arc::new(CancellationRecorder::default()),
             job_results: Arc::new(parking_lot::Mutex::new(None)),
+            strict_no_worker: Arc::new(AtomicBool::new(false)),
         };
         server.initialize_drivers();
         server
+    }
+
+    pub fn set_strict_no_worker(&self, enabled: bool) {
+        self.strict_no_worker.store(enabled, Ordering::Release);
+    }
+
+    pub fn strict_no_worker(&self) -> bool {
+        self.strict_no_worker.load(Ordering::Acquire)
     }
 
     /// 注入 E4d 位置服务（保留字段 `position_*` 写坐标列 + 越界检查）。
@@ -860,6 +871,12 @@ impl DataServer {
         }
         // 无 worker 的物（无驱动/派生 owner）沿用旧语义：命令被接受但无执行者。
         let Some(worker) = self.workers.get(&cmd.thing_id) else {
+            if self.strict_no_worker() {
+                return Err(Error::DriverError(format!(
+                    "no driver worker for thing '{}'",
+                    cmd.thing_id
+                )));
+            }
             tracing::debug!(thing_id = %cmd.thing_id, command = %cmd.name, "command accepted without a driver worker");
             return Ok(());
         };
@@ -884,6 +901,12 @@ impl DataServer {
             return Err(Error::NotFound);
         }
         let Some(worker) = self.workers.get(&cmd.thing_id) else {
+            if self.strict_no_worker() {
+                return Err(Error::DriverError(format!(
+                    "no driver worker for thing '{}'",
+                    cmd.thing_id
+                )));
+            }
             tracing::debug!(thing_id = %cmd.thing_id, command = %cmd.name, "command accepted without a driver worker");
             drop(lease);
             return Ok(CommandOutcome {
@@ -1074,6 +1097,7 @@ impl Clone for DataServer {
             zones: self.zones.clone(),
             cancellation: self.cancellation.clone(),
             job_results: self.job_results.clone(),
+            strict_no_worker: self.strict_no_worker.clone(),
         }
     }
 }
@@ -1637,10 +1661,9 @@ mod tests {
         assert_eq!(overview.thing_id, "dev-1");
         assert_eq!(overview.health.total_successes, 0);
 
-        // 命令执行成功后 worker 刷新共享 overview。
-        server
-            .execute_command(ping_cmd("cmd-1", "dev-1"))
-            .expect("command accepted");
+        // 读成功后 worker 刷新共享 overview（命令结果不复用读健康）。
+        let worker = server.workers().get("dev-1").expect("worker");
+        worker.submit_read(Vec::new());
         wait_until(|| {
             server
                 .get_driver_overview("dev-1")
@@ -2387,5 +2410,27 @@ mod tests {
         // 未记录失败 → 下次调用不进入退避，驱动再次被调用。
         assert!(wrapper.read_data_once().result.is_err());
         assert_eq!(calls.load(Ordering::SeqCst), 2, "取消后不得进入重试退避");
+    }
+
+    #[tokio::test]
+    async fn strict_no_worker_rejects_commands() {
+        let server = DataServer::new(
+            Arc::new(VecCache::new(vec![worker_thing("no-driver")])),
+            Arc::new(crate::event_bus::EventBus::new()),
+        );
+
+        // default: existing behavior is preserved
+        assert!(server.execute_command(ping_cmd("cmd-1", "no-driver")).is_ok());
+
+        server.set_strict_no_worker(true);
+
+        let error = server.execute_command(ping_cmd("cmd-2", "no-driver")).unwrap_err();
+        assert!(matches!(error, Error::DriverError(_)), "{error:?}");
+
+        let error = server
+            .execute_command_with_lease_and_wait(ping_cmd("cmd-3", "no-driver"), None)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::DriverError(_)), "{error:?}");
     }
 }

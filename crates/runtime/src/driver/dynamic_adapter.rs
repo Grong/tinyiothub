@@ -361,7 +361,10 @@ impl DynamicThingDriver {
         }
         match rx.recv_timeout(timeout) {
             Ok(result) => result,
-            Err(_) => Err(Error::DriverError("driver callback timed out".into())),
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(Error::Timeout),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                Err(Error::DriverError("driver callback channel closed".into()))
+            }
         }
     }
 
@@ -474,7 +477,12 @@ impl ThingDriver for DynamicThingDriver {
         )?;
         let value: serde_json::Value = serde_json::from_str(&result_json)
             .map_err(|e| Error::DriverError(format!("execute_command JSON parse error: {e}")))?;
-        let success = value.as_bool().unwrap_or(true);
+        let success = value.as_bool().ok_or_else(|| {
+            Error::DriverError(format!(
+                "execute result must be a JSON boolean, got {}",
+                truncate_body(&value.to_string())
+            ))
+        })?;
         Ok(CommandExecution {
             success,
             cancelled: false,
@@ -832,15 +840,14 @@ mod tests {
     }
 
     #[test]
-    fn timeout_maps_to_driver_error_and_keeps_token_alive() {
+    fn timeout_maps_to_typed_timeout_and_keeps_token_alive() {
         let driver = test_driver(&TIMEOUT_VTABLE);
         let token = CancelToken::new();
 
-        let message = driver
+        let error = driver
             .call_with_timeout(|_handle, _done, _user_data| 0, &token, Duration::from_millis(20))
-            .unwrap_err()
-            .to_string();
-        assert!(message.contains("timed out"), "{message}");
+            .unwrap_err();
+        assert!(matches!(error, Error::Timeout), "{error:?}");
         // E4a staging intentionally leaks DoneState on timeout so a late
         // callback never dereferences freed memory; the owned clone stays alive.
         assert_eq!(
@@ -1032,5 +1039,79 @@ mod tests {
         let truncated = truncate_body(&body);
         assert_eq!(truncated.chars().count(), ERROR_BODY_LIMIT + 1);
         assert!(truncated.ends_with('…'));
+    }
+
+    extern "C" fn execute_non_bool(
+        _ctx: *mut c_void,
+        _config: *const c_char,
+        _cmd: *const c_char,
+        _cancel: *mut CancelHandle,
+        done: DriverDone,
+        user_data: *mut c_void,
+    ) -> i32 {
+        let value = serde_json::Value::String("x".repeat(4096)).to_string();
+        done(user_data, 0, leak_json(&value));
+        0
+    }
+
+    static NON_BOOL_EXECUTE_VTABLE: DriverVTableV2 = DriverVTableV2 {
+        version: 2,
+        read_async: read_ok,
+        execute_async: execute_non_bool,
+        set_demand: stub_set_demand,
+        describe: stub_describe,
+        free_string: stub_free_string,
+    };
+
+    fn test_command() -> ThingCommand {
+        ThingCommand {
+            id: "cmd-1".into(),
+            thing_id: "stub-1".into(),
+            name: "act".into(),
+            display_name: None,
+            description: None,
+            parameters: None,
+            created_at: String::new(),
+        }
+    }
+
+    #[test]
+    fn callback_timeout_is_a_typed_timeout() {
+        let driver = test_driver(&TIMEOUT_VTABLE);
+        let token = CancelToken::new();
+        let config = CString::new("{}").expect("config");
+        let result = driver.call_with_timeout_and_limit(
+            |handle, done, user_data| {
+                (driver.vtable.execute_async)(driver.ctx, config.as_ptr(), config.as_ptr(), handle, done, user_data)
+            },
+            &token,
+            Duration::from_millis(10),
+            None,
+        );
+        assert!(matches!(result, Err(Error::Timeout)), "{result:?}");
+    }
+
+    #[test]
+    fn execute_result_must_be_a_json_boolean() {
+        let mut driver = test_driver(&NON_BOOL_EXECUTE_VTABLE);
+        let error = driver
+            .execute_command_with_result(&test_command(), &CancelToken::new())
+            .expect_err("non-boolean execute result must not be success");
+        assert!(error.to_string().contains("bool"), "{error}");
+    }
+
+    #[test]
+    fn non_boolean_execute_error_body_is_bounded() {
+        let mut driver = test_driver(&NON_BOOL_EXECUTE_VTABLE);
+        let error = driver
+            .execute_command_with_result(&test_command(), &CancelToken::new())
+            .unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("must be a JSON boolean"), "{message}");
+        assert!(
+            message.len() <= 512,
+            "error body must be bounded, got {} bytes",
+            message.len()
+        );
     }
 }
