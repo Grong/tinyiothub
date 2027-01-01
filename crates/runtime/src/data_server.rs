@@ -153,6 +153,17 @@ impl DataServer {
             .map_err(|_| Error::DriverError("worker stopped before source read completed".into()))?
     }
 
+    /// Read current state values through the driver worker (property readback).
+    pub async fn read_values(&self, thing_id: &str, names: Vec<String>) -> Result<Vec<ResultValue>, Error> {
+        let Some(worker) = self.workers.get(thing_id) else {
+            return Err(Error::DriverError(format!("no driver worker for thing '{thing_id}'")));
+        };
+        let reply = worker.read_values(names)?;
+        reply
+            .await
+            .map_err(|_| Error::DriverError("worker stopped before value read completed".into()))?
+    }
+
     /// worker 表句柄（诊断/测试用）。moka `Cache` 克隆是廉价句柄。
     pub fn workers(&self) -> WorkerCache {
         self.workers.clone()
@@ -944,6 +955,7 @@ impl DataServer {
                 success: true,
                 error: None,
                 cancelled: false,
+                timed_out: false,
                 result: None,
             });
         };
@@ -2546,5 +2558,72 @@ mod tests {
             &tinyiothub_core::models::event::EventType::Device(ThingEventType::CommandFailed)
         );
         assert_eq!(event.level(), EventLevel::Error);
+    }
+
+    #[tokio::test]
+    async fn read_values_locates_the_worker_and_filters_requested_fields() {
+        let server = DataServer::new(Arc::new(VecCache::new(vec![])), Arc::new(EventBus::new()));
+        server.register_worker(
+            "thing-1",
+            DriverWrapper::new(Box::new(StaticValueDriver {
+                thing: worker_thing("thing-1"),
+            })),
+        );
+
+        let values = server
+            .read_values("thing-1", vec!["level".to_string()])
+            .await
+            .expect("read values");
+        assert_eq!(values.len(), 1);
+        assert_eq!(values[0].name, "level");
+        assert_eq!(values[0].value.as_deref(), Some("10"));
+        if let Some(worker) = server.workers.get("thing-1") {
+            worker.stop();
+        }
+    }
+
+    struct StaticValueDriver {
+        thing: Thing,
+    }
+
+    impl ThingDriver for StaticValueDriver {
+        fn thing(&self) -> &Thing {
+            &self.thing
+        }
+
+        fn thing_mut(&mut self) -> &mut Thing {
+            &mut self.thing
+        }
+
+        fn read_data(&mut self, cancel: &CancelToken) -> Result<Vec<ResultValue>, Error> {
+            if cancel.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
+            Ok(vec![
+                ResultValue::new("level".into(), "integer".into(), Some("10".into())),
+                ResultValue::new("mode".into(), "integer".into(), Some("1".into())),
+            ])
+        }
+
+        fn execute_command(&mut self, _cmd: &ThingCommand, cancel: &CancelToken) -> Result<bool, Error> {
+            if cancel.is_cancelled() {
+                Err(Error::Cancelled)
+            } else {
+                Ok(true)
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn read_values_without_worker_is_an_error() {
+        let server = DataServer::new(
+            Arc::new(VecCache::new(vec![worker_thing("no-driver")])),
+            Arc::new(EventBus::new()),
+        );
+        let error = server
+            .read_values("no-driver", vec!["level".to_string()])
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::DriverError(_)), "{error:?}");
     }
 }

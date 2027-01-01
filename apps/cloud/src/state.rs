@@ -1034,6 +1034,15 @@ impl axum::extract::FromRef<AppState> for crate::domains::mcp::McpState {
             tenant_service: state.tenant_service.clone(),
             derived_manager: state.derived_manager.clone(),
             access: state.access.clone(),
+            property_writes: state.data_server.clone().map(|ds| {
+                Arc::new(crate::domains::thing::property_write::DataServerBackend(ds))
+                    as Arc<dyn crate::domains::thing::property_write::PropertyWriteBackend>
+            }),
+            arbitration: Some(state.arbitration.clone()),
+            resources: state
+                .access
+                .clone()
+                .map(|access| access as Arc<dyn tinyiothub_runtime::access::resources::ResourceResolver>),
         }
     }
 }
@@ -1071,6 +1080,15 @@ impl axum::extract::FromRef<AppState> for crate::domains::admin::AdminState {
             tag_service: state.tag_service.clone(),
             event_bus: state.event_bus.clone(),
             data_server: state.data_server.clone(),
+            property_writes: state.data_server.clone().map(|ds| {
+                Arc::new(crate::domains::thing::property_write::DataServerBackend(ds))
+                    as Arc<dyn crate::domains::thing::property_write::PropertyWriteBackend>
+            }),
+            arbitration: Some(state.arbitration.clone()),
+            resources: state
+                .access
+                .clone()
+                .map(|access| access as Arc<dyn tinyiothub_runtime::access::resources::ResourceResolver>),
             device_query_service: state.device_query_service.clone(),
             monitoring_service: state.monitoring_service.clone(),
             performance_service: state.performance_service.clone(),

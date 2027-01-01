@@ -17,6 +17,7 @@ pub mod errors;
 pub mod handler;
 pub mod hooks;
 pub mod legacy;
+pub mod property_write;
 pub mod service;
 pub mod summary;
 pub mod tag;

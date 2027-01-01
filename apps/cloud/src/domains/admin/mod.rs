@@ -22,6 +22,7 @@
 // over the composition state `S` with `AdminState: FromRef<S>` (SEP
 // contract, P4-Task15 pilot).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::domains::driver::legacy::{
@@ -67,6 +68,10 @@ pub struct AdminState {
     pub event_bus: Arc<EventBus>,
     /// 数据服务器 - 设备命令执行
     pub data_server: Option<Arc<tinyiothub_runtime::DataServer>>,
+    /// Real property-write backend and arbitration/resource seams.
+    pub property_writes: Option<Arc<dyn crate::domains::thing::property_write::PropertyWriteBackend>>,
+    pub arbitration: Option<Arc<tinyiothub_runtime::arbitration::ArbitrationRegistry>>,
+    pub resources: Option<Arc<dyn tinyiothub_runtime::access::resources::ResourceResolver>>,
     /// 设备查询服务 - dashboard 报表和只读查询
     pub device_query_service: Arc<dyn ThingQueryService>,
     /// 设备监控服务 - 状态监控和指标
@@ -192,7 +197,34 @@ impl AdminState {
             Err(e) => return Err(Error::IOError(format!("DB error: {}", e))),
         };
 
-        // 3. 构造并发布 PropertyChange 事件
+        // 3. Real property write path (per-workspace switch; default off).
+        let real_property_writes =
+            match crate::domains::thing::property_write::real_property_writes_enabled(self.db(), workspace_id).await {
+                Ok(enabled) => enabled,
+                Err(error) => return Err(Error::IOError(error)),
+            };
+        if real_property_writes {
+            let holder = format!("admin:{workspace_id}");
+            let mut properties = BTreeMap::new();
+            properties.insert(property.name.clone(), serde_json::Value::String(value.to_string()));
+            let outcome = crate::domains::thing::property_write::write_properties(
+                self.db(),
+                thing_id,
+                &properties,
+                &crate::domains::thing::property_write::PropertyWriteContext {
+                    workspace_id,
+                    holder: &holder,
+                    backend: self.property_writes.as_deref(),
+                    arbitration: self.arbitration.as_ref(),
+                    resources: self.resources.as_ref(),
+                    acquire_lease: true,
+                },
+            )
+            .await;
+            return crate::domains::thing::property_write::outcome_result(outcome);
+        }
+
+        // 4. 构造并发布 PropertyChange 事件
         let source = EventSource::device_property(
             thing_id.to_string(),
             property_id.to_string(),
@@ -233,3 +265,6 @@ impl AdminState {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod real_property_write_tests;

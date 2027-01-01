@@ -275,6 +275,7 @@ mod tests {
                 arbitration: None,
                 holder: "test".into(),
                 resources: None,
+                property_writes: None,
             }),
         }
     }
@@ -413,6 +414,7 @@ mod tests {
             arbitration: Some(arbitration.clone()),
             holder: "test".into(),
             resources: None,
+            property_writes: None,
         });
 
         let out = t.execute(json!({"compositeId": "c4"})).await.unwrap();
@@ -492,6 +494,7 @@ mod tests {
             arbitration: Some(arbitration),
             holder: "test".into(),
             resources,
+            property_writes: None,
         })
     }
 

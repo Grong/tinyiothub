@@ -312,6 +312,10 @@ pub fn create_thing_tools(
             arbitration: runtime.arbitration.clone(),
             holder: format!("chat:{ws}"),
             resources: runtime.resources.clone(),
+            property_writes: runtime.data_server.clone().map(|ds| {
+                Arc::new(crate::domains::thing::property_write::DataServerBackend(ds))
+                    as Arc<dyn crate::domains::thing::property_write::PropertyWriteBackend>
+            }),
         })),
         destructive(Box::new(device::StopTool {
             thing_service: thing_service.clone(),
@@ -369,6 +373,10 @@ pub fn create_thing_tools(
                 arbitration: runtime.arbitration.clone(),
                 holder: format!("chat:{ws}"),
                 resources: runtime.resources.clone(),
+                property_writes: runtime.data_server.clone().map(|ds| {
+                    Arc::new(crate::domains::thing::property_write::DataServerBackend(ds))
+                        as Arc<dyn crate::domains::thing::property_write::PropertyWriteBackend>
+                }),
             }),
         })),
         // ── 旧 9 工具（隐藏别名：批准通道兼容，模型不可见）──

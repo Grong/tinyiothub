@@ -18,6 +18,7 @@ use tinyiothub_runtime::ports::HubLedger;
 
 use super::autonomous_invoke::dispatch_command_with_lease_and_wait;
 use super::thing::resource_specs;
+use crate::domains::thing::property_write::{self, PropertyWriteBackend, PropertyWriteContext, PropertyWriteOutcome};
 use crate::shared::runtime_ports::HubLedgerAdapter;
 
 /// composite 全程租约 TTL：一次 claim 覆盖整条链（含回滚）的执行窗口。
@@ -33,6 +34,7 @@ pub struct CompositeExecutor {
     /// E4c 声明资源解析：composite 开始时解析全部步骤（含回滚）的声明并
     /// 按并集 claim 一次。None = 未接线，沿用 E1 每设备合成资源 claim。
     pub resources: Option<Arc<dyn ResourceResolver>>,
+    pub property_writes: Option<Arc<dyn PropertyWriteBackend>>,
 }
 
 struct StepResult {
@@ -275,13 +277,63 @@ impl CompositeExecutor {
     }
 
     async fn write_properties(&self, thing_id: &str, properties: &Value) -> Result<Value, String> {
+        let db = tinyiothub_storage::Db::new(self.pool.clone());
+        let real_property_writes = match property_write::real_property_writes_enabled(&db, &self.workspace_id).await {
+            Ok(enabled) => enabled,
+            Err(error) => return Err(format!("属性写入开关读取失败: {error}")),
+        };
+        if real_property_writes {
+            let Some(properties) = properties.as_object() else {
+                return Err("properties 必须是对象".to_string());
+            };
+            let properties: BTreeMap<String, Value> = properties
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect();
+            let outcome = property_write::write_properties(
+                &db,
+                thing_id,
+                &properties,
+                &PropertyWriteContext {
+                    workspace_id: &self.workspace_id,
+                    holder: &self.holder,
+                    backend: self.property_writes.as_deref(),
+                    arbitration: self.arbitration.as_ref(),
+                    resources: self.resources.as_ref(),
+                    acquire_lease: false,
+                },
+            )
+            .await;
+            return match outcome {
+                PropertyWriteOutcome::Completed { readback } => {
+                    let updated: Vec<String> = readback.keys().cloned().collect();
+                    let readbacks: Vec<Value> = readback
+                        .iter()
+                        .map(|(property, after)| {
+                            json!({
+                                "property": property,
+                                "before": Value::Null,
+                                "after": after,
+                            })
+                        })
+                        .collect();
+                    let mut output = json!({"updated": updated, "readbacks": readbacks.clone()});
+                    if readbacks.len() == 1 {
+                        output["readback"] = readbacks[0].clone();
+                    }
+                    Ok(output)
+                }
+                PropertyWriteOutcome::Unknown { reason } => Err(format!("属性写入结果未知: {reason}")),
+                PropertyWriteOutcome::Refused { reason } => Err(format!("属性写入被拒绝: {reason}")),
+                PropertyWriteOutcome::Failed { reason } => Err(format!("属性写入失败: {reason}")),
+            };
+        }
         let Some(event_bus) = &self.event_bus else {
             return Err("event bus unavailable: property write NOT executed".to_string());
         };
         let Some(properties) = properties.as_object() else {
             return Err("properties 必须是对象".to_string());
         };
-        let db = tinyiothub_storage::Db::new(self.pool.clone());
         let thing = db
             .find_thing_by_id(Some(&self.workspace_id), thing_id)
             .await
@@ -389,6 +441,14 @@ fn step_json(s: &StepResult) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    use crate::domains::thing::property_write::PropertyWriteBackend;
+    use tinyiothub_core::driver::ResultValue;
+    use tinyiothub_core::driver::declaration::DeviceDeclarationRecord;
+    use tinyiothub_core::error::Error;
+    use tinyiothub_core::models::thing_command::ThingCommand;
+    use tinyiothub_runtime::driver::CommandOutcome;
 
     #[test]
     fn step_json_shape() {
@@ -444,5 +504,110 @@ mod tests {
                 },
             ]
         );
+    }
+
+    struct FakeBackend {
+        commands: Mutex<Vec<ThingCommand>>,
+        readback: Vec<ResultValue>,
+    }
+
+    #[async_trait::async_trait]
+    impl PropertyWriteBackend for FakeBackend {
+        fn has_worker(&self, _thing_id: &str) -> bool {
+            true
+        }
+
+        async fn execute_and_wait(&self, cmd: ThingCommand) -> Result<CommandOutcome, Error> {
+            self.commands.lock().expect("commands").push(cmd);
+            Ok(CommandOutcome {
+                success: true,
+                error: None,
+                cancelled: false,
+                timed_out: false,
+                result: None,
+            })
+        }
+
+        async fn read_back(&self, _thing_id: &str, _names: &[String]) -> Result<Vec<ResultValue>, Error> {
+            Ok(self.readback.clone())
+        }
+    }
+
+    #[tokio::test]
+    async fn set_step_uses_real_write_without_reacquiring_run_claim() {
+        let (_app_state, pool) = crate::test_utils::setup_test_app_with_pool().await;
+        let ws = "ws-composite-real";
+        crate::test_utils::seed_test_workspace(&pool, "tenant-composite", ws).await;
+        sqlx::query("INSERT INTO things (id, name, workspace_id, thing_type) VALUES ('dev-1','Dev',?,'device')")
+            .bind(ws)
+            .execute(&pool)
+            .await
+            .expect("thing");
+        sqlx::query(
+            "INSERT INTO thing_properties (id, thing_id, name, data_type, is_read_only) \
+             VALUES ('prop-level','dev-1','level','integer',0)",
+        )
+        .execute(&pool)
+        .await
+        .expect("property");
+        let declaration = json!({
+            "manifestVersion": "1.0",
+            "driver": "demo",
+            "driverVersion": "1.0.0",
+            "stateFields": [{"name": "level", "type": "integer"}],
+            "tools": [{
+                "name": "set_level",
+                "kind": "set",
+                "targetField": "level",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"level": {"type": "integer"}},
+                    "required": ["level"]
+                }
+            }]
+        });
+        let db = tinyiothub_storage::Db::new(pool.clone());
+        db.upsert_device_declaration(&DeviceDeclarationRecord {
+            workspace_id: ws.into(),
+            thing_id: "dev-1".into(),
+            driver_name: "demo".into(),
+            driver_version: "1.0.0".into(),
+            declaration_json: declaration.to_string(),
+            declaration_hash: "test-hash".into(),
+            status: "active".into(),
+            updated_at: "2026-12-28T00:00:00Z".into(),
+        })
+        .await
+        .expect("device declaration");
+        db.set_workspace_real_property_writes(ws, true)
+            .await
+            .expect("enable real writes");
+
+        let registry = Arc::new(ArbitrationRegistry::default());
+        let _held = registry
+            .try_acquire_default("dev-1", "composite:run".into())
+            .expect("run-wide lease held");
+        let backend = Arc::new(FakeBackend {
+            commands: Mutex::new(Vec::new()),
+            readback: vec![ResultValue::new("level".into(), "integer".into(), Some("10".into()))],
+        });
+        let executor = CompositeExecutor {
+            pool: pool.clone(),
+            workspace_id: ws.into(),
+            data_server: None,
+            event_bus: None,
+            arbitration: Some(registry),
+            holder: "test".into(),
+            resources: None,
+            property_writes: Some(backend.clone()),
+        };
+
+        let output = executor
+            .write_properties("dev-1", &json!({"level": 10}))
+            .await
+            .expect("real write");
+        assert_eq!(output["updated"], json!(["level"]));
+        assert_eq!(output["readback"]["after"], json!("10"));
+        assert_eq!(backend.commands.lock().expect("commands").len(), 1);
     }
 }

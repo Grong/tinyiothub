@@ -145,6 +145,7 @@ pub struct CommandOutcome {
     pub success: bool,
     pub error: Option<String>,
     pub cancelled: bool,
+    pub timed_out: bool,
     pub result: Option<serde_json::Value>,
 }
 
@@ -160,6 +161,10 @@ pub enum WorkerCommand {
     ReadSources {
         sources: Vec<String>,
         done: oneshot::Sender<Result<Vec<SourceItem>, Error>>,
+    },
+    ReadValues {
+        names: Vec<String>,
+        done: oneshot::Sender<Result<Vec<ResultValue>, Error>>,
     },
     Execute {
         job_id: Option<String>,
@@ -282,6 +287,22 @@ impl WorkerHandle {
         let (done, reply) = oneshot::channel();
         self.queue_depth.fetch_add(1, Ordering::Relaxed);
         match self.exec_tx.try_send(WorkerCommand::ReadSources { sources, done }) {
+            Ok(()) => Ok(reply),
+            Err(error) => {
+                self.queue_depth.fetch_sub(1, Ordering::Relaxed);
+                let message = match error {
+                    mpsc::error::TrySendError::Full(_) => "busy",
+                    mpsc::error::TrySendError::Closed(_) => "worker stopped",
+                };
+                Err(Error::DriverError(message.to_string()))
+            }
+        }
+    }
+
+    pub fn read_values(&self, names: Vec<String>) -> Result<oneshot::Receiver<Result<Vec<ResultValue>, Error>>, Error> {
+        let (done, reply) = oneshot::channel();
+        self.queue_depth.fetch_add(1, Ordering::Relaxed);
+        match self.exec_tx.try_send(WorkerCommand::ReadValues { names, done }) {
             Ok(()) => Ok(reply),
             Err(error) => {
                 self.queue_depth.fetch_sub(1, Ordering::Relaxed);
@@ -580,6 +601,28 @@ async fn run_worker(
                         };
                         let _ = done.send(result);
                     }
+                    Some(WorkerCommand::ReadValues { names, done }) => {
+                        let token = cancel.begin(None);
+                        let outcome = driver.read_data_once_with(&token);
+                        let result = if report_if_cancelled(
+                            &cancel,
+                            &token,
+                            &thing_id,
+                            None,
+                            CancelKind::Read,
+                            &results,
+                        ) {
+                            Err(Error::Cancelled)
+                        } else {
+                            outcome.result.map(|values| {
+                                values
+                                    .into_iter()
+                                    .filter(|value| names.is_empty() || names.contains(&value.name))
+                                    .collect()
+                            })
+                        };
+                        let _ = done.send(result);
+                    }
                     Some(WorkerCommand::Execute { job_id, cmd, lease, done }) => {
                         let outcome = if job_id.as_deref().is_some_and(|id| cancel.was_stopped(id)) {
                             let _ = results.send(WorkerResult::Cancelled {
@@ -593,6 +636,7 @@ async fn run_worker(
                                 success: false,
                                 error: None,
                                 cancelled: true,
+                                timed_out: false,
                                 result: None,
                             }
                         } else {
@@ -800,6 +844,7 @@ fn execute_and_report(
             success: false,
             error: None,
             cancelled: true,
+            timed_out: false,
             result: None,
         };
     }
@@ -833,6 +878,7 @@ fn execute_and_report(
         success,
         error,
         cancelled,
+        timed_out,
         result,
     }
 }
@@ -2021,6 +2067,35 @@ mod tests {
             }
             other => panic!("expected Command, got {other:?}"),
         }
+        h.handle.stop();
+        wait_finished(&h.handle).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn read_values_returns_the_requested_fields() {
+        let h = make(DriverMode::Poll);
+        let reply = h.handle.read_values(vec!["temp".to_string()]).expect("enqueue");
+        h.release.send(()).expect("release read");
+        let values = reply.await.expect("reply").expect("read values");
+        assert_eq!(values.len(), 1);
+        assert_eq!(values[0].name, "temp");
+        assert_eq!(values[0].value.as_deref(), Some("42"));
+        h.handle.stop();
+        wait_finished(&h.handle).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn execute_timeout_reports_timed_out_wait_outcome() {
+        let h = make(DriverMode::Poll);
+        h.log.execute_timeout.store(true, Ordering::SeqCst);
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+        h.handle
+            .submit_execute_with_lease_and_done(cmd(0), None, Some(done_tx))
+            .expect("queue has room");
+        let outcome = done_rx.await.expect("outcome");
+        assert!(!outcome.success);
+        assert!(outcome.timed_out);
+        assert_eq!(outcome.error.as_deref(), Some("timeout"));
         h.handle.stop();
         wait_finished(&h.handle).await;
     }

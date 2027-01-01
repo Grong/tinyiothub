@@ -950,6 +950,7 @@ async fn composite_run_lease_covers_worker_execution_and_blocks_second_run() {
         arbitration: Some(rig.registry.clone()),
         holder: "test".into(),
         resources: None,
+        property_writes: None,
     });
     let def = Arc::new(composite_def(
         "c-block",
@@ -1028,6 +1029,7 @@ async fn composite_sequential_same_resource_steps_still_complete() {
         arbitration: Some(rig.registry.clone()),
         holder: "test".into(),
         resources: None,
+        property_writes: None,
     };
     let def = composite_def(
         "c-seq",
@@ -1079,6 +1081,7 @@ async fn composite_worker_failure_marks_step_failed_and_releases_run_lease() {
         arbitration: Some(rig.registry.clone()),
         holder: "test".into(),
         resources: None,
+        property_writes: None,
     };
     let def = composite_def(
         "c-driver-fail",
@@ -1131,6 +1134,7 @@ async fn composite_step_failure_rolls_back_and_releases_run_lease() {
         arbitration: Some(rig.registry.clone()),
         holder: "test".into(),
         resources: None,
+        property_writes: None,
     };
     // 第 2 步引用不在 DataServer 缓存中的物 → 等待路径返回 Err（不是入队成功）。
     let def = composite_def(
